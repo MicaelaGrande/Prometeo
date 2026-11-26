@@ -14,7 +14,8 @@
 #define ENC_PPR             CONFIG_PROMETEO_ENC_PPR
 #define ENC_FLANCOS         CONFIG_PROMETEO_ENC_FLACOS
 #define ENC_CUENTAS_VUELTA  (ENC_PPR * ENC_FLANCOS)
-#define ENC_VENTANA_MIN_MS  100     // menor ventana de medicion (si se pide mas seguido, devuelve el ultimo valor)
+#define ENC_RPM_HZ          CONFIG_PROMETEO_ENC_RPM_HZ                 // frecuencia con que se actualizan las rpm (menuconfig)
+#define ENC_VENTANA_MIN_MS  (1000 / ENC_RPM_HZ)   // ventana de medicion (si se pide mas seguido, devuelve el ultimo valor)
 #define ENC_TIMEOUT_MS      3000    // sin cuentas por mas de esto = rueda parada (RPM 0)
 #define ENC_FILTRO_TAU_MS   CONFIG_PROMETEO_ENC_FILTRO_TAU_MS   // constante de tiempo del pasa-bajos (0 = sin filtro)
 

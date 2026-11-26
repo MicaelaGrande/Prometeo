@@ -41,6 +41,18 @@ menu "Prometeo - Encoders"
             Con 2 hay el doble de cuentas por vuelta (mas resolucion).
             Puede introducir errores en el conteo.
 
+    config PROMETEO_ENC_RPM_HZ
+        int "Frecuencia de actualizacion de las rpm (Hz)"
+        range 2 25
+        default 10
+        help
+            Cada cuanto se cierra una ventana de medicion de rpm: la ventana dura 1000 / Hz ms y
+            encoder_get_rpm() devuelve el ultimo valor hasta que se cierre la siguiente. Los lazos de
+            control (lazo_rpm) corren a esta misma frecuencia.
+            Mas Hz = rpm mas fresca pero mas gruesa: una cuenta del encoder equivale a
+            60 / (cuentas_por_vuelta * ventana_s) rpm (con 40 cuentas/vuelta: 3 rpm a 2 Hz, 15 rpm a 10 Hz,
+            37,5 rpm a 25 Hz). Conviene que la constante del filtro pasa-bajos sea de 2 a 3 ventanas o mas.
+
     config PROMETEO_ENC_FILTRO_TAU_MS
         int "Filtro pasa-bajos de las rpm: constante de tiempo (ms)"
         range 0 2000
