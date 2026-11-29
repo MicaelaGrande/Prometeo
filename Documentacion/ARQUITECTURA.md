@@ -184,8 +184,8 @@ sensores, mapa de la libreta, visión, brazo, registro. Botones clave: **Abandon
 ### Otros nodos de `panel.launch.py`
 - `joystick_modo` + `joy` + `teleop_twist_joy`: manejo con joystick.
 - `vision_node` (`huggin_vision`) y `camara_panel.py`.
-- Con `asistencia:=true` (apagado por defecto): `distancias_a_range` y `centrado_simulado`,
-  un centrado y freno hechos en la compu. Ahora que la ESP32 centra sola, no conviene prender los dos.
+- `distancias_a_range`: pasa `/prometeo/distancias` a `/ultrasonido/izq, der, frente` (visión
+  usa el de adelante). La asistencia en la compu se sacó el 25/11: la ESP32 frena y centra sola.
 
 ---
 
@@ -304,4 +304,3 @@ Las cuentas (`lugares.py`, `maniobras.py`, `libreta.py`, `exploracion.py`, `vuel
 - Mover se acerca al cubo más cercano de **cualquier** color (PROVISORIO: el goal no lleva color).
 - El largo de la flecha llega pero navegación todavía no lo usa.
 - El centrado del firmware puede pelear con el acercamiento al cubo (los dos corrigen el giro).
-- `/ultrasonido/frente` (para el largo real de la flecha) solo se publica con `asistencia:=true`.

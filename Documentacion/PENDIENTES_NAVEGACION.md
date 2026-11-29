@@ -50,9 +50,11 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 ## Lo que falta, en orden
 
 ### 1. Terminar el paso 0
-- [ ] **`/reiniciar`**: el botón del panel ya publica `/prometeo/reiniciar` (Empty), pero
-  ningún nodo lo escucha. Hacer que la llave vuelva a MANUAL, que mapeo vacíe la libreta y que
-  Decisión arranque de cero. **Toca mapeo: avisarle a Micaela antes.**
+- [ ] **`/reiniciar`** = relanzar: el botón del panel publica `/prometeo/reiniciar` (Empty).
+  El nodo `relanzador_autonomia` cierra y vuelve a abrir `autonomia.launch.py` (detector_lugares, mover,
+  mapeo, nodo_decision y el selector con la llave), así todo arranca de cero. La página,
+  rosbridge, la cámara, visión, el joystick y el monitor no se reinician.
+  **Toca mapeo: avisarle a Micaela antes.**
 - [ ] **`garra_manual.py`**: un nodo que atiende la acción `/brazo` (AGARRAR / SOLTAR →
   LISTO / FALLO) y espera los botones Listo / No pude del panel. Si no contestan en 20 s,
   cuenta como No pude. Se lanza con `sin_brazo:=false`. Micaela dijo que capaz lo escribe ella.
@@ -103,6 +105,12 @@ puerta corrido 10 cm, patinaje del skid steer con 70 % de duty). El contrato con
 - [ ] **Anotar cubos en la libreta**: el cubo confirmado (llegó a acercarse) se registra y se
   usa para decidir. Las falsas alarmas y los cubos vistos de paso se anotan solo para evaluar
   visión, SIN usarlos para decidir. Si visión se confunde poco, después se usan para navegar.
+- [ ] **Visión nueva (la mejora otro equipo con IA)**: hoy visión solo avisa lo que ve en
+  cada imagen y no se acuerda de nada de la partida (`huggin_vision/object_recognition.py:57-61`),
+  por eso `/reiniciar` no la relanza. Cuando esté lista la versión nueva, revisar si guarda
+  memoria entre imágenes (por ejemplo, seguir un cubo de una imagen a otra). Si guarda,
+  agregarla a lo que relanza `/reiniciar`. Navegación usa solo sus topics
+  (`/vision/detections`): no tocar su código.
 - [ ] Detectar callejones con seguridad (opción 3) para marcar PROBADA antes.
 - [ ] Firmware: publicar las 4 ruedas por separado (hoy `/velocidad_ruedas` manda el promedio
   por lado, `main.c:268-275`); en el panel cambiar solo `leerRuedas()`. Opcional: publicar
