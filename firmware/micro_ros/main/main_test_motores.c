@@ -306,7 +306,7 @@ static void tick(void)
 static void pausar(void)
 {
     todos(0);
-    motores_lock(true);
+    motores_lock();
     ms_manual = ms_ext = 0;
     set_modo(MODO_PAUSA);
 }
@@ -422,7 +422,7 @@ static void selftest(void)
     viol_ambos = 0; MOTORES_PWM_MAX_visto = 0;
     ms_manual = ms_ext = 0;
     todos(0);
-    motores_lock(true);
+    motores_lock();
     ESP_LOGW(TAG, "SELFTEST: levantar las ruedas del piso");
 
     // ---- T01 bloqueado ----
@@ -579,7 +579,7 @@ static void selftest(void)
         tgt[0] = 0.8f;
         if (!esperar(100)) goto fin;
         int antes = firmado(0);
-        motores_lock(true);
+        motores_lock();
         uint32_t ia, ib;
         motores_get_pwm(MOTOR_A, &ia, &ib);
         bool inmediato = ia == 0 && ib == 0 && motores_get_status() && motores_get_duty(MOTOR_A) == 0.0f;
@@ -707,7 +707,7 @@ fin:
     ESP_LOGW(TAG, "SELFTEST abortado");
 cierre:
     todos(0);
-    motores_lock(true);
+    motores_lock();
     en_selftest = false; abortar = false;
     set_modo(MODO_PAUSA);
 }
