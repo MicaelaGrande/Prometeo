@@ -197,7 +197,7 @@ static void timer_callback(rcl_timer_t * t, int64_t last_call_time)
 {
     RCLC_UNUSED(last_call_time);
     if (t != NULL) {
-        const char *estado = motores_en_falla()        ? "FAILSAFE"
+        const char *estado = motores_get_falla()        ? "FAILSAFE"
                            : !seguridad_habilitada()   ? "SEGURIDAD OFF"
                            : seguridad_freno_activo()  ? "FRENO EMERGENCIA"
                            : estado_actual;
@@ -464,7 +464,7 @@ static void micro_ros_task(void * arg)
 
         case DESCONECTADO:
             ESP_LOGE(TAG, "Agente PERDIDO -> FRENO y reconexion");
-            motores_frenar();
+            motores_lock();
             seguridad_habilitar(true);   // sin ROS nadie puede pedir modo recoger: freno activo
             servos_detener();   // los servos se quedan donde están
             destruir_entidades();
