@@ -197,7 +197,7 @@ static void timer_callback(rcl_timer_t * t, int64_t last_call_time)
 {
     RCLC_UNUSED(last_call_time);
     if (t != NULL) {
-        const char *estado = motores_get_falla()        ? "FAILSAFE"
+        const char *estado = motores_get_status()        ? "FAILSAFE"
                            : !seguridad_habilitada()   ? "SEGURIDAD OFF"
                            : seguridad_freno_activo()  ? "FRENO EMERGENCIA"
                            : estado_actual;

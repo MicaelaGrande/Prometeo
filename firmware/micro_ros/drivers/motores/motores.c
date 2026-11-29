@@ -29,7 +29,8 @@ static motor_t motors[CANT_MOTORES] = {
     {LEDC_CHANNEL_4, LEDC_CHANNEL_5, 1.0f, 0.0f, 1},  // front-right
     {LEDC_CHANNEL_6, LEDC_CHANNEL_7, 1.0f, 0.0f, 1},  // rear-right
 };
-static volatile bool en_falla = true;   // arranca frenado hasta la primera orden
+
+static volatile uint32_t STATUS = MOTORES_LOCKED;   // arranca frenado hasta la primera orden
 
 #define PWM_FREC_HZ CONFIG_PROMETEO_PWM_FREQ_HZ
 #define PWM_RES_BIT CONFIG_PROMETEO_PWM_RES_BIT
@@ -40,19 +41,27 @@ static void _set_duty(ledc_channel_t canal, uint32_t valor)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, canal); // Necesario para LOW_SPEED_MODE
 }
 
+int _direccion(int new_speed){
+    if (new_speed > 0) return 1;
+    if (new_speed < 0) return -1;
+    return 0;
+};
+
+int _clamp(int new_speed){
+    // Clamps
+    if (new_speed >  MOTORES_PWM_MAX) new_speed =  MOTORES_PWM_MAX;
+    if (new_speed < -MOTORES_PWM_MAX) new_speed = -MOTORES_PWM_MAX;
+    return new_speed;
+};
+
 /*
  * @brief Devuelve el duty que quedo aplicado (0..1, sin signo).
  * Aplica el duty de manera progresiva.
  */
-static float _quick_set(motor_t * mot_s, int new_speed)
+static int _quick_set(motor_t * mot_s, int new_speed)
 {
     new_speed = (int)(new_speed * mot_s->trim);
-    // Clamps
-    if (new_speed >  MOTORES_PWM_MAX) new_speed =  MOTORES_PWM_MAX;
-    if (new_speed < -MOTORES_PWM_MAX) new_speed = -MOTORES_PWM_MAX;
-    // Ramp (OLD)
-    // int abs_diff = fabsf(new_speed - mot_s->speed);
-    // new_speed = (abs_diff > RAMPA_PASO) ? mot_s->speed + RAMPA_PASO * ((new_speed > mot_s->speed) ? 1 : -1) : new_speed;
+    new_speed = _clamp(new_speed);
     // Set
     if (new_speed >= 0) {
         _set_duty(mot_s->ib, 0);
@@ -61,8 +70,7 @@ static float _quick_set(motor_t * mot_s, int new_speed)
         _set_duty(mot_s->ia, 0);
         _set_duty(mot_s->ib, -new_speed);
     }
-    if (new_speed > 0) mot_s->last_dir = 1;
-    if (new_speed < 0) mot_s->last_dir = -1;
+    mot_s->last_dir = _direccion(new_speed);
     mot_s->speed = new_speed;
     return new_speed;
 }
@@ -74,7 +82,7 @@ static int _ramp(int current, int target) {
     int step = slowing ? DECEL_STEP : ACCEL_STEP;
 
     if (current == 0 && target != 0)                      // skip dead zone
-        current = target > 0 ? MIN_DUTY : -MIN_DUTY;
+        current = target > 0 ? MOTORES_MIN_PWM : -MOTORES_MIN_PWM;
 
     if (target > current) current = (current + step > target) ? target : current + step;
     else if (target < current) current = (current - step < target) ? target : current - step;
@@ -83,14 +91,17 @@ static int _ramp(int current, int target) {
     if ((old > 0 && current < 0) || (old < 0 && current > 0)) current = 0;
 
     // Slowing into the dead zone (to stop or reverse): go to 0 instead of humming
-    if (abs(current) < MIN_DUTY && (abs(target) < MIN_DUTY || reversing)) current = 0;
+    if (abs(current) < MOTORES_MIN_PWM && (abs(target) < MOTORES_MIN_PWM || reversing)) current = 0;
 
     return current;
 }
 
-static float _ramp_set(motor_t * mot_s, int new_speed)
+static int _ramp_set(motor_t * mot_s, int new_speed)
 {
-    new_speed = _ramp(mot_s->speed, new_speed);
+    int a = abs(new_speed);
+    int pwm = (a == 0) ? 0
+            : MOTORES_MIN_PWM + (int)((int64_t)a * (MOTORES_PWM_MAX - MOTORES_MIN_PWM) / MOTORES_PWM_MAX);
+    new_speed = _ramp(mot_s->speed, new_speed < 0 ? -pwm : pwm);
     return _quick_set(mot_s, new_speed);
 }
 
@@ -123,7 +134,7 @@ void motores_init(void)
         ESP_ERROR_CHECK(ledc_channel_config(&canal));
     }
     // bloquear los motores
-    motores_lock(true);
+    motores_lock();
 }
 
 /*
@@ -131,34 +142,59 @@ void motores_init(void)
  */
 void motores_ramp_step(motor_id_t m, float v)
 {
-    if (en_falla) return;
+    if (STATUS != MOTORES_OK) return;
     if (m < 0 || m >= CANT_MOTORES) return;
     if (!(v == v)) v = 0.0f;              // NaN -> parado
     if (v >  1.0f) v =  1.0f;
     if (v < -1.0f) v = -1.0f;
     _ramp_set(&(motors[m]), (int)(v * MOTORES_PWM_MAX));
-    en_falla = false;
+    STATUS = MOTORES_OK;
+}
+
+/*
+ * @brief funcion que setea un duty en un motor particular
+ */
+void motores_set_duty(motor_id_t m, float v)
+{
+    if (STATUS != MOTORES_OK) return;
+    if (m < 0 || m >= CANT_MOTORES) return;
+    if (!(v == v)) v = 0.0f;              // NaN -> parado
+    if (v >  1.0f) v =  1.0f;
+    if (v < -1.0f) v = -1.0f;
+    _quick_set(&(motors[m]), (int)(v * MOTORES_PWM_MAX));
+    STATUS = MOTORES_OK;
 }
 
 /*
  * @brief Funcion que intenta liberar motores bloqueados
  * por falla o falta de inrtrucciones
  */
-void motores_unlock(void)
-{
-    en_falla = false;
-    return;
+uint32_t motores_unlock(void){
+    uint32_t freed_falla = STATUS;
+    STATUS = MOTORES_OK;
+    return freed_falla;
 }
 
-void motores_lock(bool falla)
+void motores_lock(void)
 {
     for (int m = 0; m < CANT_MOTORES; m++) {
         _quick_set(&(motors[m]), 0);
     }
-    en_falla = true;
+    STATUS = MOTORES_LOCKED;
 }
 
-bool motores_get_falla(void) { return en_falla; }
+void motores_stall(motor_id_t m) {
+    if (m < 0 || m > CANT_MOTORES) return;
+    if (m == CANT_MOTORES) { // stall todos
+        motores_lock();
+        STATUS |= MOTORES_FALLA_STALL_TODOS;
+    } else {
+        _quick_set(&(motors[m]), 0);
+        STATUS |= MOTORES_FALLA_STALL(m);
+    }
+}
+
+uint32_t motores_get_status(void) { return STATUS; }
 
 int motores_get_sentido(motor_id_t m)
 {

@@ -276,7 +276,7 @@ static void muestrear(void)
         rpm_signo[m] = encoder_get_rpm(ENCODER_DE[m]) * (float)sent[m];
         pedido[m] = (tgt[m] == tgt[m]) ? tgt[m] : 0.0f;   // NaN no es JSON valido
     }
-    bool falla = motores_get_falla();
+    bool falla = motores_get_status();
     taskENTER_CRITICAL(&estado_mux);
     estado.falla = falla;
     memcpy(estado.duty, duty, sizeof(duty));
@@ -321,13 +321,13 @@ static void atender_cmds(void)
         }
         switch (c.tipo) {
         case C_SET:
-            if (motores_get_falla()) motores_unlock();
+            if (motores_get_status()) motores_unlock();
             for (int m = 0; m < CANT_MOTORES; m++) tgt[m] = (c.motor == -1 || c.motor == m) ? c.valor : 0.0f;
             ms_manual = c.ms; ms_ext = 0;
             set_modo(MODO_MANUAL);
             break;
         case C_SETALL:
-            if (motores_get_falla()) motores_unlock();
+            if (motores_get_status()) motores_unlock();
             memcpy(tgt, c.duties, sizeof(tgt));
             ms_manual = c.ms; ms_ext = 0;
             set_modo(MODO_MANUAL);
@@ -339,7 +339,7 @@ static void atender_cmds(void)
             motores_unlock();
             break;
         case C_EXT_ON:
-            if (motores_get_falla()) motores_unlock();
+            if (motores_get_status()) motores_unlock();
             todos(0);
             ms_ext = EXT_MS; ms_manual = 0;
             set_modo(MODO_EXT);
@@ -430,7 +430,7 @@ static void selftest(void)
     if (!esperar(100)) goto fin;
     {
         bool cero0 = pines_cero();
-        bool falla = motores_get_falla();
+        bool falla = motores_get_status();
         tgt[0] = 0.5f;
         if (!esperar(200)) goto fin;
         bool rechaza = pines_cero();
@@ -444,7 +444,7 @@ static void selftest(void)
     motores_unlock();
     if (!esperar(100)) goto fin;
     {
-        bool falla = motores_get_falla();
+        bool falla = motores_get_status();
         bool cero = pines_cero();
         poner(T02, (!falla && cero) ? R_OK : R_FALLO, "falla=%d pines0=%d", falla, cero);
     }
@@ -500,7 +500,7 @@ static void selftest(void)
         for (int i = 0; i < n; i++) {
             int d = traza[i] - prev;
             if (d < 0) mono = false;
-            int lim = (prev == 0 ? MIN_DUTY : 0) + ACCEL_STEP;
+            int lim = (prev == 0 ? MOTORES_MIN_PWM : 0) + ACCEL_STEP;
             if (d > lim) pasos = false;
             prev = traza[i];
         }
@@ -523,7 +523,7 @@ static void selftest(void)
             int d = prev - traza[i];
             if (d < 0) mono = false;
             if (d > DECEL_STEP) pasos = false;
-            if (traza[i] > 0 && traza[i] < MIN_DUTY) zona = false;
+            if (traza[i] > 0 && traza[i] < MOTORES_MIN_PWM) zona = false;
             prev = traza[i];
         }
         poner(T06, (llego && mono && pasos && zona) ? R_OK : R_FALLO,
@@ -582,7 +582,7 @@ static void selftest(void)
         motores_lock(true);
         uint32_t ia, ib;
         motores_get_pwm(MOTOR_A, &ia, &ib);
-        bool inmediato = ia == 0 && ib == 0 && motores_get_falla() && motores_get_duty(MOTOR_A) == 0.0f;
+        bool inmediato = ia == 0 && ib == 0 && motores_get_status() && motores_get_duty(MOTOR_A) == 0.0f;
         if (!esperar(100)) goto fin;      // el objetivo sigue en 0.8: el driver bloqueado lo tiene que ignorar
         bool ignora = pines_cero();
         tgt[0] = 0;
