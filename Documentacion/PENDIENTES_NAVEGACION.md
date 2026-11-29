@@ -50,11 +50,13 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 ## Lo que falta, en orden
 
 ### 1. Terminar el paso 0
-- [ ] **`/reiniciar`** = relanzar: el botón del panel publica `/prometeo/reiniciar` (Empty).
+- [x] **`/reiniciar`** = relanzar (hecho 29/11, probado sin robot: falta probarlo en el
+  navegador con el robot). El botón del panel publica `/prometeo/reiniciar` (Empty).
   El nodo `relanzador_autonomia` cierra y vuelve a abrir `autonomia.launch.py` (detector_lugares, mover,
   mapeo, nodo_decision y el selector con la llave), así todo arranca de cero. La página,
-  rosbridge, la cámara, visión, el joystick y el monitor no se reinician.
-  **Toca mapeo: avisarle a Micaela antes.**
+  rosbridge, la cámara, visión, el joystick y el monitor no se reinician. El panel muestra
+  la luz "Autonomía" (verde corriendo, amarilla reiniciando, roja si se cerró sola).
+  Se lanza todo con `panel.launch.py` (ya no hace falta `autonomia.launch.py` aparte).
 - [ ] **`garra_manual.py`**: un nodo que atiende la acción `/brazo` (AGARRAR / SOLTAR →
   LISTO / FALLO) y espera los botones Listo / No pude del panel. Si no contestan en 20 s,
   cuenta como No pude. Se lanza con `sin_brazo:=false`. Micaela dijo que capaz lo escribe ella.

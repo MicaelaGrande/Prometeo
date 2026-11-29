@@ -136,6 +136,10 @@ def main():
         pass
     finally:
         # Al cerrar el panel, cerrar tambien la autonomia: que no quede andando sola.
+        # El Ctrl+C llega dos veces (de la terminal y de ros2 launch): desde aca se
+        # ignoran los repetidos, para que no corten el cierre a la mitad.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         # 4 s y no 10: ros2 launch fuerza el cierre de este nodo a los 5 s.
         nodo.cerrar(4.0)
         nodo.destroy_node()

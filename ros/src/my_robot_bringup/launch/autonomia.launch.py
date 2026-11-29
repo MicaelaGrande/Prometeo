@@ -23,13 +23,14 @@ def generate_launch_description():
     NO arranca el panel, la camara ni vision: no guardan nada del recorrido, asi que no
     hace falta reiniciarlos. El robot no se mueve solo hasta pasar la llave a automatico.
 
+    No hace falta lanzarlo a mano: lo abre panel.launch.py (a traves del relanzador).
     Robot real (topics en /prometeo):
         ros2 launch my_robot_bringup panel.launch.py
-        ros2 launch my_robot_bringup autonomia.launch.py
     Gazebo (topics sin namespace):
         ros2 launch my_robot_bringup gazebo.launch.py world_name:=laberinto joystick:=false
         ros2 launch my_robot_bringup panel.launch.py ns:=''
-        ros2 launch my_robot_bringup autonomia.launch.py ns:=''
+    A mano (sin el panel, por ejemplo para probar):
+        ros2 launch my_robot_bringup autonomia.launch.py
     """
     ns = LaunchConfiguration('ns')
     # "/prometeo" o "" segun el namespace, igual que en panel.launch.py

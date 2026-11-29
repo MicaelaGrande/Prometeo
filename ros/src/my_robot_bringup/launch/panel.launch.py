@@ -8,10 +8,16 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
-    """Panel de navegacion (T11) + selector de modo. Funciona SIN INTERNET.
+    """Panel de navegacion (T11) + la autonomia. Funciona SIN INTERNET.
+
+    Con este solo comando alcanza: el nodo relanzador_autonomia abre autonomia.launch.py
+    (detector, mover, mapeo, Decision y la llave) y la vuelve a abrir con el boton
+    Reiniciar, asi cada recorrido arranca de cero. No lanzar autonomia.launch.py aparte:
+    quedarian todos los nodos repetidos.
 
     Robot real (firmware de navegacion_bajo, topics en /prometeo):
         ros2 launch my_robot_bringup panel.launch.py
+        ros2 launch my_robot_bringup panel.launch.py sin_brazo:=false   (con la garra)
     Gazebo (topics sin namespace), con gazebo.launch.py ... joystick:=false:
         ros2 launch my_robot_bringup panel.launch.py ns:=''
 
@@ -19,8 +25,8 @@ def generate_launch_description():
     Puertos: 8082 pagina, 9092 rosbridge, 8083 camara. No choca con test_motores
     (8081/9091) ni con el dashboard (8080/9090).
 
-    El selector de modo (la llave) ya no esta aca: lo arranca autonomia.launch.py, porque
-    tiene que volver a MANUAL cada vez que se relanza el recorrido. El freno por obstaculo y
+    El selector de modo (la llave) esta en autonomia.launch.py, no aca, porque tiene que
+    volver a MANUAL cada vez que se relanza el recorrido. El freno por obstaculo y
     el centrado los hace la ESP32 (firmware/micro_ros/main/seguridad.c y centrado.c).
 
     Arranca tambien el joystick Xbox (joystick:=false para no) y la camara (camara:=false
@@ -41,6 +47,9 @@ def generate_launch_description():
                               description="namespace del robot: 'prometeo' (real) o '' (Gazebo)"),
         DeclareLaunchArgument('web_port', default_value='8082', description='puerto de la pagina'),
         DeclareLaunchArgument('ws_port', default_value='9092', description='puerto de rosbridge'),
+        DeclareLaunchArgument('sin_brazo', default_value='true',
+                              description='true: Decision hace de cuenta que agarro el cubo '
+                                          '(se lo pasa a autonomia.launch.py)'),
         DeclareLaunchArgument('joystick', default_value='true',
                               description='arrancar el joystick Xbox'),
         DeclareLaunchArgument('camara', default_value='true',
@@ -68,7 +77,7 @@ def generate_launch_description():
         " '/distancias', '/odom', '/navegacion/aviso', '/mapeo/libreta',"
         " '/estado_motores', '/velocidad', '/velocidad_ruedas', '/freno_emergencia',"
         " '/brazo/cmd', '/joy', '/motores/liberar',"
-        " '/camara/cmd', '/imu/angulo']]"
+        " '/camara/cmd', '/imu/angulo', '/relanzador/estado']]"
         " + ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',"
         " '/decision/estado', '/camara/estado', '/monitor/topicos']) + ']'",
     ])
@@ -146,6 +155,15 @@ def generate_launch_description():
         parameters=[{'url': LaunchConfiguration('camara_estado_url')}],
         output='screen', condition=con_camara)
 
+    # Abre autonomia.launch.py (detector, mover, mapeo, Decision y la llave) y la vuelve
+    # a abrir con el boton Reiniciar (/reiniciar): asi cada recorrido arranca de cero.
+    relanzador = Node(
+        package='my_robot_bringup', executable='relanzador_autonomia.py',
+        name='relanzador_autonomia', namespace=ns,
+        parameters=[{'ns': ns,
+                     'sin_brazo': ParameterValue(LaunchConfiguration('sin_brazo'), value_type=bool)}],
+        output='screen')
+
     # Servidor de la pagina. La raiz redirige al panel con el namespace y el puerto.
     servidor = (
         'import sys, functools, http.server as h\n'
@@ -168,5 +186,5 @@ def generate_launch_description():
     aviso = LogInfo(msg=['Panel: http://localhost:', LaunchConfiguration('web_port'),
                          '/  (namespace "', ns, '")'])
 
-    return LaunchDescription(arguments + [rosbridge, web, aviso, monitor, estado_camara,
-                                          distancias] + camara + joystick)
+    return LaunchDescription(arguments + [rosbridge, web, aviso, monitor, relanzador,
+                                          estado_camara, distancias] + camara + joystick)

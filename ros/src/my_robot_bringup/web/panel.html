@@ -345,6 +345,7 @@ const T = {
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
   deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
+  relanzador: P + "/relanzador/estado",
 };
 const TIPOS = {
   [T.modoActual]: "std_msgs/msg/String", [T.estadoSel]: "std_msgs/msg/String",
@@ -355,6 +356,7 @@ const TIPOS = {
   [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
+  [T.relanzador]: "std_msgs/msg/String",
 };
 const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
@@ -362,7 +364,7 @@ const PUBLICA = {
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
-const VIVO_MS = { selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, joy: 1500, camEstado: 5000, monitor: 4000 };
+const VIVO_MS = { relanzador: 3000, selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, joy: 1500, camEstado: 5000, monitor: 4000 };
 const CERCA_CM = 15, MUY_CERCA_CM = 8;   // colores de las distancias
 const $ = id => document.getElementById(id);
 const ultimo = {};   // topic -> hora del ultimo mensaje (ms)
@@ -412,7 +414,7 @@ function conectar() {
 const R = {   // lo ultimo que se sabe del robot
   modo: null, fuente: null, dist: null, v: 0, w: 0, estadoMot: null, frenoObst: null,
   ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
-  salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "",
+  salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
 };
 let rastro = [];
 
@@ -451,6 +453,10 @@ function recibir(topic, msg) {
     case T.decision: R.decision = leerDecision(msg.data); pintarDecision(); break;
     case T.deteccion: mostrarVision(msg.detections || []); break;
     case T.camEstado: try { R.camEstado = JSON.parse(msg.data); } catch (e) {} break;
+    case T.relanzador:
+      if (msg.data !== R.relanzador) anotar(`Autonomía: ${NOMBRE_RELANZADOR[msg.data] || msg.data}`,
+                                            msg.data === "SE_CERRO_SOLA" ? "freno" : "");
+      R.relanzador = msg.data; break;
     case T.monitor: if (!congelado) { try { recibirMonitor(JSON.parse(msg.data)); } catch (e) {} } break;
   }
 }
@@ -474,11 +480,18 @@ $("b-auto").onclick = () => {
   if (confirm("Pasar a automático no tiene vuelta atrás: el manejo a mano queda bloqueado hasta PARAR. ¿Seguir?")) pedirModo(MODO.PEDIR_AUTO);
 };
 $("b-parar").onclick = () => { teclas.clear(); pedirModo(MODO.PEDIR_PARAR); };
+// Lo que publica relanzador_autonomia en /relanzador/estado
+const NOMBRE_RELANZADOR = {
+  CORRIENDO: "corriendo", REINICIANDO: "reiniciando…",
+  SE_CERRO_SOLA: "SE CERRÓ SOLA: mirar la terminal y apretar Reiniciar",
+};
 $("b-reiniciar").onclick = () => {
-  if (!confirm("Reiniciar: vuelve a MANUAL, borra el mapa y lo que hizo Decisión.\nPoné el robot en la largada. ¿Seguir?")) return;
-  publicar(T.reiniciar, {});
+  if (!confirm("Reiniciar: se cierran y se vuelven a abrir detector, mover, mapeo, Decisión y la llave.\n" +
+               "Vuelve a MANUAL con el mapa vacío. La cámara y visión siguen igual.\n" +
+               "Poné el robot en la largada. ¿Seguir?")) return;
+  if (!publicar(T.reiniciar, {})) { anotar("No se pudo pedir el reinicio: sin conexión", "freno"); return; }
   rastro = []; pedirMapa();
-  anotar("Reinicio pedido. OJO: todavía ningún nodo escucha /reiniciar; por ahora hay que relanzar.", "freno");
+  anotar("Reinicio pedido: se relanza la autonomía (tarda unos segundos)", "modo-r");
 };
 
 // ===================== Decision =====================
@@ -537,6 +550,9 @@ function pintarLuces() {
   else hotspot = luz(`Hotspot · ${c.clientes_wifi}`, c.clientes_wifi >= 2 ? "ok" : "medio", "conectados al WiFi de la cámara (deberían ser 2: la compu y la ESP32 del cuerpo)");
   $("luces").innerHTML = [
     luz("rosbridge", conectado ? "ok" : "mal", WS_URL),
+    luz("Autonomía", !vivo(T.relanzador, VIVO_MS.relanzador) ? "mal"
+                     : R.relanzador === "CORRIENDO" ? "ok"
+                     : R.relanzador === "REINICIANDO" ? "medio" : "mal", "relanzador_autonomia"),
     luz("Llave", vivo(T.estadoSel, VIVO_MS.selector) ? "ok" : "mal", "selector_modo"),
     luz("ESP32", vivo(T.estadoMot, VIVO_MS.esp) ? "ok" : "mal", "estado_motores"),
     luz("Ultrasonidos", vivo(T.distancias, VIVO_MS.distancias) ? "ok" : "mal", "distancias"),

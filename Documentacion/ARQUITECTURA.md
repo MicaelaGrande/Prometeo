@@ -18,8 +18,11 @@ export ROS_DOMAIN_ID=33          # el mismo que el firmware
 | Terminal | Comando | Para qué |
 |---|---|---|
 | 1 | `source ~/Documentos/Robotica/micro_ws/install/local_setup.bash` y `ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888` | Puente con la ESP32 |
-| 2 | `ros2 launch my_robot_bringup panel.launch.py` | Selector, panel, joystick, cámara y visión |
-| 3 | `ros2 launch my_robot_bringup autonomia.launch.py` | Detector, mover, mapeo y Decisión (automático) |
+| 2 | `ros2 launch my_robot_bringup panel.launch.py` | Panel, joystick, cámara, visión y la autonomía (detector, mover, mapeo, Decisión y la llave) |
+
+`panel.launch.py` arranca `relanzador_autonomia`, que abre `autonomia.launch.py` y la vuelve a
+abrir con el botón **Reiniciar** (cada recorrido arranca de cero). No lanzar `autonomia.launch.py`
+aparte: quedarían los nodos repetidos. Con la garra: `panel.launch.py sin_brazo:=false`.
 
 Panel en el navegador: **http://localhost:8082**. El robot no se mueve solo hasta poner el panel en automático.
 
@@ -33,7 +36,7 @@ Revisar datos: `ros2 node list`, `ros2 topic echo /prometeo/estado_selector`,
 `ros2 topic echo /prometeo/distancias --qos-reliability best_effort`.
 
 Gazebo (sin robot): `cd ros && ./sim.sh` (o `./sim.sh laberinto`, `./sim.sh --mundos`).
-Con el panel: `panel.launch.py ns:=''` y `autonomia.launch.py ns:=''`.
+Con el panel: `panel.launch.py ns:=''` (ya abre la autonomía).
 
 Firmware: `cd firmware/micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`.
 
