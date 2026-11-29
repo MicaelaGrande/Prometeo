@@ -1,3 +1,6 @@
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PythonExpression
@@ -38,6 +41,9 @@ def generate_launch_description():
     # En Gazebo (sin namespace) el reloj es el de la simulacion
     sim = ParameterValue(PythonExpression(["'", ns, "' == ''"]), value_type=bool)
     reloj = {'use_sim_time': sim}
+    # Tiempos de la partida (por ejemplo, cuanto se espera la garra a mano)
+    partida = os.path.join(get_package_share_directory('my_robot_bringup'),
+                           'config', 'partida.yaml')
 
     arguments = [
         DeclareLaunchArgument('ns', default_value='prometeo',
@@ -58,7 +64,7 @@ def generate_launch_description():
         # Decision escucha /prometeo/modo_actual y /prometeo/freno_operador escritos fijos:
         # en Gazebo se remapean a los del selector sin namespace.
         Node(package='prometeo_decision', executable='nodo_decision',
-             parameters=[reloj, {
+             parameters=[reloj, partida, {
                  'sin_brazo': ParameterValue(LaunchConfiguration('sin_brazo'), value_type=bool),
                  'topic_seguridad': [prefijo, '/seguridad_habilitada'],
              }],

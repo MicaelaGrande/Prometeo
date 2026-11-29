@@ -37,6 +37,7 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Empty, String
 
@@ -91,7 +92,14 @@ class NodoDecision(Node):
 
         # Reloj de seguridad del brazo: si no contesta en este tiempo, cuenta como
         # que fallo (asi Decision nunca queda esperando para siempre).
-        self.tiempo_max_brazo = self.declare_parameter('tiempo_max_brazo_s', 20.0).value
+        # El valor esta en my_robot_bringup/config/partida.yaml (sin valor por defecto
+        # aca, para que el numero este escrito en un solo lugar).
+        self.tiempo_max_brazo = self.declare_parameter(
+            'tiempo_max_brazo_s', Parameter.Type.DOUBLE).value
+        if self.tiempo_max_brazo is None:
+            raise RuntimeError(
+                'Falta tiempo_max_brazo_s: lanzar con autonomia.launch.py, o agregar '
+                '--ros-args --params-file .../my_robot_bringup/config/partida.yaml')
         self.reloj_brazo = None
         self.numero_brazo = 0   # igual que numero_acercarse, para el brazo
 

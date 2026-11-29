@@ -1,0 +1,15 @@
+# Tiempos de la partida: un solo lugar para cambiarlos.
+#
+# No son medidas del robot (esas estan en robot.yaml): son cuanto se espera a que
+# pase algo durante la corrida. Lo carga autonomia.launch.py como parameters.
+#
+# "/**" quiere decir "para cualquier nodo": cada nodo lee solo los que usa.
+
+/**:
+  ros__parameters:
+
+    # --- Garra a mano --------------------------------------------------------
+    # Cuanto espera Decision a que el operador apriete Listo o No pude en el panel,
+    # al agarrar el cubo y al soltarlo en el contenedor. Si no aprieta nada en este
+    # tiempo, cuenta como No pude.
+    tiempo_max_brazo_s: 20.0
