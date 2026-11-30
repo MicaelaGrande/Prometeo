@@ -1,0 +1,9 @@
+# Parametros de la IMU simulada (nodo imu_sim, lo lanza gazebo.launch.py).
+# Imitan a la ESP32: son los mismos valores que en el firmware, menuconfig ->
+# "Prometeo - IMU (angulo)". Si se cambian alla, cambiarlos aca.
+
+imu_sim:
+  ros__parameters:
+    publicar_grados: 1.0      # PROMETEO_IMU_PUBLICAR_GRADOS
+    publicar_max_s: 0.2       # PROMETEO_IMU_PUBLICAR_MAX_MS (en segundos)
+    estado_periodo_s: 1.0     # PROMETEO_IMU_ESTADO_PERIODO_MS (en segundos)

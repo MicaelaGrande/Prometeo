@@ -37,6 +37,9 @@
             <topic>/joint_states</topic>
         </plugin>
 
+        <!-- Hace funcionar el sensor IMU (sensors.xacro) -->
+        <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
     </gazebo>
 
     <xacro:macro name="wheel_grip" params="name">
