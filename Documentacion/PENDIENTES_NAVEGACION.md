@@ -159,17 +159,31 @@ pero con la llave de una sola vía ya no se puede volver a manual. Idea: reinten
 sale, BLOQUEADA + aviso en el panel sin pedir manual, y que Decisión/Exploración elijan otra
 cosa (o terminar la partida si no queda nada).
 
-**Acercarse al cubo (diseño 30/11, valores PROVISORIOS):** la garra descansa al lado de la
-cámara, a la izquierda (la cámara está en el centro, detrás del ultrasonido de adelante).
-(1) Se acerca con el cubo centrado hasta `distancia_para_alinear_cm` (partida.yaml);
-(2) gira un poquito en el lugar con la IMU para que el cubo quede en la línea de la garra
-(`maniobras.giro_para_la_garra`, ~7° a la derecha con el cubo a 40 cm); (3) avanza derecho, a
-ciegas, lo que da `maniobras.avance_hasta_la_garra`; (4) garra a mano; (5) se endereza al
-cardinal. Valores `[provisorio]` en robot.yaml (`garra_al_costado_cm` 5, `garra_adelante_cm` 18,
-`garra_tolerancia_cm` 1,5) y en partida.yaml (`distancia_para_alinear_cm` 40). Falta medir:
-- [ ] Cuánto a la izquierda del centro está la garra y cuánto adelante tiene que quedar el cubo.
-- [ ] A qué distancia la cámara deja de ver el cubo (la zona ciega): D tiene que ser mayor.
-- [ ] Confirmar que la cámara y el ultrasonido de adelante están en el centro del robot.
+**Acercarse al cubo (diseño 30/11, adaptativo):** la garra descansa al lado de la cámara,
+5 cm a la izquierda (la cámara está en el centro, 9 cm adelante, detrás del ultrasonido).
+- **Plan A (elegido):** desde que ve el cubo, lo lleva a la **línea de la garra** (no al centro
+  de la imagen) mientras avanza: `maniobras.giro_para_la_garra` en cada imagen. Lejos casi no
+  corrige; cerca deja el cubo justo en la línea. Corrige hasta la última imagen en que lo ve.
+- **Cuando deja de verlo:** avanza derecho, a ciegas, solo lo que falta según la última
+  posición vista (`maniobras.avance_hasta_la_garra`, encoders o tiempo). Así no hace falta
+  saber la zona ciega ni la altura del cilindro (visión mide por el tamaño del cubo).
+- Después: garra a mano (Listo / No pude) y se endereza al cardinal (`rumbo_objetivo` con ADELANTE).
+- **OJO, el PID de centrado del firmware** podría torcer el robot en el acercamiento (corrige con
+  los costados mientras avanza). Según `centrado.c` se apaga por debajo de 50 mm/s y el tramo
+  final va a ~30 mm/s, pero hay que confirmarlo probando. **Plan B si molesta:** se acerca con el
+  cubo centrado, frena y recién ahí gira el ángulo chiquito (giro parado, con la IMU) para
+  dejarlo en la línea de la garra, verifica con la cámara si todavía lo ve y avanza a ciegas.
+  Para eso vuelve a hacer falta una distancia para frenar (más lejos que la zona ciega).
+- **Servo de la cámara:** por ahora NO hay (no tiene pin). Si algún día lo hay, la cámara puede
+  seguir al cubo; visión ya descuenta el ángulo del servo, así que la lógica no cambia.
+- `garra_al_costado_cm` 5 [medido, aprox]; `garra_adelante_cm` 18 y `garra_tolerancia_cm` 1,5
+  siguen [provisorio] en robot.yaml.
+
+Falta saber:
+- [ ] Hasta dónde se estira el brazo: dónde tiene que quedar el cubo (cm adelante del centro) y
+  con qué tolerancia. Preguntar al equipo del brazo.
+- [ ] Alto del cilindro negro real (en Gazebo, 10 cm). Con 10 cm el cubo se ve hasta ~12 cm de
+  la cámara (~21 del centro), como estimó Micaela.
 - [ ] Si el cubo está pegado a una pared del lado de la garra: ¿qué se hace?
 
 **Distancia avanzada (30/11):** manda la IMU en los giros (respaldo: encoders, después tiempo).

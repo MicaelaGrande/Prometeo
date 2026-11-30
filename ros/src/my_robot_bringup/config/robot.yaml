@@ -41,8 +41,11 @@
     # --- Garra (en reposo, al lado de la camara) -------------------------------
     # Donde tiene que quedar el CUBO, desde el centro, para que la garra lo agarre.
     # La garra esta a la izquierda de la camara (dibujo del 2026-11-30).
-    garra_al_costado_cm: 5.0             # [provisorio] cuanto a la izquierda del centro
-    garra_adelante_cm: 18.0              # [provisorio] cuanto adelante del centro
+    garra_al_costado_cm: 5.0             # [medido, aprox] cuanto a la izquierda del centro
+                                         #  (5 cm al lado del lente de la camara, que esta en el centro)
+    garra_adelante_cm: 18.0              # [provisorio] cuanto adelante del centro tiene que quedar el
+                                         #  cubo: hasta donde se estira el brazo (en reposo la garra
+                                         #  esta a ~8,7 adelante, adentro del robot). Preguntar al equipo del brazo
     garra_tolerancia_cm: 1.5             # [provisorio] cuanto se puede errar y que agarre
 
     # --- HC-SR04 ---------------------------------------------------------------

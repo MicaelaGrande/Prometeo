@@ -14,9 +14,3 @@
     # tiempo, cuenta como No pude.
     tiempo_max_brazo_s: 20.0
 
-    # --- Acercarse al cubo ---------------------------------------------------
-    # A que distancia del centro frena para hacer el giro chiquito que deja el cubo
-    # en la linea de la garra. Tiene que ser MAS LEJOS que la zona ciega de la camara
-    # (cerca y abajo no lo ve). PROVISORIO: falta medir la zona ciega.
-    # Lo usa: mover.py (el nuevo).
-    distancia_para_alinear_cm: 40.0
