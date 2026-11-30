@@ -1,13 +1,8 @@
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "driver/ledc.h"
-#include "esp_timer.h"
-#include "esp_log.h"
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "motores.h"
-#include "encoder.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "motores";
@@ -70,7 +65,7 @@ static int _quick_set(motor_t * mot_s, int new_speed)
         _set_duty(mot_s->ia, 0);
         _set_duty(mot_s->ib, -new_speed);
     }
-    mot_s->last_dir = _direccion(new_speed);
+    if (new_speed != 0) mot_s->last_dir = _direccion(new_speed);   // frenado: conserva el ultimo sentido
     mot_s->speed = new_speed;
     return new_speed;
 }

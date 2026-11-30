@@ -2,15 +2,18 @@
  * FIRMWARE DE TEST DEL DRIVER DE MOTORES (reemplaza a main.c cuando PROMETEO_BUILD_MOTOR_TEST=y).
  *
  * Prueba drivers/motores (LEDC + rampa) por micro-ROS: no hace falta puerto serie.
- * El driver solo avanza la rampa UN paso por cada llamada a motores_single_set_ramp(), asi que
+ * El driver solo avanza la rampa UN paso por cada llamada a motores_ramp_step(), asi que
  * este firmware llama cada RAMP_PERIOD_MS (20 ms) con el objetivo vigente de cada motor, que es
  * lo que tiene que hacer cualquier usuario real del driver.
+ * En modo rpm, en cambio, los motores los maneja la tarea del lazo (lazo_rpm.h): duty directo, sin rampa.
  *
  * micro-ROS (namespace prometeo, nodo motor_test):
  *   publica      /prometeo/motores_test/estado      std_msgs/String  (JSON, cada 250 ms)
  *   publica      /prometeo/motores_test/rpm         std_msgs/Float32MultiArray (best effort, 50 ms)
  *                [rpm_med A..D (filtradas, con signo del sentido), duty A..D, modo, alarma, rpm_raw A..D]
  *   publica      /prometeo/motores_test/resultados  std_msgs/String  (JSON, un test cada 200 ms, en ciclo)
+ *   publica      /prometeo/motores_test/pid         std_msgs/Float32MultiArray (best effort, 100 ms)
+ *                [obj A..D, med A..D, out A..D, P A..D, I A..D, D A..D, FF A..D]  (lazo de rpm, ver lazo_rpm.h)
  *   se suscribe  /prometeo/motores_test/cmd         std_msgs/String  (comandos de texto)
  *
  * Comandos (X = A|B|C|D|all, duty = -1..1):
@@ -18,9 +21,10 @@
  *   setall a b c d [ms]   manual: cada motor con SU duty
  *   pausa | parar | stop  frena todo (motores_lock) y queda en pausa
  *   unlock | liberar      motores_unlock() sin mover nada (para ver el estado de falla a mano)
- *   ext on                modo EXT: el lazo de control corre en la PC (nodo motor_test_pi.py)
- *   ext a b c d           (solo en modo EXT) duty de cada motor. Sin duties nuevos en EXT_MS se frena.
- *   ext off               sale del modo EXT y frena
+ *   rpm X v [ms]          lazo cerrado: motor X (o "all") a v rpm (signo = sentido, |v| <= 200) durante ms
+ *                         (def. 10000, máx. 30000). Un PID por rueda con la rpm filtrada del encoder.
+ *   pid X kp ki kd [kff]  ganancias del PID del motor X (o "all"): duty/rpm, duty/(rpm*s), duty*s/rpm, duty/rpm
+ *   proteccion on|off     alarma y freno si un motor con objetivo tiene su rueda quieta (arranca en on)
  *   selftest              corre la secuencia de pruebas del driver (levantar las ruedas del piso)
  *   selftest abort        la aborta (también "pausa")
  *
@@ -43,11 +47,13 @@
 #include "freertos/queue.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_rom_sys.h"
 #include "esp_wifi.h"
 #include "sdkconfig.h"
 
 #include "motores.h"
 #include "encoder.h"
+#include "lazo_rpm.h"
 
 #include <uros_network_interfaces.h>
 #include <rcl/rcl.h>
@@ -68,7 +74,10 @@
 #define ESTADO_PERIODO_MS    250
 #define RPM_PERIODO_MS       50      // topic rapido de rpm para el lazo en la PC
 #define RES_PERIODO_MS       200     // un test por mensaje, en ciclo
-#define EXT_MS               300     // modo EXT: sin duties nuevos en este tiempo -> frena
+#define PID_PERIODO_MS       100     // topic con los terminos de los PID (para sintonizar en PlotJuggler)
+#define PID_MSG_LEN          28
+#define RPM_MS_DEF           10000
+#define RPM_MS_MAX           30000
 #define RPM_MSG_LEN          14      // [0..3] rpm filtradas, [4..7] duty, [8] modo, [9] alarma, [10..13] rpm crudas
 #define MANUAL_MS_DEF        2000
 #define MANUAL_MS_MAX        10000
@@ -94,9 +103,9 @@ static const encoder_id_t ENCODER_DE[CANT_MOTORES] = {
 // =========================================================
 // ESTADO COMPARTIDO (lo escribe la tarea de test, lo lee micro-ROS)
 // =========================================================
-// Los valores numericos de modo coinciden con motor_test_relay.py / motor_test_pi.py (EXT = 4)
-typedef enum { MODO_PAUSA = 0, MODO_SELFTEST = 1, MODO_MANUAL = 2, MODO_EXT = 4 } modo_t;
-static const char *MODO_TXT[] = { "pausa", "selftest", "manual", "rpm", "ext" };
+// Los valores numericos de modo coinciden con motor_test_relay.py
+typedef enum { MODO_PAUSA = 0, MODO_SELFTEST = 1, MODO_MANUAL = 2, MODO_RPM = 3 } modo_t;
+static const char *MODO_TXT[] = { "pausa", "selftest", "manual", "rpm" };
 
 typedef struct {
     modo_t   modo;
@@ -109,6 +118,10 @@ typedef struct {
     float    rpm_raw[CANT_MOTORES];     // rpm del encoder sin filtrar, con el signo del sentido
     int      ramp_ms;                   // ultima subida 0 -> objetivo medida (T05)
     char     fase[40];                  // que esta haciendo el selftest
+    lazo_rpm_info_t lazo[CANT_MOTORES]; // PID de cada rueda (obj, med, out, P, I, D, FF)
+    float    kp[CANT_MOTORES], ki[CANT_MOTORES], kd[CANT_MOTORES], kff[CANT_MOTORES];
+    bool     proteccion;                // lazo_rpm_proteccion_activa()
+    char     alarma[96];                // "" = sin alarma
 } estado_t;
 
 static estado_t estado;
@@ -140,15 +153,15 @@ static test_t tests[N_TESTS] = {
 // COMANDOS (callback de micro-ROS -> cola -> tarea de test)
 // =========================================================
 typedef enum {
-    C_SET, C_SETALL, C_PAUSA, C_UNLOCK, C_EXT_ON, C_EXT, C_SELFTEST, C_ABORT
+    C_SET, C_SETALL, C_PAUSA, C_UNLOCK, C_RPM, C_PID, C_PROT, C_SELFTEST, C_ABORT
 } cmd_tipo_t;
 
 typedef struct {
     cmd_tipo_t tipo;
     int        motor;     // 0..3, -1 = todos
-    float      valor;     // duty (set)
-    float      duties[CANT_MOTORES];   // setall / ext
-    int        ms;        // duración (set / setall)
+    float      valor;     // duty (set), rpm (rpm), 1/0 (proteccion)
+    float      duties[CANT_MOTORES];   // setall; para 'pid': kp, ki, kd, kff
+    int        ms;        // duración (set / setall / rpm)
 } cmd_t;
 
 static QueueHandle_t cola_cmd;
@@ -198,17 +211,36 @@ static bool parsear(const char *txt, cmd_t *c)
         c->tipo = C_SETALL; c->ms = limitar_ms(ms);
         return true;
     }
-    if (!strcmp(w[0], "ext") && n >= 2) {
-        if (!strcmp(w[1], "on"))  { c->tipo = C_EXT_ON; return true; }
-        if (!strcmp(w[1], "off")) { c->tipo = C_PAUSA;  return true; }
-        float d[CANT_MOTORES];
-        if (sscanf(buf, "%*s %f %f %f %f", &d[0], &d[1], &d[2], &d[3]) < CANT_MOTORES) return false;
-        for (int i = 0; i < CANT_MOTORES; i++) {
-            if (!isfinite(d[i])) return false;
-            c->duties[i] = limitar1(d[i]);
-        }
-        c->tipo = C_EXT;
+    if (!strcmp(w[0], "rpm") && n >= 3) {
+        int ms = RPM_MS_DEF;
+        sscanf(buf, "%*s %*s %*s %d", &ms);   // "rpm X v [ms]": el ms es el 4º token
+        c->motor = motor_de(w[1]);
+        if (c->motor == -2) return false;
+        char *fin;
+        float v = strtof(w[2], &fin);
+        if (fin == w[2] || !isfinite(v)) return false;
+        c->tipo = C_RPM; c->valor = v;                      // lazo_rpm_set_obj() la limita a +-LAZO_RPM_MAX
+        c->ms = ms < 100 ? 100 : ms > RPM_MS_MAX ? RPM_MS_MAX : ms;
         return true;
+    }
+    if (!strcmp(w[0], "pid") && n >= 3) {
+        float g[4] = { 0, 0, 0, 0 };
+        c->motor = motor_de(w[1]);
+        if (c->motor == -2) return false;
+        // "pid X kp ki kd [kff]": kff opcional (si falta queda en 0)
+        int k = sscanf(buf, "%*s %*s %f %f %f %f", &g[0], &g[1], &g[2], &g[3]);
+        if (k < 3) return false;
+        for (int i = 0; i < 4; i++) {
+            if (!isfinite(g[i]) || g[i] < 0.0f || g[i] > 1.0f) return false;
+            c->duties[i] = g[i];
+        }
+        c->tipo = C_PID;
+        return true;
+    }
+    if (!strcmp(w[0], "proteccion") && n >= 2) {
+        if (!strcmp(w[1], "on"))  { c->tipo = C_PROT; c->valor = 1; return true; }
+        if (!strcmp(w[1], "off")) { c->tipo = C_PROT; c->valor = 0; return true; }
+        return false;
     }
     if (!strcmp(w[0], "set") && n >= 3) {
         int ms = MANUAL_MS_DEF;
@@ -230,7 +262,7 @@ static bool parsear(const char *txt, cmd_t *c)
 // Objetivo vigente de cada motor: se vuelve a pasar al driver en CADA tick (la rampa avanza un
 // paso por llamada). Solo lo toca la tarea de test.
 static float tgt[CANT_MOTORES];
-static int   ms_manual = 0, ms_ext = 0;
+static int   ms_manual = 0, ms_rpm = 0;
 static bool  en_selftest = false, abortar = false, pedir_selftest = false;
 
 // Ultima muestra (solo la lee la tarea de test)
@@ -271,14 +303,32 @@ static void muestrear(void)
         if (s_pwm[m][1] > MOTORES_PWM_MAX_visto) MOTORES_PWM_MAX_visto = s_pwm[m][1];
         duty[m] = motores_get_duty((motor_id_t)m);
         sent[m] = motores_get_sentido((motor_id_t)m);
-        s_rpm[m] = encoder_get_rpm_raw(ENCODER_DE[m]);
-        raw_signo[m] = s_rpm[m] * (float)sent[m];
-        rpm_signo[m] = encoder_get_rpm(ENCODER_DE[m]) * (float)sent[m];
+    }
+
+    bool falla = motores_get_status() != MOTORES_OK;
+    lazo_rpm_info_t li[CANT_MOTORES];
+    float kp[CANT_MOTORES], ki[CANT_MOTORES], kd[CANT_MOTORES], kff[CANT_MOTORES];
+    const bool lazo = lazo_rpm_activo();
+    for (int m = 0; m < CANT_MOTORES; m++) {
+        lazo_rpm_info((motor_id_t)m, &li[m]);
+        lazo_rpm_get_gains((motor_id_t)m, &kp[m], &ki[m], &kd[m], &kff[m]);
+        // encoder_get_rpm no tiene candados: con el lazo activo los lee solo su tarea, aca se copian
+        float raw = lazo ? li[m].med_raw : encoder_get_rpm_raw(ENCODER_DE[m]);
+        float fil = lazo ? li[m].med     : encoder_get_rpm(ENCODER_DE[m]);
+        if (lazo) tgt[m] = li[m].out;                       // solo para publicar lo que aplica el lazo
+        else { li[m].med = fil; li[m].med_raw = raw; }       // lazo inactivo: su medida quedo vieja
+        s_rpm[m] = raw;
+        raw_signo[m] = raw * (float)sent[m];
+        rpm_signo[m] = fil * (float)sent[m];
         pedido[m] = (tgt[m] == tgt[m]) ? tgt[m] : 0.0f;   // NaN no es JSON valido
     }
-    bool falla = motores_get_status();
+    const bool prot = lazo_rpm_proteccion_activa();
     taskENTER_CRITICAL(&estado_mux);
     estado.falla = falla;
+    memcpy(estado.lazo, li, sizeof(li));
+    memcpy(estado.kp, kp, sizeof(kp)); memcpy(estado.ki, ki, sizeof(ki));
+    memcpy(estado.kd, kd, sizeof(kd)); memcpy(estado.kff, kff, sizeof(kff));
+    estado.proteccion = prot;
     memcpy(estado.duty, duty, sizeof(duty));
     memcpy(estado.pedido, pedido, sizeof(pedido));
     memcpy(estado.sentido, sent, sizeof(sent));
@@ -291,7 +341,10 @@ static void muestrear(void)
 // Un tick del lazo: objetivo -> driver, muestra, espera el proximo periodo
 static void tick(void)
 {
-    for (int m = 0; m < CANT_MOTORES; m++) motores_ramp_step((motor_id_t)m, tgt[m]);
+    // En modo rpm los motores los maneja la tarea del lazo (motores_set_duty directo)
+    if (!lazo_rpm_activo()) {
+        for (int m = 0; m < CANT_MOTORES; m++) motores_ramp_step((motor_id_t)m, tgt[m]);
+    }
     muestrear();
     vTaskDelayUntil(&t_ultimo, pdMS_TO_TICKS(TICK_MS));
     int64_t ahora = esp_timer_get_time();
@@ -303,11 +356,21 @@ static void tick(void)
     t_prev_us = ahora;
 }
 
+static void set_alarma(const char *txt)
+{
+    taskENTER_CRITICAL(&estado_mux);
+    strncpy(estado.alarma, txt, sizeof(estado.alarma) - 1);
+    estado.alarma[sizeof(estado.alarma) - 1] = 0;
+    taskEXIT_CRITICAL(&estado_mux);
+}
+
 static void pausar(void)
 {
     todos(0);
+
+    lazo_rpm_parar();
     motores_lock();
-    ms_manual = ms_ext = 0;
+    ms_manual = ms_rpm = 0;
     set_modo(MODO_PAUSA);
 }
 
@@ -321,15 +384,19 @@ static void atender_cmds(void)
         }
         switch (c.tipo) {
         case C_SET:
-            if (motores_get_status()) motores_unlock();
+            if (motores_get_status() != MOTORES_OK) motores_unlock();
             for (int m = 0; m < CANT_MOTORES; m++) tgt[m] = (c.motor == -1 || c.motor == m) ? c.valor : 0.0f;
-            ms_manual = c.ms; ms_ext = 0;
+            lazo_rpm_parar();
+            set_alarma("");
+            ms_manual = c.ms; ms_rpm = 0;
             set_modo(MODO_MANUAL);
             break;
         case C_SETALL:
-            if (motores_get_status()) motores_unlock();
+            if (motores_get_status() != MOTORES_OK) motores_unlock();
             memcpy(tgt, c.duties, sizeof(tgt));
-            ms_manual = c.ms; ms_ext = 0;
+            lazo_rpm_parar();
+            set_alarma("");
+            ms_manual = c.ms; ms_rpm = 0;
             set_modo(MODO_MANUAL);
             break;
         case C_PAUSA:
@@ -338,19 +405,24 @@ static void atender_cmds(void)
         case C_UNLOCK:
             motores_unlock();
             break;
-        case C_EXT_ON:
-            if (motores_get_status()) motores_unlock();
-            todos(0);
-            ms_ext = EXT_MS; ms_manual = 0;
-            set_modo(MODO_EXT);
-            break;
-        case C_EXT: {   // solo vale dentro del modo EXT (un "pausa" del usuario no se pisa)
+        case C_RPM: {
             taskENTER_CRITICAL(&estado_mux);
-            bool ext = (estado.modo == MODO_EXT);
+            const bool en_rpm = (estado.modo == MODO_RPM);
             taskEXIT_CRITICAL(&estado_mux);
-            if (ext) { memcpy(tgt, c.duties, sizeof(tgt)); ms_ext = EXT_MS; }
+            if (motores_get_status() != MOTORES_OK) motores_unlock();
+            if (!en_rpm) { lazo_rpm_parar(); todos(0); }     // viene de otro modo: todos los PID sin objetivo y limpios
+            set_alarma("");
+            lazo_rpm_set_obj(c.motor, c.valor);
+            ms_rpm = c.ms; ms_manual = 0;
+            set_modo(MODO_RPM);
             break;
         }
+        case C_PID:
+            lazo_rpm_set_gains(c.motor, c.duties[0], c.duties[1], c.duties[2], c.duties[3]);
+            break;
+        case C_PROT:
+            lazo_rpm_proteccion(c.valor > 0.5f);
+            break;
         case C_SELFTEST:
             pedir_selftest = true;
             break;
@@ -392,7 +464,16 @@ static bool pines_cero(void)
     for (int m = 0; m < CANT_MOTORES; m++) if (s_pwm[m][0] || s_pwm[m][1]) return false;
     return true;
 }
-static int pwm_de(float v) { return (int)(v * (float)MOTORES_PWM_MAX); }   // igual que motores_single_set_ramp (trim = 1)
+// Duty de pin con signo que termina aplicando motores_ramp_step(v) (trim = 1): el driver salta la zona
+// muerta, v -> MOTORES_MIN_PWM + |v| * (MAX - MIN) (mismo calculo entero que _ramp_set)
+static int pwm_de(float v)
+{
+    const int s = (int)(v * (float)MOTORES_PWM_MAX);
+    const int a = abs(s);
+    if (a == 0) return 0;
+    const int p = MOTORES_MIN_PWM + (int)((int64_t)a * (MOTORES_PWM_MAX - MOTORES_MIN_PWM) / MOTORES_PWM_MAX);
+    return s < 0 ? -p : p;
+}
 
 #define TRAZA_MAX 90
 static int16_t traza[TRAZA_MAX];
@@ -420,7 +501,9 @@ static void selftest(void)
     taskEXIT_CRITICAL(&estado_mux);
     set_modo(MODO_SELFTEST);
     viol_ambos = 0; MOTORES_PWM_MAX_visto = 0;
-    ms_manual = ms_ext = 0;
+    ms_manual = ms_rpm = 0;
+    lazo_rpm_parar();
+    set_alarma("");
     todos(0);
     motores_lock();
     ESP_LOGW(TAG, "SELFTEST: levantar las ruedas del piso");
@@ -430,7 +513,7 @@ static void selftest(void)
     if (!esperar(100)) goto fin;
     {
         bool cero0 = pines_cero();
-        bool falla = motores_get_status();
+        bool falla = motores_get_status() != MOTORES_OK;
         tgt[0] = 0.5f;
         if (!esperar(200)) goto fin;
         bool rechaza = pines_cero();
@@ -444,7 +527,7 @@ static void selftest(void)
     motores_unlock();
     if (!esperar(100)) goto fin;
     {
-        bool falla = motores_get_status();
+        bool falla = motores_get_status() != MOTORES_OK;
         bool cero = pines_cero();
         poner(T02, (!falla && cero) ? R_OK : R_FALLO, "falla=%d pines0=%d", falla, cero);
     }
@@ -522,7 +605,8 @@ static void selftest(void)
         for (int i = 0; i < n; i++) {
             int d = prev - traza[i];
             if (d < 0) mono = false;
-            if (d > DECEL_STEP) pasos = false;
+            int lim = (traza[i] == 0 ? MOTORES_MIN_PWM : 0) + DECEL_STEP;   // ultimo salto: de la zona muerta a 0
+            if (d > lim) pasos = false;
             if (traza[i] > 0 && traza[i] < MOTORES_MIN_PWM) zona = false;
             prev = traza[i];
         }
@@ -557,7 +641,7 @@ static void selftest(void)
     set_fase("T08 sentido y duty");
     {
         float d = motores_get_duty(MOTOR_A);
-        bool duty_ok = fabsf(d + 0.5f) < 0.02f;                 // ~ -0.5, con decimales
+        bool duty_ok = fabsf(d - (float)pwm_de(-0.5f) / (float)MOTORES_PWM_MAX) < 0.02f;   // con zona muerta, con decimales
         bool s_rev = motores_get_sentido(MOTOR_A) == -1;
         tgt[0] = 0;
         if (!esperar(500)) goto fin;
@@ -580,9 +664,12 @@ static void selftest(void)
         if (!esperar(100)) goto fin;
         int antes = firmado(0);
         motores_lock();
+        // El registro de duty del LEDC se actualiza al final del periodo PWM en curso: leerlo enseguida
+        // puede dar el valor viejo. 3 periodos de margen.
+        esp_rom_delay_us(3 * 1000000 / CONFIG_PROMETEO_PWM_FREQ_HZ + 1);
         uint32_t ia, ib;
         motores_get_pwm(MOTOR_A, &ia, &ib);
-        bool inmediato = ia == 0 && ib == 0 && motores_get_status() && motores_get_duty(MOTOR_A) == 0.0f;
+        bool inmediato = ia == 0 && ib == 0 && (motores_get_status() != MOTORES_OK) && motores_get_duty(MOTOR_A) == 0.0f;
         if (!esperar(100)) goto fin;      // el objetivo sigue en 0.8: el driver bloqueado lo tiene que ignorar
         bool ignora = pines_cero();
         tgt[0] = 0;
@@ -682,7 +769,7 @@ static void selftest(void)
         if (!esperar(1200)) goto fin;
         int rpm_f = (int)(s_rpm[0] + 0.5f);
         tgt[0] = 0;
-        if (!esperar(140)) goto fin;
+        if (!esperar(ENC_VENTANA_MIN_MS + 40)) goto fin;
         int inercia_f = (int)(s_rpm[0] + 0.5f);
         int sent_f = motores_get_sentido(MOTOR_A);
         if (!esperar(800)) goto fin;
@@ -690,7 +777,7 @@ static void selftest(void)
         if (!esperar(1200)) goto fin;
         int rpm_r = (int)(s_rpm[0] + 0.5f);
         tgt[0] = 0;
-        if (!esperar(140)) goto fin;
+        if (!esperar(ENC_VENTANA_MIN_MS + 40)) goto fin;
         int inercia_r = (int)(s_rpm[0] + 0.5f);
         int sent_r = motores_get_sentido(MOTOR_A);
         poner(M03, R_MEDIDA, "fwd %d->%d s=%d | rev %d->%d s=%d", rpm_f, inercia_f, sent_f, rpm_r, inercia_r, sent_r);
@@ -735,9 +822,19 @@ static void test_task(void *arg)
         modo_t modo = estado.modo;
         taskEXIT_CRITICAL(&estado_mux);
         if (modo == MODO_MANUAL && (ms_manual -= TICK_MS) <= 0) pausar();
-        if (modo == MODO_EXT && (ms_ext -= TICK_MS) <= 0) {
-            ESP_LOGW(TAG, "EXT: sin duties de la PC en %d ms -> pausa", EXT_MS);
-            pausar();
+        if (modo == MODO_RPM) {
+            // Los PID corren en la tarea del lazo y aplican el duty ellos mismos; aca solo se vigila
+            const int trabado = lazo_rpm_alarma();
+            if (trabado >= 0) {
+                char txt[96];
+                snprintf(txt, sizeof(txt), "%c con objetivo y rueda quieta: rueda trabada, encoder sin senal o cables cruzados",
+                         NOMBRES[trabado]);
+                ESP_LOGE(TAG, "FRENO: %s", txt);
+                pausar();                          // parar() borra la alarma del lazo; el texto queda en estado
+                set_alarma(txt);
+            } else if ((ms_rpm -= TICK_MS) <= 0) {
+                pausar();
+            }
         }
 
         tick();
@@ -759,12 +856,13 @@ static rcl_init_options_t init_options;
 static rmw_init_options_t *rmw_options;
 static rclc_support_t support;
 static rcl_node_t node;
-static rcl_publisher_t pub_estado, pub_rpm, pub_res;
+static rcl_publisher_t pub_estado, pub_rpm, pub_res, pub_pid;
 static rcl_subscription_t sub_cmd;
-static rcl_timer_t timer, timer_rpm, timer_res;
+static rcl_timer_t timer, timer_rpm, timer_res, timer_pid;
 static rclc_executor_t executor;
 static std_msgs__msg__String msg_estado, msg_cmd, msg_res;
-static std_msgs__msg__Float32MultiArray msg_rpm;
+static std_msgs__msg__Float32MultiArray msg_rpm, msg_pid;
+static float buf_pid[PID_MSG_LEN];
 static char buf_json[JSON_LEN];
 static char buf_cmd[CMD_LEN];
 static char buf_res[RES_LEN];
@@ -808,7 +906,7 @@ static void timer_rpm_callback(rcl_timer_t *t, int64_t last_call_time)
         buf_rpm[CANT_MOTORES + m] = e.duty[m];
     }
     buf_rpm[8] = (float)e.modo;
-    buf_rpm[9] = 0.0f;                  // sin alarma: el driver nuevo no tiene proteccion propia
+    buf_rpm[9] = e.alarma[0] ? 1.0f : 0.0f;
     for (int m = 0; m < CANT_MOTORES; m++) buf_rpm[10 + m] = e.rpm_raw[m];
     msg_rpm.data.size = RPM_MSG_LEN;
     RCSOFTCHECK(rcl_publish(&pub_rpm, &msg_rpm, NULL));
@@ -829,6 +927,10 @@ static void timer_callback(rcl_timer_t *t, int64_t last_call_time)
     }
     taskEXIT_CRITICAL(&estado_mux);
 
+    char alarma_json[104];   // el texto de la alarma no lleva comillas ni barras: va directo al JSON
+    if (e.alarma[0]) snprintf(alarma_json, sizeof(alarma_json), "\"%s\"", e.alarma);
+    else             snprintf(alarma_json, sizeof(alarma_json), "null");
+
     // Las claves "viejas" (duties, rpm_med, ...) se mantienen para el panel web y el relay de PlotJuggler.
     // duties = lo que aplica el driver; el resto son campos nuevos del driver nuevo.
     int n = snprintf(buf_json, sizeof(buf_json),
@@ -836,15 +938,20 @@ static void timer_callback(rcl_timer_t *t, int64_t last_call_time)
         "\"duties\":[%.3f,%.3f,%.3f,%.3f],"
         "\"vmax\":{\"A\":1.00,\"B\":1.00,\"C\":1.00,\"D\":1.00},\"ciclo\":0,"
         "\"resultados\":{\"A\":\"pendiente\",\"B\":\"pendiente\",\"C\":\"pendiente\",\"D\":\"pendiente\"},"
-        "\"rpm_obj\":[0,0,0,0],\"rpm_med\":[%.1f,%.1f,%.1f,%.1f],\"rpm_raw\":[%.1f,%.1f,%.1f,%.1f],\"pi\":{\"kp\":0,\"ki\":0},"
-        "\"proteccion\":false,\"alarma\":null,\"failsafe\":%s,"
+        "\"rpm_obj\":[%.1f,%.1f,%.1f,%.1f],\"rpm_med\":[%.1f,%.1f,%.1f,%.1f],\"rpm_raw\":[%.1f,%.1f,%.1f,%.1f],"
+        "\"pid\":{\"kp\":[%.4f,%.4f,%.4f,%.4f],\"ki\":[%.4f,%.4f,%.4f,%.4f],\"kd\":[%.4f,%.4f,%.4f,%.4f],\"kff\":[%.4f,%.4f,%.4f,%.4f]},"
+        "\"proteccion\":%s,\"alarma\":%s,\"failsafe\":%s,"
         "\"falla\":%s,\"pedido\":[%.2f,%.2f,%.2f,%.2f],\"sentido\":[%d,%d,%d,%d],"
         "\"pwm\":[[%u,%u],[%u,%u],[%u,%u],[%u,%u]],\"ramp_ms\":%d,\"fase\":\"%s\","
         "\"t_ok\":%d,\"t_fallo\":%d,\"t_total\":%d}",
         MODO_TXT[e.modo],
         e.duty[0], e.duty[1], e.duty[2], e.duty[3],
+        e.lazo[0].obj, e.lazo[1].obj, e.lazo[2].obj, e.lazo[3].obj,
         e.rpm_med[0], e.rpm_med[1], e.rpm_med[2], e.rpm_med[3],
         e.rpm_raw[0], e.rpm_raw[1], e.rpm_raw[2], e.rpm_raw[3],
+        e.kp[0], e.kp[1], e.kp[2], e.kp[3], e.ki[0], e.ki[1], e.ki[2], e.ki[3],
+        e.kd[0], e.kd[1], e.kd[2], e.kd[3], e.kff[0], e.kff[1], e.kff[2], e.kff[3],
+        e.proteccion ? "true" : "false", alarma_json,
         e.falla ? "true" : "false", e.falla ? "true" : "false",
         e.pedido[0], e.pedido[1], e.pedido[2], e.pedido[3],
         e.sentido[0], e.sentido[1], e.sentido[2], e.sentido[3],
@@ -857,6 +964,30 @@ static void timer_callback(rcl_timer_t *t, int64_t last_call_time)
     msg_estado.data.size = (size_t)n;
     msg_estado.data.capacity = sizeof(buf_json);
     RCSOFTCHECK(rcl_publish(&pub_estado, &msg_estado, NULL));
+}
+
+// Terminos de los PID de las 4 ruedas: [obj][med][out][P][I][D][FF] x A..D
+static void timer_pid_callback(rcl_timer_t *t, int64_t last_call_time)
+{
+    (void)last_call_time;
+    if (t == NULL) return;
+
+    lazo_rpm_info_t li[CANT_MOTORES];
+    taskENTER_CRITICAL(&estado_mux);
+    memcpy(li, estado.lazo, sizeof(li));
+    taskEXIT_CRITICAL(&estado_mux);
+
+    for (int m = 0; m < CANT_MOTORES; m++) {
+        buf_pid[0 * CANT_MOTORES + m] = li[m].obj;
+        buf_pid[1 * CANT_MOTORES + m] = li[m].med;
+        buf_pid[2 * CANT_MOTORES + m] = li[m].out;
+        buf_pid[3 * CANT_MOTORES + m] = li[m].p;
+        buf_pid[4 * CANT_MOTORES + m] = li[m].i;
+        buf_pid[5 * CANT_MOTORES + m] = li[m].d;
+        buf_pid[6 * CANT_MOTORES + m] = li[m].ff;
+    }
+    msg_pid.data.size = PID_MSG_LEN;
+    RCSOFTCHECK(rcl_publish(&pub_pid, &msg_pid, NULL));
 }
 
 // Un test por mensaje (en ciclo): mensajes chicos, entran en el MTU de micro-ROS
@@ -895,6 +1026,8 @@ static bool crear_entidades(void)
           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), "motores_test/estado"));
     RCRET(rclc_publisher_init_default(&pub_res, &node,
           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), "motores_test/resultados"));
+    RCRET(rclc_publisher_init_best_effort(&pub_pid, &node,
+          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32MultiArray), "motores_test/pid"));
     RCRET(rclc_publisher_init_best_effort(&pub_rpm, &node,
           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32MultiArray), "motores_test/rpm"));
     RCRET(rclc_subscription_init_default(&sub_cmd, &node,
@@ -902,12 +1035,14 @@ static bool crear_entidades(void)
     RCRET(rclc_timer_init_default(&timer, &support, RCL_MS_TO_NS(ESTADO_PERIODO_MS), timer_callback));
     RCRET(rclc_timer_init_default(&timer_rpm, &support, RCL_MS_TO_NS(RPM_PERIODO_MS), timer_rpm_callback));
     RCRET(rclc_timer_init_default(&timer_res, &support, RCL_MS_TO_NS(RES_PERIODO_MS), timer_res_callback));
+    RCRET(rclc_timer_init_default(&timer_pid, &support, RCL_MS_TO_NS(PID_PERIODO_MS), timer_pid_callback));
 
     executor = rclc_executor_get_zero_initialized_executor();
-    RCRET(rclc_executor_init(&executor, &support.context, 4, &allocator));   // 3 timers + 1 suscripción
+    RCRET(rclc_executor_init(&executor, &support.context, 5, &allocator));   // 4 timers + 1 suscripción
     RCRET(rclc_executor_add_timer(&executor, &timer));
     RCRET(rclc_executor_add_timer(&executor, &timer_rpm));
     RCRET(rclc_executor_add_timer(&executor, &timer_res));
+    RCRET(rclc_executor_add_timer(&executor, &timer_pid));
     RCRET(rclc_executor_add_subscription(&executor, &sub_cmd, &msg_cmd, &cmd_callback, ON_NEW_DATA));
     return true;
 }
@@ -920,10 +1055,12 @@ static void destruir_entidades(void)
     (void) rcl_subscription_fini(&sub_cmd, &node);
     (void) rcl_publisher_fini(&pub_estado, &node);
     (void) rcl_publisher_fini(&pub_res, &node);
+    (void) rcl_publisher_fini(&pub_pid, &node);
     (void) rcl_publisher_fini(&pub_rpm, &node);
     (void) rcl_timer_fini(&timer);
     (void) rcl_timer_fini(&timer_rpm);
     (void) rcl_timer_fini(&timer_res);
+    (void) rcl_timer_fini(&timer_pid);
     (void) rclc_executor_fini(&executor);
     (void) rcl_node_fini(&node);
     (void) rclc_support_fini(&support);
@@ -955,6 +1092,13 @@ static void micro_ros_task(void *arg)
     msg_estado.data.data = buf_json;
     msg_estado.data.size = 0;
     msg_estado.data.capacity = sizeof(buf_json);
+    msg_pid.layout.dim.data = NULL;
+    msg_pid.layout.dim.size = 0;
+    msg_pid.layout.dim.capacity = 0;
+    msg_pid.layout.data_offset = 0;
+    msg_pid.data.data = buf_pid;
+    msg_pid.data.size = 0;
+    msg_pid.data.capacity = PID_MSG_LEN;
     msg_res.data.data = buf_res;
     msg_res.data.size = 0;
     msg_res.data.capacity = sizeof(buf_res);
@@ -1020,6 +1164,7 @@ void app_main(void)
 
     motores_init();     // arranca bloqueado (falla = true)
     encoders_init();    // PCNT cuenta por hardware desde ya
+    lazo_rpm_init();    // un PID por rueda, ganancias de menuconfig
     for (int m = 0; m < CANT_MOTORES; m++) {
         ESP_LOGI(TAG, "Motor %c = %s", NOMBRES[m], DESCRIPCION[m]);
     }

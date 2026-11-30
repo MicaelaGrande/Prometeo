@@ -91,3 +91,78 @@ menu "Prometeo - Cinematica"
             Al llamar a la funcion aplicar() este es el maximo cambio permitido.
 
 endmenu
+
+menu "Prometeo - Lazo de rpm"
+
+    comment "Un PID por rueda (lazo_rpm.c). Ganancias iniciales: se cambian en caliente con el comando 'pid'."
+    comment "Unidades: kp en duty/rpm, ki en duty/(rpm*s), kd en duty*s/rpm, kff en duty/rpm; todo x10000."
+    comment "Defaults: M01/M02 + escalones de 60 y 100 rpm, ruedas levantadas (planta ~350-430 rpm a salida 1, tau ~0,4 s)."
+
+    config PROMETEO_LAZO_KP_E4
+        int "kp (x1e-4 duty/rpm)"
+        range 0 10000
+        default 20
+
+    config PROMETEO_LAZO_KI_E4
+        int "ki (x1e-4 duty/(rpm*s))"
+        range 0 10000
+        default 30
+
+    config PROMETEO_LAZO_KD_E4
+        int "kd (x1e-4 duty*s/rpm)"
+        range 0 10000
+        default 0
+
+    config PROMETEO_LAZO_KFF_E4
+        int "kff, prealimentacion (x1e-4 duty/rpm)"
+        range 0 10000
+        default 10
+        help
+            Salida que se suma por cada rpm pedida, sin esperar al error. Conviene por debajo de 1 / (pendiente
+            de M02, ~400 rpm por unidad de salida): a baja salida los motores dan mas rpm que la recta de M02
+            y con 20 el lazo pasaba ~30 % a 60 rpm. Con 0 el lazo arranca solo con P e I.
+
+    config PROMETEO_LAZO_DUTY_MAX_PCT
+        int "Duty maximo del lazo (%)"
+        range 5 100
+        default 65
+        help
+            Tope de la salida del PID. Es tambien el tope de la integral (anti-windup).
+
+    config PROMETEO_LAZO_D_TAU_MS
+        int "Filtro de la derivada (ms)"
+        range 0 2000
+        default 200
+
+    config PROMETEO_LAZO_TRABADA_MS
+        int "Rueda quieta con objetivo: tiempo hasta la alarma (ms)"
+        range 200 10000
+        default 1500
+        help
+            Si un motor tiene objetivo y su encoder mide menos de 3 rpm durante este tiempo se frena todo
+            (rueda trabada, encoder desconectado o cables cruzados).
+
+    config PROMETEO_LAZO_TASK_PRIO
+        int "Prioridad de la tarea del lazo"
+        range 1 24
+        default 7
+        help
+            La tarea corre los 4 PID cada ENC_VENTANA_MIN_MS. Conviene por encima de las tareas que la usan.
+
+    config PROMETEO_LAZO_TASK_STACK
+        int "Stack de la tarea del lazo (bytes)"
+        range 2048 16384
+        default 3072
+
+    config PROMETEO_LAZO_SOLO_ENC_TRASEROS
+        bool "Usar solo los encoders traseros (uno por lado)"
+        default y
+        help
+            Cada PID del lado izquierdo (A, B) mide con el encoder trasero izquierdo y los del derecho (C, D)
+            con el trasero derecho. En el piso las ruedas de un lado giran juntas, asi que alcanza con uno
+            por lado. Los encoders delanteros cuentan pulsos de mas con carga (ruido de los motores): con
+            ellos el PID de esa rueda le saca duty y el robot se va para ese lado.
+            Contra: con las ruedas en el aire cada rueda delantera no tiene medida propia, y una rueda
+            delantera trabada no dispara la alarma. Apagar cuando los encoders delanteros esten arreglados.
+
+endmenu
