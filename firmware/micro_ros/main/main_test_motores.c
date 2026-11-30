@@ -25,6 +25,8 @@
  *                         (def. 10000, máx. 30000). Un PID por rueda con la rpm filtrada del encoder.
  *   pid X kp ki kd [kff]  ganancias del PID del motor X (o "all"): duty/rpm, duty/(rpm*s), duty*s/rpm, duty/rpm
  *   proteccion on|off     alarma y freno si un motor con objetivo tiene su rueda quieta (arranca en on)
+ *   corr izq der          correccion de rpm por lado en % (-20..20): cada PID persigue |rpm| * (1 + corr/100)
+ *   pidw kp ki            ganancias del PID de sincronia entre lados (modo por lado): salida/rpm, salida/(rpm*s)
  *   selftest              corre la secuencia de pruebas del driver (levantar las ruedas del piso)
  *   selftest abort        la aborta (también "pausa")
  *
@@ -153,14 +155,14 @@ static test_t tests[N_TESTS] = {
 // COMANDOS (callback de micro-ROS -> cola -> tarea de test)
 // =========================================================
 typedef enum {
-    C_SET, C_SETALL, C_PAUSA, C_UNLOCK, C_RPM, C_PID, C_PROT, C_SELFTEST, C_ABORT
+    C_SET, C_SETALL, C_PAUSA, C_UNLOCK, C_RPM, C_PID, C_PIDW, C_PROT, C_CORR, C_SELFTEST, C_ABORT
 } cmd_tipo_t;
 
 typedef struct {
     cmd_tipo_t tipo;
     int        motor;     // 0..3, -1 = todos
     float      valor;     // duty (set), rpm (rpm), 1/0 (proteccion)
-    float      duties[CANT_MOTORES];   // setall; para 'pid': kp, ki, kd, kff
+    float      duties[CANT_MOTORES];   // setall; para 'pid': kp, ki, kd, kff; para 'corr': izq, der
     int        ms;        // duración (set / setall / rpm)
 } cmd_t;
 
@@ -235,6 +237,20 @@ static bool parsear(const char *txt, cmd_t *c)
             c->duties[i] = g[i];
         }
         c->tipo = C_PID;
+        return true;
+    }
+    if (!strcmp(w[0], "pidw") && n >= 3) {
+        float kp, ki;
+        if (sscanf(buf, "%*s %f %f", &kp, &ki) != 2) return false;
+        if (!isfinite(kp) || !isfinite(ki) || kp < 0.0f || ki < 0.0f || kp > 1.0f || ki > 1.0f) return false;
+        c->tipo = C_PIDW; c->duties[0] = kp; c->duties[1] = ki;
+        return true;
+    }
+    if (!strcmp(w[0], "corr") && n >= 3) {
+        float iz, de;
+        if (sscanf(buf, "%*s %f %f", &iz, &de) != 2) return false;
+        if (!isfinite(iz) || !isfinite(de) || fabsf(iz) > LAZO_RPM_CORR_MAX_PCT || fabsf(de) > LAZO_RPM_CORR_MAX_PCT) return false;
+        c->tipo = C_CORR; c->duties[0] = iz; c->duties[1] = de;
         return true;
     }
     if (!strcmp(w[0], "proteccion") && n >= 2) {
@@ -422,6 +438,14 @@ static void atender_cmds(void)
             break;
         case C_PROT:
             lazo_rpm_proteccion(c.valor > 0.5f);
+            break;
+        case C_PIDW:
+            lazo_rpm_set_gains_w(c.duties[0], c.duties[1]);
+            ESP_LOGI(TAG, "sincronia: kp %.4f ki %.4f", c.duties[0], c.duties[1]);
+            break;
+        case C_CORR:
+            lazo_rpm_set_correccion(c.duties[0], c.duties[1]);
+            ESP_LOGI(TAG, "correccion de rpm: izq %+.1f %%, der %+.1f %%", c.duties[0], c.duties[1]);
             break;
         case C_SELFTEST:
             pedir_selftest = true;

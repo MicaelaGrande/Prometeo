@@ -154,6 +154,22 @@ menu "Prometeo - Lazo de rpm"
         range 2048 16384
         default 3072
 
+    config PROMETEO_LAZO_CORR_IZQ_E1
+        int "Correccion de rpm del lado izquierdo (x0,1 %)"
+        range -200 200
+        default 0
+        help
+            Cada PID del lado izquierdo (A, B) persigue |objetivo| * (1 + correccion). 30 = +3 %.
+            Si el robot tira a la derecha con las mismas rpm: subir el derecho o bajar el izquierdo.
+            Se cambia en caliente con el comando 'corr izq der' (en %) del firmware de test.
+
+    config PROMETEO_LAZO_CORR_DER_E1
+        int "Correccion de rpm del lado derecho (x0,1 %)"
+        range -200 200
+        default 0
+        help
+            Igual que la del lado izquierdo, para C y D.
+
     config PROMETEO_LAZO_SOLO_ENC_TRASEROS
         bool "Usar solo los encoders traseros (uno por lado)"
         default y
@@ -164,5 +180,65 @@ menu "Prometeo - Lazo de rpm"
             ellos el PID de esa rueda le saca duty y el robot se va para ese lado.
             Contra: con las ruedas en el aire cada rueda delantera no tiene medida propia, y una rueda
             delantera trabada no dispara la alarma. Apagar cuando los encoders delanteros esten arreglados.
+
+    choice PROMETEO_LAZO_MODO
+        prompt "Estructura del lazo"
+        default PROMETEO_LAZO_MODO_POR_LADO
+        help
+            Por rueda: un PID por motor (para probar con las ruedas en el aire).
+            Por lado: un PID de velocidad media + uno de sincronia entre lados (diferencia de rpm der - izq).
+            Mantiene el rumbo tambien mientras el robot acelera. Necesita los encoders traseros.
+
+        config PROMETEO_LAZO_MODO_POR_RUEDA
+            bool "Un PID por rueda"
+
+        config PROMETEO_LAZO_MODO_POR_LADO
+            bool "Por lado: velocidad + sincronia"
+            depends on PROMETEO_LAZO_SOLO_ENC_TRASEROS
+    endchoice
+
+    config PROMETEO_LAZO_KP_W_E4
+        int "Sincronia: kp (x1e-4 salida/rpm de diferencia)"
+        range 0 10000
+        default 100
+
+    config PROMETEO_LAZO_KI_W_E4
+        int "Sincronia: ki (x1e-4 salida/(rpm*s) de diferencia)"
+        range 0 10000
+        default 400
+        help
+            La integral de la diferencia de rpm es el rumbo medido con los encoders: ki es lo que lo sostiene.
+            Se cambian en caliente con el comando 'pidw kp ki' del firmware de test.
+
+    config PROMETEO_LAZO_RAMPA_RPM_S
+        int "Rampa del objetivo (rpm/s, 0 = sin rampa)"
+        range 0 2000
+        default 150
+        help
+            El objetivo de cada rueda sube (o baja) a lo sumo esto por segundo. Los dos lados aceleran juntos,
+            patinan menos y el integrador no se carga durante la subida. Frenar (objetivo 0) es inmediato.
+
+    config PROMETEO_LAZO_ARRANQUE_A_PCT
+        int "Patada de arranque motor A (% de salida)"
+        range 0 60
+        default 30
+        help
+            Con la rueda quieta y el PID pidiendo mover, la salida es al menos esto: todas las ruedas arrancan
+            juntas aunque cada motor tenga distinta friccion. Usar el M01 del selftest (mismas unidades).
+
+    config PROMETEO_LAZO_ARRANQUE_B_PCT
+        int "Patada de arranque motor B (% de salida)"
+        range 0 60
+        default 5
+
+    config PROMETEO_LAZO_ARRANQUE_C_PCT
+        int "Patada de arranque motor C (% de salida)"
+        range 0 60
+        default 20
+
+    config PROMETEO_LAZO_ARRANQUE_D_PCT
+        int "Patada de arranque motor D (% de salida)"
+        range 0 60
+        default 5
 
 endmenu

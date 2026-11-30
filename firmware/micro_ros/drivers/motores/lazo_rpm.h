@@ -1,6 +1,12 @@
 #pragma once
-// Lazo de velocidad de las 4 ruedas: un PID por motor (pid.h), los 4 en UNA tarea propia.
-// Cada PID toma la rpm pedida y la rpm FILTRADA de su encoder (encoder_get_rpm) y calcula el duty.
+// Lazo de velocidad de las 4 ruedas, en UNA tarea propia, con la rpm FILTRADA de los encoders. Dos estructuras
+// (Kconfig PROMETEO_LAZO_MODO):
+//   - por rueda: un PID por motor (pid.h).
+//   - por lado (requiere PROMETEO_LAZO_SOLO_ENC_TRASEROS): un PID de velocidad media de los dos lados y uno de
+//     sincronia sobre la diferencia de rpm der - izq, que reparte +-u_w/2 entre los lados. Ata los dos lados
+//     tambien durante la subida (rumbo). Si un lado no tiene objetivo o esta frenando se usa el modo por rueda.
+// Ademas: rampa del objetivo (PROMETEO_LAZO_RAMPA_RPM_S) y patada de arranque por motor con la rueda quieta
+// (PROMETEO_LAZO_ARRANQUE_x_PCT, = M01 del selftest).
 //
 // La tarea aplica el duty DIRECTO con motores_set_duty() (sin rampa). Como no hay rampa:
 //   - La zona muerta del motor se compensa aca: salida del PID 0..1 -> duty ZM + out * (1 - ZM),
@@ -33,7 +39,9 @@ typedef struct {
     float med;          // rpm filtrada que midio el encoder (magnitud)
     float med_raw;      // rpm sin filtrar (magnitud)
     float out;          // duty aplicado al motor (con signo, ya con la zona muerta)
+    float obj_r;        // objetivo con la rampa (con signo, sin la correccion por lado)
     float p, i, d, ff;  // terminos del PID (magnitud, antes del signo y de la zona muerta)
+    float w;            // modo por lado: parte de la sincronia que le toca a este lado (0 en modo por rueda)
 } lazo_rpm_info_t;
 
 void  lazo_rpm_init(void);                              // ganancias de menuconfig, objetivos en 0, crea la tarea
@@ -41,6 +49,16 @@ void  lazo_rpm_set_obj(int motor, float rpm);           // motor 0..3 o -1 = tod
 float lazo_rpm_get_obj(motor_id_t m);
 void  lazo_rpm_set_gains(int motor, float kp, float ki, float kd, float kff);   // motor 0..3 o -1 = todos
 void  lazo_rpm_get_gains(motor_id_t m, float *kp, float *ki, float *kd, float *kff);
+// Modo por lado (PROMETEO_LAZO_MODO_POR_LADO): con motor = -1, set_gains tambien cambia el PID de velocidad.
+// El de sincronia (diferencia de rpm der - izq, salida +-0,25) tiene sus propias ganancias:
+void  lazo_rpm_set_gains_w(float kp, float ki);
+void  lazo_rpm_get_gains_w(float *kp, float *ki);
+// Correccion por lado (%): la rpm que persigue cada PID es |objetivo| * (1 + pct/100). Para compensar que el
+// robot tire para un lado con las mismas rpm (diametro de rueda, patinaje, peso). izq = A, B; der = C, D.
+// Limitada a +-LAZO_RPM_CORR_MAX_PCT. Arranca con los valores de menuconfig.
+#define LAZO_RPM_CORR_MAX_PCT 20.0f
+void  lazo_rpm_set_correccion(float izq_pct, float der_pct);
+void  lazo_rpm_get_correccion(float *izq_pct, float *der_pct);
 void  lazo_rpm_parar(void);                             // objetivos a 0, PID reseteados, alarma borrada, lazo inactivo
 bool  lazo_rpm_activo(void);                            // true = la tarea esta escribiendo los motores
 void  lazo_rpm_info(motor_id_t m, lazo_rpm_info_t *out);
