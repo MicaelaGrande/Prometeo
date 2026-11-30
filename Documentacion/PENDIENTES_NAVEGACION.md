@@ -177,6 +177,13 @@ El contrato con los demás:
   agregarla a lo que relanza `/reiniciar`. Navegación usa solo sus topics
   (`/vision/detections`): no tocar su código.
 - [ ] Detectar callejones con seguridad (opción 3) para marcar PROBADA antes.
+- [ ] **Exploración "se vuelve loca"** cuando no sabe por dónde seguir (visto en la
+  competencia). Hoy `exploracion.py` prueba las salidas sin probar en orden derecha →
+  adelante → izquierda y, si no hay, vuelve al lugar conocido más cercano con pendientes.
+  Sospecha: depende de que la libreta sepa dónde está el robot, y con los giros fallados se
+  equivoca. Probar después del mover nuevo; si sigue, anotar cómo se ve (gira en el lugar,
+  va y vuelve, repite salidas) y bajar el registro del panel. Idea: si la libreta no es
+  confiable (giro sin confirmar, IMU PERDIDA), pasar a "mano derecha" pura.
 - [ ] **Detector: puertas con la pared de enfrente cerca.** Para saber que es una puerta,
   hoy espera a que el costado se vuelva a cerrar (pasar todo el hueco); con la pared de
   enfrente cerca, el robot llega casi a chocarla (pasó en la competencia). Va en
