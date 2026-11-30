@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 # Capas (cada una solo usa las de abajo):
 #   main/    micro-ROS: topics, callbacks y arranque
 #   logica/  sensores, freno de emergencia, centrado (ver logica/CMakeLists.txt)
-#   drivers/ hardware: una libreria por carpeta (encoders, motores, hcsr04, mg90s), cada una
+#   drivers/ hardware: una libreria por carpeta (encoders, motores, hcsr04, mg90s, mpu6050), cada una
 #            con su CMakeLists, su Kconfig y un proyecto ejemplo/ con su propio sdkconfig
 # esp_components: cliente micro-ROS instalado fuera del repo
 set(
@@ -12,6 +12,7 @@ set(
     drivers/motores
     drivers/hcsr04
     drivers/mg90s
+    drivers/mpu6050
     logica
     "$ENV{HOME}/esp_components"
 )

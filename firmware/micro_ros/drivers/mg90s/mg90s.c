@@ -46,6 +46,14 @@ static const config_servo_t cfg[CANT_SERVOS] = {
     // (GPIO12 = MTDI, el más delicado)
 };
 
+// -1 en el pin = servo no conectado: no se configura ni se le mandan pulsos
+#define PIN_NO_CONECTADO (-1)
+
+static bool conectado(int s)
+{
+    return cfg[s].pin != PIN_NO_CONECTADO;
+}
+
 // ===== ESTADO COMPARTIDO =====
 // Lo escriben las funciones públicas y lo lee/actualiza el callback de la rampa,
 // siempre dentro de la sección crítica.
@@ -124,7 +132,7 @@ static void rampa_cb(void *arg)
 
     // LEDC conserva el último duty, así que solo se escribe si cambió
     for (int s = 0; s < CANT_SERVOS; s++) {
-        if (duty[s] == duty_escrito[s]) continue;
+        if (!conectado(s) || duty[s] == duty_escrito[s]) continue;
         ledc_set_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)s, duty[s]);
         ledc_update_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)s);
         duty_escrito[s] = duty[s];
@@ -152,6 +160,9 @@ void servos_init(void)
         enganchado[s] = true;
         us_crudo[s] = 0;
         duty_escrito[s] = us_a_duty(angulo_a_us(s, home));
+        if (!conectado(s)) {
+            continue;   // sin pin: el estado existe (servos/estado lo muestra) pero no hay pulsos
+        }
 
         // El canal arranca ya con el duty de home: el primer pulso es el correcto (sin salto)
         ledc_channel_config_t canal = {
