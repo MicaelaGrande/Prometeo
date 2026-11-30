@@ -290,6 +290,16 @@
       <div class="fila" style="margin-top:6px"><span class="nota">Si quedó trabada por protección</span><span class="espacio"></span>
         <button id="b-liberar" class="boton-chico">Liberar motores</button></div>
     </div>
+
+    <div class="card"><h2>IMU</h2>
+      <div class="renglon" id="imu-estado">sin datos</div>
+      <div class="nota" id="imu-deriva">—</div>
+      <div class="fila" style="margin-top:6px">
+        <button id="b-imu-cero" class="boton-chico">Poner en 0</button>
+        <button id="b-imu-calibrar" class="boton-chico">Calibrar</button></div>
+      <div class="nota" style="margin-top:4px">Poner en 0: en la salida, mirando adelante.
+        Calibrar: con el robot quieto (si se está moviendo, espera a que pare).</div>
+    </div>
   </div>
 
   <!-- ===================== Mapa ===================== -->
@@ -346,6 +356,7 @@ const T = {
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
   deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
   relanzador: P + "/relanzador/estado",
+  imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
 };
 const TIPOS = {
   [T.modoActual]: "std_msgs/msg/String", [T.estadoSel]: "std_msgs/msg/String",
@@ -356,15 +367,16 @@ const TIPOS = {
   [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
-  [T.relanzador]: "std_msgs/msg/String",
+  [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
 };
 const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
   [T.seguridad]: "std_msgs/msg/Bool", [T.liberar]: "std_msgs/msg/Empty", [T.reiniciar]: "std_msgs/msg/Empty",
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
+  [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
-const VIVO_MS = { relanzador: 3000, selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, joy: 1500, camEstado: 5000, monitor: 4000 };
+const VIVO_MS = { relanzador: 3000, selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, imuEstado: 3000, joy: 1500, camEstado: 5000, monitor: 4000 };
 const CERCA_CM = 15, MUY_CERCA_CM = 8;   // colores de las distancias
 const $ = id => document.getElementById(id);
 const ultimo = {};   // topic -> hora del ultimo mensaje (ms)
@@ -415,6 +427,7 @@ const R = {   // lo ultimo que se sabe del robot
   modo: null, fuente: null, dist: null, v: 0, w: 0, estadoMot: null, frenoObst: null,
   ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
   salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
+  imuEstado: null,
 };
 let rastro = [];
 
@@ -432,6 +445,12 @@ function recibir(topic, msg) {
       R.frenoObst = msg.data; break;
     case T.ruedas: R.ruedas = msg.data; break;
     case T.imu: R.imu = msg.data; break;
+    case T.imuEstado: try {
+      const e = JSON.parse(msg.data);
+      if (R.imuEstado && e.estado !== R.imuEstado.estado)
+        anotar(`IMU: ${TEXTO_IMU[e.estado] || e.estado}`, e.estado === "PERDIDA" ? "freno" : "");
+      R.imuEstado = e;
+    } catch (e) {} break;
     case T.odom: {
       const p = msg.pose.pose.position, o = msg.pose.pose.orientation;
       R.pose = { x: p.x, y: p.y, yaw: Math.atan2(2 * (o.w * o.z + o.x * o.y), 1 - 2 * (o.y * o.y + o.z * o.z)) };
@@ -559,7 +578,7 @@ function pintarLuces() {
     hotspot,
     luz("Cámara", camaraOk ? "ok" : "mal", CAM_URL),
     luz("Visión", vivo(T.deteccion, VIVO_MS.vision) ? "ok" : "apagado", "/vision/detections"),
-    luz("IMU", vivo(T.imu, VIVO_MS.imu) ? "ok" : "apagado", T.imu),
+    luz("IMU", luzImu(), T.imuEstado),
     luz("Joystick", vivo(T.joy, VIVO_MS.joy) ? "ok" : "apagado", T.joy),
   ].join("");
   if (!hotspotVivo) $("hotspot").textContent = "Hotspot: sin datos (estado_camara.py no está corriendo)";
@@ -569,6 +588,34 @@ function pintarLuces() {
   // la llave repite modo_actual cada segundo: si no llega nada, no se sabe en que modo esta
   if (R.modo !== null && !vivo(T.estadoSel, VIVO_MS.selector) && !vivo(T.modoActual, VIVO_MS.selector)) { R.modo = null; pintarModo(); }
   $("fuente").textContent = NOMBRE_FUENTE[R.fuente] || R.fuente || "—";
+  pintarImu();
+}
+
+// ===================== IMU =====================
+const LUZ_IMU = { LISTA: "ok", CALIBRANDO: "medio", PERDIDA: "mal", SIN_IMU: "mal", APAGADA: "apagado" };
+const TEXTO_IMU = {
+  LISTA: "lista", CALIBRANDO: "calibrando: dejar el robot quieto",
+  PERDIDA: "PERDIDA: el ángulo no sirve", SIN_IMU: "no contestó al prender: revisar cables",
+  APAGADA: "apagada en el firmware",
+};
+// Con imu/estado manda el estado; sin el (firmware viejo) alcanza con que llegue el angulo
+function luzImu() {
+  if (vivo(T.imuEstado, VIVO_MS.imuEstado)) return LUZ_IMU[R.imuEstado.estado] || "apagado";
+  return vivo(T.imu, VIVO_MS.imu) ? "ok" : "apagado";
+}
+// Se llama desde pintarLuces(), que ya corre seguido: asi tambien se entera si deja de llegar
+function pintarImu() {
+  const e = R.imuEstado;
+  if (!vivo(T.imuEstado, VIVO_MS.imuEstado)) {
+    $("imu-estado").textContent = "sin datos (¿firmware sin imu/estado?)";
+    $("imu-deriva").textContent = "—";
+    return;
+  }
+  $("imu-estado").textContent = TEXTO_IMU[e.estado] || e.estado;
+  $("imu-deriva").textContent = e.deriva_dps === null
+    ? "deriva: todavía no midió (mide en cada parada)"
+    : `deriva ${e.deriva_dps.toFixed(3)} °/s · ~${e.error_estimado.toFixed(1)}° acumulados en ` +
+      `${Math.round(e.segundos / 60)} min (${e.mediciones} mediciones)`;
 }
 
 // ===================== La cabina =====================
@@ -998,6 +1045,8 @@ $("pausa").onclick = () => { congelado = !congelado; $("pausa").textContent = co
 
 // ===================== ESP32 =====================
 $("b-liberar").onclick = () => { publicar(T.liberar, {}); anotar("Liberar motores: pedido", "modo-r"); };
+$("b-imu-cero").onclick = () => { publicar(T.imuCero, {}); anotar("IMU: poner en 0", "modo-r"); };
+$("b-imu-calibrar").onclick = () => { publicar(T.imuCalibrar, {}); anotar("IMU: calibrar (cuando esté quieto)", "modo-r"); };
 $("b-seg-on").onclick = () => { publicar(T.seguridad, { data: true }); anotar("Freno por obstáculo: pedido PRENDER", "modo-r"); };
 $("b-seg-off").onclick = () => { publicar(T.seguridad, { data: false }); anotar("Freno por obstáculo: pedido APAGAR", "freno"); };
 

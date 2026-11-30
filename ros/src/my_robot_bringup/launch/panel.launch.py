@@ -78,7 +78,8 @@ def generate_launch_description():
         " '/distancias', '/odom', '/navegacion/aviso', '/mapeo/libreta',"
         " '/estado_motores', '/velocidad', '/velocidad_ruedas', '/freno_emergencia',"
         " '/brazo/cmd', '/joy', '/motores/liberar',"
-        " '/camara/cmd', '/imu/angulo', '/relanzador/estado']]"
+        " '/camara/cmd', '/imu/angulo', '/imu/estado', '/imu/calibrar', '/imu/poner_cero',"
+        " '/relanzador/estado']]"
         " + ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',"
         " '/decision/estado', '/camara/estado', '/monitor/topicos']) + ']'",
     ])
