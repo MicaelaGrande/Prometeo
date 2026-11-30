@@ -19,7 +19,7 @@ def generate_launch_description():
         ros2 launch my_robot_bringup panel.launch.py
         ros2 launch my_robot_bringup panel.launch.py sin_brazo:=false   (con la garra)
     Gazebo (topics sin namespace), con gazebo.launch.py ... joystick:=false:
-        ros2 launch my_robot_bringup panel.launch.py ns:=''
+        ros2 launch my_robot_bringup panel.launch.py ns:=/
 
     Abrir http://localhost:8082 (o http://<ip-de-esta-compu>:8082 desde otra compu).
     Puertos: 8082 pagina, 9092 rosbridge, 8083 camara. No choca con test_motores
@@ -40,11 +40,12 @@ def generate_launch_description():
     web_dir = PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'web'])
     ns = LaunchConfiguration('ns')
     # "/prometeo" o "" segun el namespace, para armar los nombres de los topics
-    prefijo = PythonExpression(["'/' + '", ns, "' if '", ns, "' else ''"])
+    # ns:=/ (o '' desde otro launch) = sin namespace, como en Gazebo
+    prefijo = PythonExpression(["('/' + '", ns, "'.strip('/')) if '", ns, "'.strip('/') else ''"])
 
     arguments = [
         DeclareLaunchArgument('ns', default_value='prometeo',
-                              description="namespace del robot: 'prometeo' (real) o '' (Gazebo)"),
+                              description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('web_port', default_value='8082', description='puerto de la pagina'),
         DeclareLaunchArgument('ws_port', default_value='9092', description='puerto de rosbridge'),
         DeclareLaunchArgument('sin_brazo', default_value='true',

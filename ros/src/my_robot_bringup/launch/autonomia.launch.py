@@ -31,15 +31,16 @@ def generate_launch_description():
         ros2 launch my_robot_bringup panel.launch.py
     Gazebo (topics sin namespace):
         ros2 launch my_robot_bringup gazebo.launch.py world_name:=laberinto joystick:=false
-        ros2 launch my_robot_bringup panel.launch.py ns:=''
+        ros2 launch my_robot_bringup panel.launch.py ns:=/
     A mano (sin el panel, por ejemplo para probar):
         ros2 launch my_robot_bringup autonomia.launch.py
     """
     ns = LaunchConfiguration('ns')
     # "/prometeo" o "" segun el namespace, igual que en panel.launch.py
-    prefijo = PythonExpression(["'/' + '", ns, "' if '", ns, "' else ''"])
+    # ns:=/ (o '' desde otro launch) = sin namespace, como en Gazebo
+    prefijo = PythonExpression(["('/' + '", ns, "'.strip('/')) if '", ns, "'.strip('/') else ''"])
     # En Gazebo (sin namespace) el reloj es el de la simulacion
-    sim = ParameterValue(PythonExpression(["'", ns, "' == ''"]), value_type=bool)
+    sim = ParameterValue(PythonExpression(["'", ns, "'.strip('/') == ''"]), value_type=bool)
     reloj = {'use_sim_time': sim}
     # Tiempos de la partida (por ejemplo, cuanto se espera la garra a mano)
     partida = os.path.join(get_package_share_directory('my_robot_bringup'),
@@ -47,7 +48,7 @@ def generate_launch_description():
 
     arguments = [
         DeclareLaunchArgument('ns', default_value='prometeo',
-                              description="namespace del robot: 'prometeo' (real) o '' (Gazebo)"),
+                              description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('sin_brazo', default_value='true',
                               description='true: Decision hace de cuenta que agarro el cubo'),
     ]

@@ -36,7 +36,7 @@ Revisar datos: `ros2 node list`, `ros2 topic echo /prometeo/estado_selector`,
 `ros2 topic echo /prometeo/distancias --qos-reliability best_effort`.
 
 Gazebo (sin robot): `cd ros && ./sim.sh` (o `./sim.sh laberinto`, `./sim.sh --mundos`).
-Con el panel: `panel.launch.py ns:=''` (ya abre la autonomía).
+Con el panel: `panel.launch.py ns:=/` (ya abre la autonomía).
 
 Firmware: `cd firmware/micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`.
 

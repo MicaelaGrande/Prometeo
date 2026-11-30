@@ -319,7 +319,7 @@
 "use strict";
 // ===================== Configuracion =====================
 const q = new URLSearchParams(location.search);
-const NS = q.has("ns") ? q.get("ns") : "prometeo";
+const NS = (q.has("ns") ? q.get("ns") : "prometeo").replace(/^\/+|\/+$/g, "");   // "/" = sin namespace
 const P = NS ? "/" + NS : "";
 const HOST = q.get("host") || location.hostname || "localhost";
 const WS_URL = `ws://${HOST}:${q.get("ws") || 9092}`;
