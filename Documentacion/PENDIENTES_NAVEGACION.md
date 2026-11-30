@@ -111,24 +111,27 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 - [ ] Borrar el respaldo `~/micro_ros_espidf_component.respaldo` cuando la placa ande.
 - ESP-IDF está en `~/.espressif/v5.5.5/esp-idf`.
 
-### 3. Rehacer `maniobras.py` y `mover.py` desde cero  ← SEGUIR ACÁ
+### 3. Rehacer `maniobras.py` y `mover.py` desde cero  ← SEGUIR ACÁ (con el mover)
+
+**`maniobras.py` HECHO (30/11)**, con tests (198 de navegación pasan). El `mover.py` viejo ya
+NO anda con él (cambiaron los argumentos): la autonomía no arranca hasta tener el mover nuevo.
 El problema de la competencia fueron los giros (sesgo de confirmación de 7 cm, el medio de la
 puerta corrido 10 cm, patinaje del skid steer con 70 % de duty).
 
 **Por qué fallaba (revisado el 30/11):**
-- *Sesgo de 7 cm*: después de girar 90°, la pared que estaba adelante a F cm queda al
-  costado a F + 14,25 − 7,25 = **F + 7** (el sensor de adelante está a 14,25 del centro y los
-  de los costados a 7,25). El código viejo esperaba F: no confirmaba y giraba de más.
+- *Sesgo de 7,25 cm*: después de girar 90°, la pared que estaba adelante a F cm queda al
+  costado a F + 14,25 − 7 = **F + 7,25** (el sensor de adelante está a 14,25 del centro y los
+  de los costados a 7: de sensor a sensor hay 14 cm). El código viejo esperaba F: no confirmaba y giraba de más.
 - *Puerta corrida 10 cm*: los costados ven la puerta 10,25 cm por delante del centro. El
   medio correcto (medido con el frente) es **(F0 + F1)/2 − 10,25**; el viejo no restaba.
   Puede quedar adelante o atrás: el mover tiene que poder ir para los dos lados.
 
-**Diseño acordado para `maniobras.py`** (falta mostrar el código y los tests):
+**Diseño de `maniobras.py`** (ya implementado):
 - Sigue en **radianes**, como ROS. El mover pasa la IMU (grados) a radianes al recibirla, y
   los valores del yaml en grados (`tolerancia_giro_grados`) al leerlos.
 - Recibe todo como argumentos. Una `Geometria` con las medidas de `robot.yaml` (la arma el mover).
-- Cuentas: `ancho_pasillo` (izq + der + 2 × 7,25), `frente_para_girar` (ancho/2 − 14,25),
-  `frente_en_el_medio_de_la_puerta` (con −10,25), `costado_esperado` (F + 7),
+- Cuentas: `ancho_pasillo` (izq + der + 2 × 7), `frente_para_girar` (ancho/2 − 14,25),
+  `frente_en_el_medio_de_la_puerta` (con −10,25), `costado_esperado` (F + 7,25),
   `cardinal_mas_cercano`, `rumbo_objetivo` (cardinal más cercano + giro: se endereza solo y
   los errores no se acumulan), `error_de_giro` (negativo si se pasó: corrige para atrás),
   `velocidad_de_giro`, `giro_terminado` (±5°), `desvio_de_cardinal`.
@@ -156,6 +159,23 @@ pero con la llave de una sola vía ya no se puede volver a manual. Idea: reinten
 sale, BLOQUEADA + aviso en el panel sin pedir manual, y que Decisión/Exploración elijan otra
 cosa (o terminar la partida si no queda nada).
 
+**Acercarse al cubo (diseño 30/11, valores PROVISORIOS):** la garra descansa al lado de la
+cámara, a la izquierda (la cámara está en el centro, detrás del ultrasonido de adelante).
+(1) Se acerca con el cubo centrado hasta `distancia_para_alinear_cm` (partida.yaml);
+(2) gira un poquito en el lugar con la IMU para que el cubo quede en la línea de la garra
+(`maniobras.giro_para_la_garra`, ~7° a la derecha con el cubo a 40 cm); (3) avanza derecho, a
+ciegas, lo que da `maniobras.avance_hasta_la_garra`; (4) garra a mano; (5) se endereza al
+cardinal. Valores `[provisorio]` en robot.yaml (`garra_al_costado_cm` 5, `garra_adelante_cm` 18,
+`garra_tolerancia_cm` 1,5) y en partida.yaml (`distancia_para_alinear_cm` 40). Falta medir:
+- [ ] Cuánto a la izquierda del centro está la garra y cuánto adelante tiene que quedar el cubo.
+- [ ] A qué distancia la cámara deja de ver el cubo (la zona ciega): D tiene que ser mayor.
+- [ ] Confirmar que la cámara y el ultrasonido de adelante están en el centro del robot.
+- [ ] Si el cubo está pegado a una pared del lado de la garra: ¿qué se hace?
+
+**Distancia avanzada (30/11):** manda la IMU en los giros (respaldo: encoders, después tiempo).
+Para la distancia, falta decidir cómo combinar encoders y tiempo × velocidad (ver la charla
+del 30/11: comparar lo mandado con lo medido para detectar encoders rotos o ruedas patinando).
+
 El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en
   medio del pasillo). Resultados TERMINADA / BLOQUEADA / CANCELADA.
@@ -166,7 +186,7 @@ El contrato con los demás:
 - [ ] Después de ACERCARSE, enderezarse al rumbo cardinal antes de volver (al acercarse al
   cubo queda mirando a cualquier ángulo).
 - [ ] Usar la geometría de `robot.yaml`: sensor de adelante a 14,25 cm del centro; los de los
-  costados a 7,25 cm al costado y 10,25 cm adelante; ancho del pasillo = izq + der + 14,5;
+  costados a 7 cm al costado y 10,25 cm adelante; ancho del pasillo = izq + der + 14;
   punto de giro: frente = ancho/2 − 14,25. Skid steer de 4 ruedas: gira sobre el centro del
   rectángulo de las ruedas.
 - [ ] La libreta debería avisar si la orientación queda a más de ~20° de un punto cardinal

@@ -14,6 +14,7 @@
 # Origen de cada medida:
 #   [medido]  medido en el robot real (2026-11-23)
 #   [xacro]   copiado del modelo de Gazebo (robot_description/urdf), SIN medir todavia
+#   [provisorio] a ojo, falta medir (buscar "[provisorio]" para encontrarlos)
 #
 # "Centro" = el centro de giro del robot (4 ruedas, gira derrapando: el medio del
 # rectangulo que forman las ruedas). PENDIENTE: confirmar que las medidas [medido]
@@ -33,8 +34,16 @@
     # --- Ultrasonidos de los costados ----------------------------------------
     # Montados de costado y en vertical (un ojito arriba del otro).
     # Los dos estan en la misma posicion, uno de cada lado (espejados).
-    sensor_costado_al_costado_cm: 7.25   # [medido] entre 7 y 7,5: del centro a la cara del sensor
+    sensor_costado_al_costado_cm: 7.0    # [medido] de sensor a sensor hay 14 cm: la mitad. Las caras
+                                         #  quedan mas o menos en el medio del ancho de las ruedas
     sensor_costado_adelante_cm: 10.25    # [medido] entre 10 y 10,5: cuanto estan adelante del centro
+
+    # --- Garra (en reposo, al lado de la camara) -------------------------------
+    # Donde tiene que quedar el CUBO, desde el centro, para que la garra lo agarre.
+    # La garra esta a la izquierda de la camara (dibujo del 2026-11-30).
+    garra_al_costado_cm: 5.0             # [provisorio] cuanto a la izquierda del centro
+    garra_adelante_cm: 18.0              # [provisorio] cuanto adelante del centro
+    garra_tolerancia_cm: 1.5             # [provisorio] cuanto se puede errar y que agarre
 
     # --- HC-SR04 ---------------------------------------------------------------
     sensor_sin_eco_cm: 400.0             # [hoja de datos] mas lejos de esto el HC-SR04 no devuelve eco
