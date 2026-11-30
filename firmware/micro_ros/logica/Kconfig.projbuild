@@ -67,3 +67,79 @@ menu "Prometeo - Centrado en el pasillo"
             Tope de la velocidad angular que suma el centrado (40 = 0,4 rad/s).
 
 endmenu
+
+menu "Prometeo - IMU (angulo)"
+
+    config PROMETEO_IMU_HABILITADA
+        bool "Usar la IMU (angulo del robot)"
+        default y
+        help
+            Si se apaga, el firmware no la busca y no hay angulo. Los pines y rangos del
+            chip estan en el menu "Prometeo - IMU MPU6050 (chip)".
+
+    config PROMETEO_IMU_FRECUENCIA_HZ
+        int "Lecturas por segundo"
+        depends on PROMETEO_IMU_HABILITADA
+        range 50 1000
+        default 200
+        help
+            Cada lectura suma el giro de ese rato: mas lecturas = angulo mas preciso en
+            giros rapidos. Tiene que ser mas del doble del filtro del chip (42 Hz).
+
+    config PROMETEO_IMU_MUESTRAS_CALIBRAR
+        int "Lecturas quietas para calibrar"
+        depends on PROMETEO_IMU_HABILITADA
+        range 50 2000
+        default 400
+        help
+            Se promedian con el robot quieto (motores en 0 y giroscopio sin variar).
+            Con 200 lecturas/s, 400 = 2 s.
+
+    config PROMETEO_IMU_TOLERANCIA_GRAVEDAD_PCT
+        int "Tolerancia de la gravedad al calibrar (%)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 50
+        default 10
+        help
+            Quieto, el acelerometro tiene que medir 1 g. Si se aleja mas que esto, la
+            calibracion no se usa y se reintenta (la IMU lee mal o hubo un golpe).
+
+    config PROMETEO_IMU_QUIETO_MAX_DPS_X10
+        int "Variacion maxima del giroscopio para contar como quieto (grados/s x10)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 200
+        default 30
+        help
+            Diferencia maxima entre lo mas alto y lo mas bajo que marca un eje mientras
+            junta lecturas quietas. Si se pasa, el robot se esta moviendo: tira lo juntado
+            y empieza de nuevo. 30 = 3,0 grados/s. Si quieto nunca logra calibrar, subir.
+
+    config PROMETEO_IMU_ERRORES_SEGUIDOS_MAX
+        int "Lecturas fallidas seguidas para dar la IMU por perdida"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 1000
+        default 20
+        help
+            Con 200 lecturas/s, 20 = 0,1 s sin datos. Desde ahi el angulo no es confiable.
+
+    comment "== Deriva (se mide en cada parada, no corrige nada) =="
+
+    config PROMETEO_IMU_PARADA_ESPERA_MS
+        int "Espera con los motores en 0 antes de medir (ms)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 0 2000
+        default 200
+        help
+            Para que el robot deje de hamacarse despues de frenar. Tambien vale antes
+            de calibrar.
+
+    config PROMETEO_IMU_PARADA_MUESTRAS
+        int "Lecturas quietas para medir la deriva"
+        depends on PROMETEO_IMU_HABILITADA
+        range 20 2000
+        default 100
+        help
+            Con 200 lecturas/s, 100 = 0,5 s. Mas lecturas = deriva mas precisa, pero hace
+            falta una parada mas larga para medirla.
+
+endmenu
