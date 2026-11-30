@@ -190,6 +190,38 @@ Falta saber:
 Para la distancia, falta decidir cómo combinar encoders y tiempo × velocidad (ver la charla
 del 30/11: comparar lo mandado con lo medido para detectar encoders rotos o ruedas patinando).
 
+**Diseño del `mover.py` nuevo (propuesto el 30/11, FALTA que Micaela lo apruebe):**
+Solo ejecuta lo que piden Decisión / Exploración. Estados:
+1. **AVANZANDO**: derecho, el firmware lo centra. Suma lo avanzado en `PosicionLaberinto`
+   (encoders; si no, tiempo × velocidad) y publica `odom_laberinto`. Aprende el ancho del
+   pasillo (mediana de las últimas lecturas con dos paredes estables). Frena solo si el frente
+   mide menos de `distancia_parar_cm`.
+2. **ESPERANDO**: el detector avisó un lugar; frena y espera un pedido.
+3. **ACOMODANDO** (ex RETROCEDIENDO): pone el CENTRO en el punto de giro, avanzando o
+   retrocediendo. Esquina/callejón: `frente_para_girar(ancho aprendido)`. Puerta:
+   `frente_en_el_medio_de_la_puerta(F0, F1)`. ADELANTE: nada.
+4. **GIRANDO**: `rumbo_objetivo`, proporcional, en ±5° frena, espera quieto, vuelve a mirar y
+   corrige para cualquier lado. Mide con IMU → encoders → tiempo (sin IMU confirma de a pasos
+   con ultrasonidos; con IMU los ultrasonidos solo avisan). Al terminar: cardinal en
+   `PosicionLaberinto`, `salida_tomada`, `reiniciar_detector`, TERMINADA → AVANZANDO.
+5. **ACERCANDO**: plan A del cubo (`giro_para_la_garra` en cada imagen, cada vez más lento).
+6. **A_CIEGAS**: avanza `avance_hasta_la_garra` con la última posición vista, frena, TERMINADA.
+
+Si algo sale mal, sin pasar a manual: giro que no entra en ±5° tras N correcciones o
+`tiempo_max_giro_s` → BLOQUEADA + aviso en el panel; cubo perdido lejos (falta más que
+`max_a_ciegas_cm`) → BLOQUEADA; sin ultrasonidos → frena; cancelan → CANCELADA; llave en
+TERMINADO → frena y no acepta pedidos.
+
+Para decidir antes de escribirlo:
+- [ ] Punto de giro sin ancho aprendido (zona abierta, una sola pared): propuesta, usar el
+  último ancho aprendido; si nunca aprendió, medio robot + un margen desde la pared.
+- [ ] Después del cubo, a qué cardinal se endereza: propuesta, guardar el cardinal antes de
+  ACERCARSE y que el próximo giro use ese (si el cubo estaba a más de 45°, el "más cercano"
+  sería el equivocado).
+- [ ] `max_a_ciegas_cm`: propuesta 15 cm, en `partida.yaml`.
+- [ ] Velocidad según el largo de la flecha (`length_class`): ¿ahora o después?
+Plan: primero la lógica pura con tests, después el nodo, por partes y mostrando cada una.
+
 El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en
   medio del pasillo). Resultados TERMINADA / BLOQUEADA / CANCELADA.
