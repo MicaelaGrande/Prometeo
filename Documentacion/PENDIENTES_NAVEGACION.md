@@ -150,6 +150,12 @@ a los dos lados (el centrado lo deja paralelo) y avisar si está a más de 5° d
 Solo LEE la IMU para avisar, no maneja con ella, pero es en recta: **confirmar con el equipo
 si eso entra en la regla "la IMU solo para girar"**.
 
+**A decidir en el mover:** qué hace cuando un giro (o el acercamiento al cubo) no sale. El
+mover viejo dice "AYUDA: no pude girar ... Pasa a manual y giralo a mano" y "Acercalo a mano",
+pero con la llave de una sola vía ya no se puede volver a manual. Idea: reintentar; si no
+sale, BLOQUEADA + aviso en el panel sin pedir manual, y que Decisión/Exploración elijan otra
+cosa (o terminar la partida si no queda nada).
+
 El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en
   medio del pasillo). Resultados TERMINADA / BLOQUEADA / CANCELADA.
