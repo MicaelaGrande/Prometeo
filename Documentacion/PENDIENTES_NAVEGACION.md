@@ -1,6 +1,6 @@
 # Pendientes de la navegación (rama `feature/navegacion-adaptativa`)
 
-Lista para retomar en otra sesión o en otra compu. Actualizada el 2026-11-24.
+Lista para retomar en otra sesión o en otra compu. Actualizada el 2026-11-30.
 Primero leer "Decisiones tomadas": explican por qué el código está como está.
 
 ---
@@ -28,13 +28,38 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
   (el giro falla, o entra a buscar un cubo y vuelve), sigue PENDIENTE.
 - **La IMU solo se usa para girar** (regla del equipo): no para mantener el rumbo en recta ni
   para la odometría.
+- **Valores en `my_robot_bringup/config/partida.yaml`** (29/11): todo valor que se ajusta
+  (tiempos, velocidades, distancias, umbrales) va ahí, con un comentario "lo usa: archivo".
+  En el código no hay valores por defecto: si falta, el nodo no arranca y dice cuál. Las
+  medidas fijas del robot siguen en `robot.yaml`; los nombres (estados, colores) quedan como
+  constantes en el código. En el firmware el equivalente es Kconfig (menuconfig).
+- **El cubo** (29/11): el robot va solo hasta el cubo, frena y el operador maneja **solo la
+  garra** (el brazo queda libre en cualquier modo). Aprieta Listo o No pude y el robot vuelve.
+  No pude: reintenta hasta 3 veces y después abandona el color (RETOMAR) y busca el
+  siguiente desde donde está. Si nadie contesta en `tiempo_max_brazo_s` (20 s, en
+  `partida.yaml`), cuenta como No pude. El único reloj es el de Decisión.
+- **Gazebo sin namespace se lanza con `ns:=/`** (ROS Jazzy no acepta `ns:=''`).
 - **Panel**: sin pestañas. Cámara | cabina (el robot visto desde arriba en su pasillo) |
   controles; abajo mapa | todos los topics. En la cabina gira el autito, no el pasillo, y al
   terminar el giro se endereza. Nada de explicaciones al pasar el mouse: botón "❔ Explicar".
 
 ---
 
-## Lo que ya está hecho (en el commit de hoy)
+## Lo que ya está hecho
+
+**30/11 — IMU** (rama `feature/firmware/imu`, subida a GitHub, sin mergear):
+- Firmware: driver `drivers/mpu6050/`, lógica `logica/imu.c` (200 Hz con esp_timer, calibra
+  sola al prender con el robot quieto, detecta "arriba" con la gravedad así sirve con
+  cualquier montaje, chequeo de quieto, mide la deriva en cada parada sin corregir nada),
+  topics `imu/angulo`, `imu/estado` (JSON), `imu/calibrar`, `imu/poner_cero`.
+  Pines SDA=GPIO0, SCL=GPIO15; el servo de la cámara quedó sin pin (`-1`).
+- Cómo probarla: `Documentacion/PROBAR_IMU.md`. Hay que reconstruir micro-ROS una vez por
+  compu (8 publishers / 8 suscripciones): `Documentacion/RECONSTRUIR_MICROROS.md`.
+- En esta rama: el panel muestra estado y deriva (tarjeta IMU, botones Poner en 0 y
+  Calibrar) y Gazebo tiene una IMU simulada (`scripts/imu_sim.py`). Probado en Gazebo
+  (`world_name:=vision_testground`, que es el de las medidas de la pista).
+
+**24/11:**
 
 - Paso 0: se sacó todo lo de pasar de manual a automático y viceversa (llave, joystick,
   detector, libreta, mapeo, vuelta y nodo_decision). 184 tests de navegación y 63 de decisión pasan.
@@ -76,18 +101,56 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 - [ ] `stash@{0}` tiene un cambio suelto de Micaela en `selector_modo.py` (de antes de esta
   rama). Ver si sigue haciendo falta o borrarlo.
 
-### 2. IMU (MPU6050) en el firmware
-- [ ] Driver con los pines expuestos en Kconfig (apagado por defecto). Solo queda libre el
-  GPIO15 e I2C necesita dos: propuesta, mover dos encoders a GPIO36/39.
-- [ ] Integrar el giroscopio Z a ~200 Hz, calibrar quieto al arrancar y con `imu/calibrar`,
-  publicar `imu/angulo` (Float32, grados; el panel ya lo lee en `/prometeo/imu/angulo`).
-- [ ] Hace falta subir `MAX_PUBLISHERS` a 7 (hoy usa los 6).
-- [ ] La IMU en Gazebo (agregarla al xacro) con el mismo topic.
-- ESP-IDF está en `~/.espressif/v5.5.5/esp-idf`. `check_pins.py` da un error falso en GPIO10.
+### 2. IMU: probar con el robot real (el código ya está, ver "Lo que ya está hecho")
+- [ ] Sin la IMU conectada: que el robot ande igual y `imu/estado` diga `SIN_IMU`
+  (`PROBAR_IMU.md`, sección 1). Se puede hacer ya.
+- [ ] Con la IMU: las pruebas de `PROBAR_IMU.md` y la **prueba de deriva** (5 min quieto, en
+  frío y en caliente). Con ese dato se decide si hace falta recalibrar sola en las paradas
+  (mejora anotada en `firmware/micro_ros/logica/imu.h`).
+- [ ] Mergear `feature/firmware/imu` (sale de `refactor/firmware`, que tampoco está mergeada).
+- [ ] Borrar el respaldo `~/micro_ros_espidf_component.respaldo` cuando la placa ande.
+- ESP-IDF está en `~/.espressif/v5.5.5/esp-idf`.
 
-### 3. Rehacer `maniobras.py` y `mover.py` desde cero
+### 3. Rehacer `maniobras.py` y `mover.py` desde cero  ← SEGUIR ACÁ
 El problema de la competencia fueron los giros (sesgo de confirmación de 7 cm, el medio de la
-puerta corrido 10 cm, patinaje del skid steer con 70 % de duty). El contrato con los demás:
+puerta corrido 10 cm, patinaje del skid steer con 70 % de duty).
+
+**Por qué fallaba (revisado el 30/11):**
+- *Sesgo de 7 cm*: después de girar 90°, la pared que estaba adelante a F cm queda al
+  costado a F + 14,25 − 7,25 = **F + 7** (el sensor de adelante está a 14,25 del centro y los
+  de los costados a 7,25). El código viejo esperaba F: no confirmaba y giraba de más.
+- *Puerta corrida 10 cm*: los costados ven la puerta 10,25 cm por delante del centro. El
+  medio correcto (medido con el frente) es **(F0 + F1)/2 − 10,25**; el viejo no restaba.
+  Puede quedar adelante o atrás: el mover tiene que poder ir para los dos lados.
+
+**Diseño acordado para `maniobras.py`** (falta mostrar el código y los tests):
+- Sigue en **radianes**, como ROS. El mover pasa la IMU (grados) a radianes al recibirla, y
+  los valores del yaml en grados (`tolerancia_giro_grados`) al leerlos.
+- Recibe todo como argumentos. Una `Geometria` con las medidas de `robot.yaml` (la arma el mover).
+- Cuentas: `ancho_pasillo` (izq + der + 2 × 7,25), `frente_para_girar` (ancho/2 − 14,25),
+  `frente_en_el_medio_de_la_puerta` (con −10,25), `costado_esperado` (F + 7),
+  `cardinal_mas_cercano`, `rumbo_objetivo` (cardinal más cercano + giro: se endereza solo y
+  los errores no se acumulan), `error_de_giro` (negativo si se pasó: corrige para atrás),
+  `velocidad_de_giro`, `giro_terminado` (±5°), `desvio_de_cardinal`.
+- Enderezarse después de ACERCARSE = `rumbo_objetivo` con giro 0.
+- Quedan igual: `PosicionLaberinto`, `cubo_mas_cercano`, `orden_para_acercarse`.
+- **La IMU manda en el giro; los ultrasonidos solo avisan** si no coinciden (no giran de
+  más). Sin IMU (o no `LISTA`): respaldo con /odom o tiempo y confirmación con ultrasonidos
+  de a pasos, como hoy pero con la geometría arreglada.
+- El giro: frena → objetivo → gira proporcional (despacio al final, sin bajar del mínimo de
+  las ruedas) → dentro de ±5° para → espera quieto y vuelve a mirar → si se pasó, corrige.
+- No se pisa con el centrado del firmware: el centrado solo actúa avanzando, el giro es parado.
+- Condición: "Poner en 0" en la largada con el robot derecho en el pasillo (los cardinales
+  salen del 0 de la IMU).
+
+**Duda abierta (decidir antes del mover):** avisar en el panel si la IMU quedó torcida
+respecto de las paredes. Con el robot quieto los ultrasonidos no pueden medirlo (cono de
+±15°, el ancho casi no cambia). Se podría promediar la IMU mientras avanza derecho con paredes
+a los dos lados (el centrado lo deja paralelo) y avisar si está a más de 5° de un cardinal.
+Solo LEE la IMU para avisar, no maneja con ella, pero es en recta: **confirmar con el equipo
+si eso entra en la regla "la IMU solo para girar"**.
+
+El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en
   medio del pasillo). Resultados TERMINADA / BLOQUEADA / CANCELADA.
 - [ ] Publicar `/navegacion/reiniciar_detector`, `/navegacion/salida_tomada` y `odom_laberinto`.
@@ -114,6 +177,10 @@ puerta corrido 10 cm, patinaje del skid steer con 70 % de duty). El contrato con
   agregarla a lo que relanza `/reiniciar`. Navegación usa solo sus topics
   (`/vision/detections`): no tocar su código.
 - [ ] Detectar callejones con seguridad (opción 3) para marcar PROBADA antes.
+- [ ] **Detector: puertas con la pared de enfrente cerca.** Para saber que es una puerta,
+  hoy espera a que el costado se vuelva a cerrar (pasar todo el hueco); con la pared de
+  enfrente cerca, el robot llega casi a chocarla (pasó en la competencia). Va en
+  `lugares.py` / `detector_lugares.py`, después del mover.
 - [ ] Firmware: publicar las 4 ruedas por separado (hoy `/velocidad_ruedas` manda el promedio
   por lado, `main.c:268-275`); en el panel cambiar solo `leerRuedas()`. Opcional: publicar
   fallas y esfuerzo de los puentes.
@@ -130,6 +197,13 @@ puerta corrido 10 cm, patinaje del skid steer con 70 % de duty). El contrato con
 sudo apt install ros-jazzy-rosbridge-suite      # una sola vez
 cd ros && colcon build && source install/setup.bash
 ros2 launch my_robot_bringup panel.launch.py camara:=false joystick:=false
+```
+
+Con Gazebo (en dos terminales, con `source install/setup.bash` en cada una):
+
+```
+ros2 launch my_robot_bringup gazebo.launch.py world_name:=vision_testground joystick:=false
+ros2 launch my_robot_bringup panel.launch.py ns:=/
 ```
 
 y abrir http://localhost:8082. Teclas: flechas o W A S D para manejar (solo en MANUAL),
