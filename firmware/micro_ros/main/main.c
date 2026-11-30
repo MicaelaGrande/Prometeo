@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
@@ -17,6 +18,15 @@
 #include "brazo.h"
 #include "ruedas.h"
 #include "red.h"
+#include "imu.h"
+#include "imu_calculo.h"   // imu_normalizar_grados()
+
+// La IMU y el servo 1 no pueden compartir pin (ver tambien firmware/scripts/check_pins.py)
+#if defined(CONFIG_PROMETEO_IMU_HABILITADA) && \
+    (CONFIG_PROMETEO_SERVO_1_PIN == CONFIG_PROMETEO_IMU_SDA_PIN || \
+     CONFIG_PROMETEO_SERVO_1_PIN == CONFIG_PROMETEO_IMU_SCL_PIN)
+#error "El servo 1 (camara) usa el pin de la IMU: poner PROMETEO_SERVO_1_PIN en -1 en menuconfig"
+#endif
 
 // Librerías base de micro-ROS
 #include <rcl/rcl.h>
@@ -90,6 +100,19 @@ static rcl_publisher_t pub_vel_ruedas;
 static rcl_timer_t timer_ruedas;
 static std_msgs__msg__Float32MultiArray msg_vel_ruedas;
 static float buf_vel_ruedas[VEL_RUEDAS_LEN];
+
+// IMU: /imu/angulo, /imu/estado, /imu/calibrar, /imu/poner_cero
+static rcl_publisher_t pub_imu_angulo;
+static rcl_publisher_t pub_imu_estado;
+static rcl_subscription_t sub_imu_calibrar;
+static rcl_subscription_t sub_imu_cero;
+static std_msgs__msg__Float32 msg_imu_angulo;
+static std_msgs__msg__String msg_imu_estado;
+#define IMU_ESTADO_LARGO 160                       // lugar para el texto JSON de imu/estado
+static char buf_imu_estado[IMU_ESTADO_LARGO];
+static std_msgs__msg__Empty msg_imu_calibrar;
+static std_msgs__msg__Empty msg_imu_cero;
+static bool imu_angulo_publicado = false;          // false = publicar apenas se pueda (al conectar)
 
 static void log_heap(const char *donde)
 {
@@ -191,6 +214,22 @@ static void brazo_callback(const void *msgin)
 }
 
 // =========================================================
+// LLEGA /imu/calibrar: calibra en cuanto el robot este quieto (no frena nada)
+// LLEGA /imu/poner_cero: angulo = 0
+// =========================================================
+static void imu_calibrar_callback(const void *msgin)
+{
+    (void) msgin;
+    imu_calibrar();
+}
+
+static void imu_cero_callback(const void *msgin)
+{
+    (void) msgin;
+    imu_poner_en_cero();
+}
+
+// =========================================================
 // PUBLICAR ESTADO cada 500 ms
 // =========================================================
 static void timer_callback(rcl_timer_t * t, int64_t last_call_time)
@@ -278,6 +317,72 @@ static void publicar_telemetria_si_toca(void)
 }
 
 // =========================================================
+// PUBLICAR /imu/angulo si cambio PROMETEO_IMU_PUBLICAR_GRADOS o si paso
+// PROMETEO_IMU_PUBLICAR_MAX_MS. Solo con la IMU lista: si no, imu/estado dice por que.
+// =========================================================
+static void publicar_imu_si_toca(void)
+{
+    static float ultimo = 0.0f;
+    static TickType_t hora_ultimo = 0;
+
+    if (!imu_lista()) {
+        return;
+    }
+    float angulo = imu_angulo_grados();
+    TickType_t ahora = xTaskGetTickCount();
+    // La diferencia normalizada: de 179 a -179 son 2 grados, no 358
+    bool cambio = fabsf(imu_normalizar_grados(angulo - ultimo)) >= CONFIG_PROMETEO_IMU_PUBLICAR_GRADOS;
+    bool toca = (ahora - hora_ultimo) >= pdMS_TO_TICKS(CONFIG_PROMETEO_IMU_PUBLICAR_MAX_MS);
+    if (imu_angulo_publicado && !cambio && !toca) {
+        return;
+    }
+    msg_imu_angulo.data = angulo;
+    RCSOFTCHECK(rcl_publish(&pub_imu_angulo, &msg_imu_angulo, NULL));
+    ultimo = angulo;
+    hora_ultimo = ahora;
+    imu_angulo_publicado = true;
+}
+
+// Un numero para el JSON: NAN no existe en JSON, se manda null
+static void numero_json(char *texto, size_t largo, float x, int decimales)
+{
+    if (isnan(x)) {
+        snprintf(texto, largo, "null");
+    } else {
+        snprintf(texto, largo, "%.*f", decimales, x);
+    }
+}
+
+// =========================================================
+// PUBLICAR /imu/estado cada PROMETEO_IMU_ESTADO_PERIODO_MS, en JSON:
+// {"estado":"LISTA","deriva_dps":0.042,"mediciones":7,"segundos":120,"error_estimado":5.0}
+// =========================================================
+static void publicar_imu_estado_si_toca(void)
+{
+    static TickType_t ultima = 0;
+    TickType_t ahora = xTaskGetTickCount();
+    if ((ahora - ultima) < pdMS_TO_TICKS(CONFIG_PROMETEO_IMU_ESTADO_PERIODO_MS)) {
+        return;
+    }
+    ultima = ahora;
+
+    imu_diagnostico_t d;
+    imu_diagnostico(&d);
+    char deriva[16], error[16];
+    numero_json(deriva, sizeof(deriva), d.deriva_dps, 3);
+    numero_json(error, sizeof(error), d.error_estimado_grados, 1);
+    int n = snprintf(buf_imu_estado, sizeof(buf_imu_estado),
+                     "{\"estado\":\"%s\",\"deriva_dps\":%s,\"mediciones\":%lu,"
+                     "\"segundos\":%.0f,\"error_estimado\":%s}",
+                     imu_estado_nombre(d.estado), deriva, (unsigned long)d.mediciones,
+                     d.segundos_calibrada, error);
+    msg_imu_estado.data.data = buf_imu_estado;
+    msg_imu_estado.data.size = n;
+    msg_imu_estado.data.capacity = sizeof(buf_imu_estado);
+    RCSOFTCHECK(rcl_publish(&pub_imu_estado, &msg_imu_estado, NULL));
+}
+
+// =========================================================
 // CREAR / DESTRUIR micro-ROS
 // =========================================================
 static bool crear_entidades(void)
@@ -326,11 +431,21 @@ static bool crear_entidades(void)
     RCRET(rclc_subscription_init_default(&sub_brazo, &node,
           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32MultiArray), "brazo/cmd"));
 
+    // IMU: el angulo es telemetria (best effort); el estado y los pedidos, reliable
+    RCRET(rclc_publisher_init_best_effort(&pub_imu_angulo, &node,
+          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32), "imu/angulo"));
+    RCRET(rclc_publisher_init_default(&pub_imu_estado, &node,
+          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), "imu/estado"));
+    RCRET(rclc_subscription_init_default(&sub_imu_calibrar, &node,
+          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Empty), "imu/calibrar"));
+    RCRET(rclc_subscription_init_default(&sub_imu_cero, &node,
+          ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Empty), "imu/poner_cero"));
+
     RCRET(rclc_timer_init_default2(&timer, &support, RCL_MS_TO_NS(500), timer_callback, true));
     RCRET(rclc_timer_init_default2(&timer_ruedas, &support, RCL_MS_TO_NS(ENC_PERIODO_MS), timer_ruedas_callback, true));
 
     executor = rclc_executor_get_zero_initialized_executor();
-    RCRET(rclc_executor_init(&executor, &support.context, 7, &allocator));  // 2 timers + 5 suscripciones
+    RCRET(rclc_executor_init(&executor, &support.context, 9, &allocator));  // 2 timers + 7 suscripciones
     RCRET(rclc_executor_add_timer(&executor, &timer));
     RCRET(rclc_executor_add_timer(&executor, &timer_ruedas));
     RCRET(rclc_executor_add_subscription(&executor, &sub_cmd_vel, &msg_cmd_vel,
@@ -343,9 +458,14 @@ static bool crear_entidades(void)
           &camara_callback, ON_NEW_DATA));
     RCRET(rclc_executor_add_subscription(&executor, &sub_brazo, &msg_brazo,
           &brazo_callback, ON_NEW_DATA));
+    RCRET(rclc_executor_add_subscription(&executor, &sub_imu_calibrar, &msg_imu_calibrar,
+          &imu_calibrar_callback, ON_NEW_DATA));
+    RCRET(rclc_executor_add_subscription(&executor, &sub_imu_cero, &msg_imu_cero,
+          &imu_cero_callback, ON_NEW_DATA));
 
     log_heap("POST");
     freno_publicado = -1;   // al (re)conectar se publica el estado actual
+    imu_angulo_publicado = false;   // y el angulo enseguida
     return true;
 }
 
@@ -359,12 +479,16 @@ static void destruir_entidades(void)
     RCSOFTCHECK(rcl_subscription_fini(&sub_liberar, &node));
     RCSOFTCHECK(rcl_subscription_fini(&sub_camara, &node));
     RCSOFTCHECK(rcl_subscription_fini(&sub_brazo, &node));
+    RCSOFTCHECK(rcl_subscription_fini(&sub_imu_calibrar, &node));
+    RCSOFTCHECK(rcl_subscription_fini(&sub_imu_cero, &node));
     RCSOFTCHECK(rcl_publisher_fini(&publisher, &node));
     RCSOFTCHECK(rcl_publisher_fini(&pub_dist, &node));
     RCSOFTCHECK(rcl_publisher_fini(&pub_freno, &node));
     RCSOFTCHECK(rcl_publisher_fini(&pub_vel_ruedas, &node));
     RCSOFTCHECK(rcl_publisher_fini(&pub_vel, &node));
     RCSOFTCHECK(rcl_publisher_fini(&pub_servos, &node));
+    RCSOFTCHECK(rcl_publisher_fini(&pub_imu_angulo, &node));
+    RCSOFTCHECK(rcl_publisher_fini(&pub_imu_estado, &node));
     RCSOFTCHECK(rcl_timer_fini(&timer));
     RCSOFTCHECK(rcl_timer_fini(&timer_ruedas));
     RCSOFTCHECK(rclc_executor_fini(&executor));
@@ -437,7 +561,7 @@ static void micro_ros_task(void * arg)
 
         case AGENTE_DISPONIBLE:
             if (crear_entidades()) {
-                ESP_LOGI(TAG, "CONECTADO. Escuchando /cmd_vel, /camara/cmd y /brazo/cmd, publicando /distancias y /velocidad_ruedas");
+                ESP_LOGI(TAG, "CONECTADO. Escuchando /cmd_vel, /camara/cmd y /brazo/cmd, publicando /distancias, /velocidad_ruedas e /imu/angulo");
                 estado = CONECTADO;
                 ms_desde_ping = 0;
             } else {
@@ -458,6 +582,8 @@ static void micro_ros_task(void * arg)
             publicar_distancias_si_hay_nuevas();
             publicar_freno_si_cambio();
             publicar_telemetria_si_toca();
+            publicar_imu_si_toca();
+            publicar_imu_estado_si_toca();
             vTaskDelay(pdMS_TO_TICKS(10));
             ms_desde_ping += 20;
             break;
@@ -487,6 +613,10 @@ void app_main(void)
 
     // 1b. Iniciar los servos (van a su posición home sin saltos)
     servos_init();
+
+    // 1c. IMU: se calibra sola en su tarea. Si no esta conectada, el robot arranca igual
+    //     sin angulo (no se usa ESP_ERROR_CHECK: eso reiniciaria la placa)
+    (void) imu_init();
 
     // 2. Iniciar los sensores (miden en su propia tarea, aunque no haya agente)
     ESP_ERROR_CHECK(sensores_init());

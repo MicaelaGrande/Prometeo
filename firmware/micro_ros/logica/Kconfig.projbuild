@@ -142,4 +142,24 @@ menu "Prometeo - IMU (angulo)"
             Con 200 lecturas/s, 100 = 0,5 s. Mas lecturas = deriva mas precisa, pero hace
             falta una parada mas larga para medirla.
 
+    comment "== Publicacion por micro-ROS (la usa main.c) =="
+
+    config PROMETEO_IMU_PUBLICAR_GRADOS
+        int "Publicar imu/angulo cuando cambia (grados)"
+        range 1 45
+        default 1
+
+    config PROMETEO_IMU_PUBLICAR_MAX_MS
+        int "Publicar imu/angulo al menos cada (ms), aunque no cambie"
+        range 20 5000
+        default 200
+        help
+            Asi el panel sabe que la IMU sigue viva con el robot quieto (la da por
+            apagada si no llega nada en 1,5 s).
+
+    config PROMETEO_IMU_ESTADO_PERIODO_MS
+        int "Publicar imu/estado cada (ms)"
+        range 200 10000
+        default 1000
+
 endmenu

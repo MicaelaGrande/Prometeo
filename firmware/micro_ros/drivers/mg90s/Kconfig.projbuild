@@ -3,9 +3,12 @@
 menu "Prometeo - Pines de servos"
 
     config PROMETEO_SERVO_1_PIN
-        int "Servo 1 (camara) - pin"
-        range 0 33
-        default 0
+        int "Servo 1 (camara) - pin (-1 = no conectado)"
+        range -1 33
+        default -1
+        help
+            La camara la mueve la ESP32-CAM, asi que este servo no esta conectado:
+            -1 = no se configura ni se le mandan pulsos. GPIO0 lo usa la IMU (SDA).
 
     config PROMETEO_SERVO_2_PIN
         int "Servo 2 (base) - pin"

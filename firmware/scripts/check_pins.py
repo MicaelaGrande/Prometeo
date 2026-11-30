@@ -7,6 +7,7 @@ del Kconfig. Detecta:
   - ERROR: mismo GPIO usado por dos funciones (salvo grupos compartidos a propósito)
   - ERROR: pin fuera de rango, pines de flash (6-11), pin solo-entrada usado como salida
   - WARN : pines de arranque (0, 2, 12, 15), UART0 (1, 3)
+Un pin en -1 es "no conectado": no se revisa.
 
 Uso: python3 firmware/scripts/check_pins.py [--kconfig RUTA ...] [--sdkconfig RUTA]
 Sale con código 1 si hay errores (sirve en CI / pre-commit).
@@ -48,9 +49,9 @@ def leer_kconfig(ruta):
             continue
         if (m := re.match(r'int\s+"(.*)"', s)):
             pines[actual]["desc"] = m.group(1)
-        elif (m := re.match(r"range\s+(\d+)\s+(\d+)", s)):
+        elif (m := re.match(r"range\s+(-?\d+)\s+(-?\d+)", s)):
             pines[actual]["rango"] = (int(m.group(1)), int(m.group(2)))
-        elif (m := re.match(r"default\s+(\d+)", s)):
+        elif (m := re.match(r"default\s+(-?\d+)", s)):
             pines[actual]["default"] = int(m.group(1))
     return pines
 
@@ -59,7 +60,7 @@ def leer_sdkconfig(ruta):
     valores = {}
     if ruta.exists():
         for linea in ruta.read_text().splitlines():
-            m = re.match(r"CONFIG_(PROMETEO_\w+_PIN)=(\d+)", linea)
+            m = re.match(r"CONFIG_(PROMETEO_\w+_PIN)=(-?\d+)", linea)
             if m:
                 valores[m.group(1)] = int(m.group(2))
     return valores
@@ -90,6 +91,12 @@ def main():
     for nombre in override.keys() - pines.keys():
         print(f"AVISO: {nombre} está en sdkconfig pero no en el Kconfig (símbolo viejo)")
 
+    # -1 = no conectado: no ocupa ningun GPIO
+    sin_conectar = sorted(n for n, gpio in valor.items() if gpio < 0)
+    for nombre in sin_conectar:
+        del valor[nombre]
+        del origen[nombre]
+
     errores, avisos = [], []
 
     # 1) Duplicados
@@ -118,7 +125,10 @@ def main():
             avisos.append(f"GPIO{gpio} es {UART0[gpio]}: {nombre}")
 
     print(f"{len(valor)} pines revisados ({sum(o == 'sdkconfig' for o in origen.values())} desde sdkconfig, "
-          f"{sum(o == 'default' for o in origen.values())} desde defaults)\n")
+          f"{sum(o == 'default' for o in origen.values())} desde defaults)")
+    if sin_conectar:
+        print(f"{len(sin_conectar)} sin conectar: {', '.join(sin_conectar)}")
+    print()
     for e in errores:
         print(f"ERROR  {e}")
     for a in avisos:
