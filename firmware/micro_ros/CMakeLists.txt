@@ -10,6 +10,9 @@ set(
   EXTRA_COMPONENT_DIRS
     drivers/encoders
     drivers/motores
+    drivers/hcsr04
+    drivers/mg90s
+    logica
     "$ENV{HOME}/esp_components"
 )
 
@@ -20,7 +23,7 @@ else()
 endif()
 
 # PROMETEO_MINIMAL=1 idf.py build: compila solo main y lo que main pide (el firmware de test de
-# motores no necesita logica/, que mientras se porta al driver nuevo no compila).
+# motores solo usa los drivers de motores y encoders).
 # Tiene que ir ANTES de incluir project.cmake.
 if(DEFINED ENV{PROMETEO_MINIMAL})
     set(COMPONENTS main)

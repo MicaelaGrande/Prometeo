@@ -67,3 +67,42 @@ menu "Prometeo - Centrado en el pasillo"
             Tope de la velocidad angular que suma el centrado (40 = 0,4 rad/s).
 
 endmenu
+
+menu "Prometeo - Traccion"
+
+    config PROMETEO_WHEEL_SEPARATION_MM
+        int "Separacion entre ruedas izquierda y derecha (mm)"
+        range 50 500
+        default 135
+
+    config PROMETEO_VEL_MAX_MM_S
+        int "Velocidad maxima del robot (mm/s)"
+        range 100 2000
+        default 650
+        help
+            Tope de cada rueda. El lazo de rpm no pasa de LAZO_RPM_MAX (200 rpm):
+            con rueda de 65 mm son ~680 mm/s. Tambien la usa el freno de emergencia.
+
+    config PROMETEO_TURN_FACTOR_PCT
+        int "Ancho efectivo al girar (% de la separacion)"
+        range 50 300
+        default 100
+        help
+            Al girar las ruedas patinan: el robot gira menos de lo calculado. Subir si gira de menos.
+
+    config PROMETEO_TURN_BOOST_PCT
+        int "Refuerzo del giro (%)"
+        range 0 200
+        default 30
+        help
+            Se suma a la velocidad angular pedida (cuando no es casi 0) para vencer el patinaje.
+
+    config PROMETEO_TURN_MIN_DUTY_PCT
+        int "Velocidad minima al girar en el lugar (% de la velocidad maxima)"
+        range 0 100
+        default 70
+        help
+            Girando en el lugar el lado mas rapido no baja de este % de PROMETEO_VEL_MAX_MM_S
+            (el otro en proporcion): con poca velocidad las 4 ruedas patinan y no gira.
+
+endmenu

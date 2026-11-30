@@ -16,6 +16,7 @@
 #include "centrado.h"
 #include "brazo.h"
 #include "ruedas.h"
+#include "traccion.h"
 #include "red.h"
 
 // Librerías base de micro-ROS
@@ -73,7 +74,7 @@ static std_msgs__msg__Float32MultiArray msg_dist;
 static float buf_dist[NUM_SENSORS];
 static uint32_t ultima_medicion = 0;   // última medición publicada en /distancias
 static std_msgs__msg__Bool msg_freno;
-static geometry_msgs__msg__Twist msg_vel;                 // velocidad estimada (lazo abierto)
+static geometry_msgs__msg__Twist msg_vel;                 // velocidad medida (encoders)
 static std_msgs__msg__Float32MultiArray msg_servos;      // ángulos actuales, en orden SERVO_1..SERVO_5
 static float buf_servos[CANT_SERVOS];
 static int freno_publicado = -1;       // último valor publicado en /freno_emergencia (-1 = ninguno)
@@ -129,13 +130,10 @@ static void cmd_vel_callback(const void *msgin)
     // Centrado en el pasillo: si avanza y nadie pide girar, suma el giro que lo deja en el medio
     float angular = (float)m->angular.z;
     angular += centrado_corregir(lineal, angular);
-    // Cada rueda recibe su propia velocidad (m/s). Siempre las 4 ruedas; al girar
-    // el giro va reforzado (PROMETEO_TURN_BOOST_PCT). El PID de encoders de motores.c
-    // ajusta el duty de cada motor por separado hasta que cada rueda gire a su velocidad pedida.
-    // motores_set_ruedas() también alimenta el failsafe.
-    float v_rueda[CANT_MOTORES];
-    motores_twist_a_ruedas(lineal, angular, v_rueda);
-    motores_set_ruedas(v_rueda);
+    // traccion pasa el movimiento a rpm de cada rueda (al girar el giro va reforzado,
+    // PROMETEO_TURN_BOOST_PCT) y el lazo de rpm (lazo_rpm.c) ajusta el duty de cada motor
+    // con los encoders. También alimenta el failsafe y vuelve a habilitar los motores.
+    traccion_set_twist(lineal, angular);
     estado_actual = "MOVIENDO";
 }
 
@@ -150,18 +148,19 @@ static void seguridad_callback(const void *msgin)
 
 // =========================================================
 // LLEGA /motores/liberar: suelta lo que dejó frenados a los motores
-//  - fallas latcheadas (atasco / sobreesfuerzo del puente), con motores_liberar_fallas()
+//  - alarma de rueda trabada del lazo de rpm, con traccion_liberar()
 //  - freno de emergencia por pared, con seguridad_liberar(): NO lo suelta mientras el
 //    frente siga demasiado cerca; retroceder y girar siempre se pueden
 // =========================================================
 static void liberar_callback(const void *msgin)
 {
     (void) msgin;
-    bool fallas_ok = motores_liberar_fallas();
-    bool freno_ok  = seguridad_liberar();
-    ESP_LOGW(TAG, "Liberar: fallas %s, freno de pared %s",
-             fallas_ok ? "liberadas" : "puente todavia caliente",
-             freno_ok  ? "libre"     : "SIGUE (frente muy cerca)");
+    int  trabada  = traccion_alarma();
+    traccion_liberar();
+    bool freno_ok = seguridad_liberar();
+    ESP_LOGW(TAG, "Liberar: %s, freno de pared %s",
+             trabada >= 0 ? "alarma de rueda trabada borrada" : "sin alarma de rueda trabada",
+             freno_ok ? "libre" : "SIGUE (frente muy cerca)");
 }
 
 // =========================================================
@@ -197,7 +196,8 @@ static void timer_callback(rcl_timer_t * t, int64_t last_call_time)
 {
     RCLC_UNUSED(last_call_time);
     if (t != NULL) {
-        const char *estado = motores_get_status()        ? "FAILSAFE"
+        const char *estado = traccion_en_falla()         ? "FAILSAFE"
+                           : traccion_alarma() >= 0    ? "RUEDA TRABADA"
                            : !seguridad_habilitada()   ? "SEGURIDAD OFF"
                            : seguridad_freno_activo()  ? "FRENO EMERGENCIA"
                            : estado_actual;
@@ -209,7 +209,7 @@ static void timer_callback(rcl_timer_t * t, int64_t last_call_time)
 }
 
 // =========================================================
-// PUBLICAR VELOCIDAD DE LAS RUEDAS cada ENC_PERIODO_MS (lo mismo que tarda el
+// PUBLICAR VELOCIDAD DE LAS RUEDAS cada ENC_VENTANA_MIN_MS (lo mismo que tarda el
 // driver en recalcularla); ver ruedas_leer() en logica/ruedas.c.
 // =========================================================
 
@@ -251,7 +251,7 @@ static void publicar_freno_si_cambio(void)
 
 // =========================================================
 // PUBLICAR /velocidad y /servos/estado cada TELEMETRIA_PERIODO_MS
-// velocidad: ESTIMADA a lazo abierto desde el duty de los motores (no hay encoders)
+// velocidad: MEDIDA con los encoders (ver ruedas_leer() en logica/ruedas.c)
 // servos/estado: ángulos actuales [camara, base, hombro, codo, garra] (SERVO_1..SERVO_5)
 // =========================================================
 #define TELEMETRIA_PERIODO_MS 200
@@ -266,7 +266,7 @@ static void publicar_telemetria_si_toca(void)
     ultima = ahora;
 
     float v, w;
-    motores_get_velocidad(&v, &w);
+    traccion_get_velocidad(&v, &w);
     msg_vel.linear.x  = v;
     msg_vel.angular.z = w;
     RCSOFTCHECK(rcl_publish(&pub_vel, &msg_vel, NULL));
@@ -327,7 +327,7 @@ static bool crear_entidades(void)
           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32MultiArray), "brazo/cmd"));
 
     RCRET(rclc_timer_init_default2(&timer, &support, RCL_MS_TO_NS(500), timer_callback, true));
-    RCRET(rclc_timer_init_default2(&timer_ruedas, &support, RCL_MS_TO_NS(ENC_PERIODO_MS), timer_ruedas_callback, true));
+    RCRET(rclc_timer_init_default2(&timer_ruedas, &support, RCL_MS_TO_NS(ENC_VENTANA_MIN_MS), timer_ruedas_callback, true));
 
     executor = rclc_executor_get_zero_initialized_executor();
     RCRET(rclc_executor_init(&executor, &support.context, 7, &allocator));  // 2 timers + 5 suscripciones
@@ -464,7 +464,7 @@ static void micro_ros_task(void * arg)
 
         case DESCONECTADO:
             ESP_LOGE(TAG, "Agente PERDIDO -> FRENO y reconexion");
-            motores_lock();
+            traccion_frenar();
             seguridad_habilitar(true);   // sin ROS nadie puede pedir modo recoger: freno activo
             servos_detener();   // los servos se quedan donde están
             destruir_entidades();
@@ -477,13 +477,13 @@ static void micro_ros_task(void * arg)
 
 void app_main(void)
 {
-    // 1. Iniciar los encoders (cuentan pulsos por interrupción aunque no haya agente).
-    //    Van ANTES que los motores: la protección de atasco de motores.c lee los encoders
-    //    desde que arranca la tarea de rampa (ver motores.h, "SEGURIDAD").
+    // 1. Iniciar la librería de motores (arranca frenado) y los encoders (cuentan pulsos
+    //    por hardware aunque no haya agente)
+    motores_init();
     encoders_init();
 
-    // 1a. Iniciar la librería de motores (arranca frenado)
-    motores_init();
+    // 1a. Lazo de rpm de las ruedas + failsafe (frena si no llegan ordenes por /cmd_vel)
+    traccion_init();
 
     // 1b. Iniciar los servos (van a su posición home sin saltos)
     servos_init();
