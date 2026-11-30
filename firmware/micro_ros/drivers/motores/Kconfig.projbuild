@@ -125,7 +125,7 @@ menu "Prometeo - Lazo de rpm"
     config PROMETEO_LAZO_DUTY_MAX_PCT
         int "Duty maximo del lazo (%)"
         range 5 100
-        default 65
+        default 85
         help
             Tope de la salida del PID. Es tambien el tope de la integral (anti-windup).
 
@@ -200,12 +200,12 @@ menu "Prometeo - Lazo de rpm"
     config PROMETEO_LAZO_KP_W_E4
         int "Sincronia: kp (x1e-4 salida/rpm de diferencia)"
         range 0 10000
-        default 100
+        default 400
 
     config PROMETEO_LAZO_KI_W_E4
         int "Sincronia: ki (x1e-4 salida/(rpm*s) de diferencia)"
         range 0 10000
-        default 400
+        default 1200
         help
             La integral de la diferencia de rpm es el rumbo medido con los encoders: ki es lo que lo sostiene.
             Se cambian en caliente con el comando 'pidw kp ki' del firmware de test.
