@@ -7,6 +7,12 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 
 ## Decisiones tomadas (no volver a discutirlas)
 
+- **No suponer que la trayectoria salió bien** (01/12): en cada paso se VERIFICA con los
+  sensores dónde quedó el robot (torcido, pegado a un costado, pasado del punto). Combinar
+  encoders (distancias cortas) con ultrasonidos (marcas de la pista) en vez de confiar en uno solo.
+- **El robot se salva solo** (01/12): en la competencia nadie lo toca. Escaleras de rescate,
+  aceptar lo "casi bien" con aviso, BLOQUEADA solo cuando ya probó todo.
+
 - **Todo en un solo lugar, sin números mágicos.** Nada fijo de la pista: el robot la aprende.
   Solo las medidas del robot son fijas, en `my_robot_bringup/config/robot.yaml` (todavía no
   lo usa nadie: lo va a usar el mover nuevo).
@@ -254,7 +260,17 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
   Si no logra ±5° pero quedó a menos de `tolerancia_aceptable_grados` (15), lo ACEPTA y avisa
   "giro impreciso" en el panel (decidido 01/12): no abandona un camino bueno por unos grados.
   BLOQUEADA solo si quedó más lejos.
-- [ ] Parte 2, acomodarse en el punto de giro.
+- [x] **Parte 2, acomodarse** (`acomodar.py` + `test/test_acomodar.py`, 01/12): se endereza
+  primero (IMU), va al frente objetivo (mediana) o, en una puerta sin eco, usa la marca del
+  costado + encoders (retrocede hasta que se abre, tramo corto chequeando que siga abierta; si
+  se cierra antes mide el ancho real; sin ancho aprendido va de borde a borde). Vigila los
+  costados y, si no hay lugar para girar, se recentra como estacionando. Aprende la velocidad
+  mínima. Si no sale, acepta y avisa (nunca BLOQUEADA). Valores en `partida.yaml`.
+  LÍMITE: si la puerta es más angosta que el ancho aprendido (pero más ancha que el tramo), el
+  centro queda corrido la mitad de la diferencia (puerta de 30 con ancho 40: 5 cm). Si molesta,
+  ir siempre de borde a borde (más preciso, más recorrido con encoders).
+  Visto en los tests: torcido 5° (dentro de la tolerancia), en 50 cm se corre ~4 cm de costado.
+  Los acomodos tienen que ser cortos; el detector tiene que avisar cerca del lugar.
 - [ ] Parte 3, avanzar (aprender el ancho, atascado).
 - [ ] Parte 4, acercarse al cubo (línea de la garra, a ciegas, buscarlo).
 - [ ] Parte 5, el nodo `mover.py`.

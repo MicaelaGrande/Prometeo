@@ -35,3 +35,20 @@
     sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
     max_sacudidas: 2
     tiempo_max_giro_s: 15.0          # presupuesto total de un giro: despues, BLOQUEADA
+
+    # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
+    # El radio de giro NO va aca: lo calcula el mover con robot_largo_cm y robot_ancho_cm.
+    tolerancia_acomodo_cm: 1.0       # a lo largo del pasillo, +- esto alcanza
+    velocidad_acomodo: 0.04          # m/s maxima (lento: el centrado del firmware queda apagado)
+    velocidad_acomodo_min: 0.02      # m/s PROVISORIA: se aprende (sube si no se mueve)
+    paso_velocidad_acomodo: 0.005    # m/s que sube cada vez que no se mueve
+    ganancia_acomodo: 0.01           # m/s por cm que falta
+    lecturas_mediana: 5              # el frente se mira con la mediana de esto (ruido)
+    sin_moverse_acomodo_s: 0.5       # manda moverse y nada cambia en esto: sube la velocidad
+    tiempo_max_acomodo_s: 30.0       # despues acepta donde quedo y avisa
+    distancia_parar_cm: 3.0          # el frente nunca mas cerca que esto
+    costado_minimo_cm: 4.0           # un costado mas cerca que esto: frena
+    margen_giro_cm: 2.0              # lugar extra sobre el radio de giro
+    angulo_recentrar_grados: 30.0    # pegado a un costado: retrocede inclinado esto
+    max_recentrados: 2
+    umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
