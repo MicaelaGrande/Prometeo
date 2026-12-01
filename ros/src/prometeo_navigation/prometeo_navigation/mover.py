@@ -21,6 +21,7 @@
 #   /navegacion/reiniciar_detector, /navegacion/mirar_alrededor (Empty)
 #   /navegacion/salida_tomada (String), /navegacion/lugar (CALLEJON si quedo trabado)
 #   navegacion/aviso (String): avisos para el panel
+#   navegacion/estado_mover (String JSON {etapa, paso, angulo_con}): en que paso esta, para el panel
 #   feedback de la accion cada periodo_latido_s ("sigo vivo"), por si Decision lo usa.
 # Un pedido nuevo mientras trabaja cancela el anterior (contesta CANCELADA) y atiende
 # el nuevo.
@@ -73,7 +74,7 @@ DECIMALES = (
     'sensor_costado_al_costado_cm', 'sensor_costado_adelante_cm', 'garra_al_costado_cm',
     'garra_adelante_cm', 'garra_tolerancia_cm', 'separacion_efectiva_cm',
     # partida.yaml: el nodo
-    'frecuencia_hz', 'edad_max_sensores_s', 'periodo_latido_s', 'desvio_max_cardinal_grados',
+    'frecuencia_hz', 'edad_max_sensores_s', 'periodo_latido_s', 'periodo_estado_s', 'desvio_max_cardinal_grados',
     # giro
     'tolerancia_giro_grados', 'tolerancia_aceptable_grados', 'espera_quieto_s', 'factor_suave',
     'ganancia_giro', 'giro_min', 'giro_max', 'margen_media_vuelta_grados',
@@ -133,9 +134,11 @@ class NodoMover(Node):
         self.pub_salida = self.create_publisher(String, '/navegacion/salida_tomada', 10)
         self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
+        self.pub_estado = self.create_publisher(String, 'navegacion/estado_mover', 10)
 
         grupo = ReentrantCallbackGroup()
         self.create_timer(1.0 / v['frecuencia_hz'], self.vuelta, callback_group=grupo)
+        self.create_timer(v['periodo_estado_s'], self.publicar_estado, callback_group=grupo)
         ActionServer(self, Mover, 'mover', execute_callback=self.atender,
                      goal_callback=lambda _pedido: GoalResponse.ACCEPT,
                      cancel_callback=lambda _pedido: CancelResponse.ACCEPT,
@@ -270,6 +273,12 @@ class NodoMover(Node):
         orden.linear.x, orden.angular.z = avance, giro
         self.pub_cmd.publish(orden)
         self.publicar_posicion(x, y, orientacion)
+
+    def publicar_estado(self):
+        """Le cuenta al panel en que paso esta (navegacion/estado_mover)."""
+        with self.lock:
+            estado = self.conductor.estado()
+        self.pub_estado.publish(String(data=json.dumps(estado)))
 
     def publicar_posicion(self, x, y, orientacion):
         mensaje = Odometry()

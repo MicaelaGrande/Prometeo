@@ -228,6 +228,7 @@
       <span class="luz apagado" id="e-ruedas">ruedas: sin dato</span>
       <span class="luz apagado" id="e-ancho">ancho del pasillo: —</span>
       <span class="luz apagado" id="e-orden">orden: —</span>
+      <span class="luz apagado" id="e-mover">mover: —</span>
     </div>
     <div class="decision-caja">
       <small>Decisión</small><span><span class="grande-d" id="d-sigue">—</span> <span class="nota" id="d-estado"></span></span>
@@ -350,7 +351,7 @@ const T = {
   modo: P + "/modo", modoActual: P + "/modo_actual", estadoSel: P + "/estado_selector",
   manual: P + "/cmd_vel_manual", orden: P + "/orden_enviada",
   seguridad: P + "/seguridad_habilitada", liberar: P + "/motores/liberar", reiniciar: P + "/reiniciar",
-  distancias: P + "/distancias", odom: P + "/odom", aviso: P + "/navegacion/aviso", libreta: P + "/mapeo/libreta",
+  distancias: P + "/distancias", odom: P + "/odom", aviso: P + "/navegacion/aviso", estadoMover: P + "/navegacion/estado_mover", libreta: P + "/mapeo/libreta",
   estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
@@ -368,6 +369,7 @@ const TIPOS = {
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
   [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
+  [T.estadoMover]: "std_msgs/msg/String",
 };
 const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
@@ -427,7 +429,7 @@ const R = {   // lo ultimo que se sabe del robot
   modo: null, fuente: null, dist: null, v: 0, w: 0, estadoMot: null, frenoObst: null,
   ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
   salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
-  imuEstado: null,
+  imuEstado: null, mover: null,
 };
 let rastro = [];
 
@@ -444,6 +446,7 @@ function recibir(topic, msg) {
       if (msg.data !== R.frenoObst && R.frenoObst !== null) anotar(msg.data ? "FRENO POR OBSTÁCULO activado" : "Freno por obstáculo liberado", msg.data ? "freno" : "");
       R.frenoObst = msg.data; break;
     case T.ruedas: R.ruedas = msg.data; break;
+    case T.estadoMover: try { R.mover = JSON.parse(msg.data); } catch (e) {} break;
     case T.imu: R.imu = msg.data; break;
     case T.imuEstado: try {
       const e = JSON.parse(msg.data);
@@ -825,6 +828,48 @@ function dibujarRobot() {
   $("e-ancho").className = "luz " + (ancho ? "ok" : "apagado");
   $("e-orden").textContent = vivo(T.orden, 1000) ? `orden: ${R.v.toFixed(2)} m/s · ${R.w.toFixed(2)} rad/s` : "orden: —";
   $("e-orden").className = "luz " + (vivo(T.orden, 1000) ? "ok" : "apagado");
+  // En que paso esta el mover (navegacion/estado_mover), con los nombres del codigo
+  const m = moverVivo() ? R.mover : null;
+  $("e-mover").textContent = !m ? "mover: no responde"
+    : `mover: ${m.etapa}${m.paso ? " / " + m.paso : ""} · ángulo con ${NOMBRE_ANGULO[m.angulo_con] || "—"}`;
+  $("e-mover").className = "luz " + (!m ? "apagado" : m.angulo_con === "imu" ? "ok" : "medio");
+}
+
+// El mover cuenta en que paso esta (navegacion/estado_mover, cada 0,5 s)
+const MOVER_VIVO_MS = 2000;
+const moverVivo = () => vivo(T.estadoMover, MOVER_VIVO_MS) && R.mover;
+const NOMBRE_ANGULO = { imu: "IMU", encoders: "encoders", tiempo: "tiempo" };
+// Lo que dice el titular segun etapa (conductor.py) y paso (la pieza: avanzar, acomodar, giro, acercar)
+const TEXTO_ETAPA = { quieto: "Quieto: la llave no está en automático",
+  esperando: "Quieto: esperando una orden de Decisión",
+  retirandose: "Alejándose del cilindro para poder girar" };
+const TEXTO_PASO = {
+  "avanzando/avanzando": "Avanzando por el pasillo",
+  "avanzando/sin_sensores": "Quieto: sin ultrasonidos, espera que vuelvan",
+  "avanzando/liberando": "Trabado: retrocede para soltarse",
+  "avanzando/acomodando": "Trabado: se endereza y se recentra para reintentar",
+  "avanzando/esperando": "Quieto: llegó a una pared, pide mirar alrededor",
+  "acomodando/enderezando": "Acomodándose: se endereza con la IMU",
+  "acomodando/yendo": "Acomodándose: se ubica según la pared de adelante",
+  "acomodando/mirando": "Acomodándose: mide quieto la pared de adelante",
+  "acomodando/buscando_borde": "Acomodándose: retrocede buscando el borde de la puerta",
+  "acomodando/tramo": "Acomodándose: retrocede hasta el medio de la puerta",
+  "acomodando/ajuste": "Acomodándose: se ajusta al medio de la puerta",
+  "acomodando/verificando": "Acomodándose: verifica que tenga lugar para girar",
+  "acomodando/recentrando": "Acomodándose: se aleja de una pared para poder girar",
+  "girando/girando": "Girando hacia la salida",
+  "girando/mirando": "Girando: quieto, mide cuánto giró",
+  "girando/despegando": "Giro trabado: retrocede para soltarse",
+  "girando/sacudiendo": "Giro trabado: gira un poco al revés para soltarse",
+  "acercando/siguiendo": "Yendo al cubo: lo sigue con la cámara",
+  "acercando/alineando": "Yendo al cubo: gira para dejarlo frente a la garra",
+  "acercando/verificando": "Yendo al cubo: mira si quedó alineado",
+  "acercando/a_ciegas": "Yendo al cubo: último tramo derecho, sin verlo",
+  "acercando/buscando": "Yendo al cubo: lo perdió de vista y lo busca",
+};
+function textoMover(m) {
+  return TEXTO_ETAPA[m.etapa] || TEXTO_PASO[`${m.etapa}/${m.paso}`]
+    || `Mover: ${m.etapa}${m.paso ? " / " + m.paso : ""}`;
 }
 
 // El titular: que esta haciendo y por que
@@ -841,7 +886,8 @@ function titular(ahora) {
   } else if (R.lugar && ahora - R.horaLugar < MOSTRAR_LUGAR_MS) {
     que = `Llegó a ${TIPO_LUGAR[R.lugar.tipo] || R.lugar.tipo}`;
     por = R.salida && ahora - R.horaSalida < MOSTRAR_LUGAR_MS ? `va por la salida ${R.salida}` : `salidas: ${R.lugar.salidas.join(", ") || "ninguna"}`;
-  } else if (R.v > 0.005) { que = "Avanzando"; }
+  } else if (moverVivo()) { que = textoMover(R.mover); }
+  else if (R.v > 0.005) { que = "Avanzando"; }
   else if (R.v < -0.005) { que = "Retrocediendo"; }
   else { que = "Quieto"; }
   if (!por && conectado) {

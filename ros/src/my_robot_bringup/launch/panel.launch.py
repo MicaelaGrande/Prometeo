@@ -75,7 +75,7 @@ def generate_launch_description():
     topics = PythonExpression([
         "'[' + ','.join(['", prefijo, "' + t for t in ['/modo', '/modo_actual', '/cmd_vel_manual',"
         " '/orden_enviada', '/estado_selector', '/seguridad_habilitada', '/reiniciar',"
-        " '/distancias', '/odom', '/navegacion/aviso', '/mapeo/libreta',"
+        " '/distancias', '/odom', '/navegacion/aviso', '/navegacion/estado_mover', '/mapeo/libreta',"
         " '/estado_motores', '/velocidad', '/velocidad_ruedas', '/freno_emergencia',"
         " '/brazo/cmd', '/joy', '/motores/liberar',"
         " '/camara/cmd', '/imu/angulo', '/imu/estado', '/imu/calibrar', '/imu/poner_cero',"

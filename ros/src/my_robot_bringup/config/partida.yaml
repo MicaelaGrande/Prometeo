@@ -25,6 +25,7 @@
     frecuencia_hz: 20.0              # vueltas del reloj por segundo
     edad_max_sensores_s: 0.5         # un dato mas viejo que esto no se usa (cuenta como que no llega)
     periodo_latido_s: 0.5            # cada cuanto avisa "sigo vivo" (feedback de /mover)
+    periodo_estado_s: 0.5            # cada cuanto le cuenta al panel en que paso esta (navegacion/estado_mover)
     desvio_max_cardinal_grados: 20.0 # al terminar un giro, la IMU mas lejos que esto de un cardinal: avisa
 
     # --- Giro (lo usa: mover.py, con giro.py) ----------------------------------

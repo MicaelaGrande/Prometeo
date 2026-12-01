@@ -110,6 +110,15 @@ def test_en_auto_avanza():
     assert c.paso(Mundo().entrada())[0] > 0 and c.etapa == AVANZANDO
 
 
+def test_estado_para_el_panel():
+    c = conductor()
+    assert c.estado() == {'etapa': QUIETO, 'paso': None, 'angulo_con': None}
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.paso(Mundo().entrada())
+    e = c.estado()
+    assert e['etapa'] == AVANZANDO and e['paso'] == 'avanzando' and e['angulo_con'] is not None
+
+
 def test_sin_auto_no_acepta_pedidos():
     assert not conductor().nuevo_pedido(1, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
 

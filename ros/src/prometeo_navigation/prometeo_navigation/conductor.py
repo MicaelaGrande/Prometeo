@@ -133,6 +133,12 @@ class Conductor:
             self._terminar(Mover.Result.BLOQUEADA, 'pedido raro: %s %s' % (accion, salida))
         return True
 
+    def estado(self):
+        """Resumen para el panel (navegacion/estado_mover): que hace, en que paso
+        esta la pieza que trabaja y de donde saca el angulo. No cambia nada."""
+        paso = getattr(self._pieza, 'etapa', None)   # 'retiro' es texto, no tiene etapa
+        return {'etapa': self.etapa, 'paso': paso, 'angulo_con': self.fuente}
+
     def cancelar(self, id_pedido):
         if self.pedido and self.pedido[0] == id_pedido:
             self._cancelar_pedido()
