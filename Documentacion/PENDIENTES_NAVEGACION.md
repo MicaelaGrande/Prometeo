@@ -300,7 +300,15 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
   `nodo_decision.py` corta el acercamiento a los 40 s (`tiempo_max_acercando_s`, escrito en el
   código y no en `partida.yaml`). Micaela: no debería cortar por tiempo (se pierde un cubo
   alcanzable). Propuesta: un "latido" (feedback de la acción /mover cada ~0,5 s); Decisión solo
-  corta si deja de recibirlo (el mover se colgó), no porque tardó.
+  corta si deja de recibirlo (el mover se colgó), no porque tardó. Micaela lo habla con Natasha.
+  HECHO mientras tanto (01/12): `tiempo_max_acercando_s: 40.0` pasó a `partida.yaml` (sin valor
+  por defecto en el código, como `tiempo_max_brazo_s`). Verificado: el reloj solo se usa en el
+  acercamiento y solo lo arranca `autonomia.launch.py`, que ya carga `partida.yaml`.
+  ERROR ENCONTRADO (avisar a Natasha): cuando se cumple el reloj, Decisión hace
+  `no_llegue_al_cubo()` y pide SEGUIR, pero NO cancela el pedido ACERCARSE que tiene el mover.
+  El mover sigue acercándose y le llega un pedido nuevo encima. Debería cancelar el pedido
+  antes (cancel_goal_async). El mover nuevo igual tiene que aguantar un pedido nuevo mientras
+  trabaja (parte 5).
 - [ ] Parte 5, el nodo `mover.py`.
 
 El contrato con los demás:

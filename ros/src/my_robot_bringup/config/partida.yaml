@@ -14,6 +14,12 @@
     # tiempo, cuenta como No pude.
     tiempo_max_brazo_s: 20.0
 
+    # Cuanto espera Decision a que /mover conteste un ACERCARSE. Si no contesta en
+    # este tiempo, cuenta como falsa alarma y sigue por el pasillo.
+    # Lo usa: nodo_decision.py. (Idea a hablar con Natasha: reemplazarlo por un
+    # "latido" del mover, asi no corta un acercamiento que estaba por lograrse.)
+    tiempo_max_acercando_s: 40.0
+
 
     # --- Giro (lo usa: mover.py, con giro.py) ----------------------------------
     # Manda la IMU; encoders y tiempo solo si la IMU no esta LISTA.

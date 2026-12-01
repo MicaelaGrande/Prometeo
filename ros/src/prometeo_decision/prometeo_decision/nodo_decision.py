@@ -82,9 +82,15 @@ class NodoDecision(Node):
         self.usar_selector = self.declare_parameter('usar_selector', True).value
 
         # Reloj de seguridad: si /mover no contesta en este tiempo mientras se acerca
-        # al cubo, cuenta como que no llego (falsa alarma). Mas que los 25 s de mover.
+        # al cubo, cuenta como que no llego (falsa alarma). El valor esta en
+        # my_robot_bringup/config/partida.yaml (sin valor por defecto aca, para que el
+        # numero este escrito en un solo lugar).
         self.tiempo_max_acercando = self.declare_parameter(
-            'tiempo_max_acercando_s', 40.0).value
+            'tiempo_max_acercando_s', Parameter.Type.DOUBLE).value
+        if self.tiempo_max_acercando is None:
+            raise RuntimeError(
+                'Falta tiempo_max_acercando_s: lanzar con autonomia.launch.py, o agregar '
+                '--ros-args --params-file .../my_robot_bringup/config/partida.yaml')
         self.reloj_acercando = None
         # Numero del ultimo pedido de acercarse: una respuesta vieja que llega tarde
         # (de un acercarse anterior) no se confunde con la del actual.
