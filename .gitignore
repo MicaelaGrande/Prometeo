@@ -23,3 +23,19 @@ firmware/esp32_cam/calibracion/pruebas_flechas/
 # ESP32 (bajo nivel)
 mcpwm_servo_control/
 sdkconfig
+# Workspaces ROS 2 locales
+/ros/build_*/
+/ros/install_*/
+/ros/log_*/
+
+# Entornos virtuales Python
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Configuracion local del firmware
+/firmware/esp32_cam/sdkconfig.mio
+
+# Resultados de entrenamiento YOLO
+/ros/src/prometeo_yolo/runs/

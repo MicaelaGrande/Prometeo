@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+
+<package format="3">
+
+  <name>prometeo_yolo</name>
+  <version>0.1.0</version>
+
+  <description>
+    PROMETEO hybrid vision using YOLO Pose
+    for object detection and OpenCV for geometry.
+  </description>
+
+  <maintainer email="luciacarolinalaszlo@gmail.com">
+    lu
+  </maintainer>
+
+  <license>TODO: Confirm project license</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>cv_bridge</depend>
+
+  <exec_depend>huggin_vision</exec_depend>
+  <exec_depend>huggin_vision_msgs</exec_depend>
+  <exec_depend>prometeo_camera_bridge</exec_depend>
+  <exec_depend>my_robot_bringup</exec_depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2run</exec_depend>
+  <exec_depend>rqt_image_view</exec_depend>
+
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+
+</package>

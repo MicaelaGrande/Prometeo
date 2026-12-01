@@ -108,6 +108,11 @@ esp_err_t wifi_manager_init(void)
 
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    // Desactivar ahorro energetico para reducir latencia
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+
+    ESP_LOGI(TAG, "Ahorro energetico Wi-Fi desactivado");
+
     EventBits_t bits = xEventGroupWaitBits(
         wifi_events,
         WIFI_CONNECTED_BIT,
