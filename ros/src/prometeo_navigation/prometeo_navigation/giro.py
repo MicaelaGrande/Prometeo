@@ -19,6 +19,10 @@
 #      NUNCA mas fuerza, contra una pared se queman los motores.
 #   4. Si sigue trabado: SACUDIENDO, gira un poco para el lado contrario.
 #   5. Si se acaban los despegues, las sacudidas o el tiempo: BLOQUEADO + motivo.
+#      PERO si quedo cerca (error <= tolerancia_aceptable, 15 grados), lo acepta:
+#      TERMINADO con un aviso de "giro impreciso" para el panel. El proximo giro
+#      apunta al cardinal y el centrado del firmware lo endereza al avanzar, asi no
+#      abandona un camino bueno por unos grados (decidido 01/12).
 #
 # Inercia (adaptativo): al frenar, el robot sigue girando un poco. Cada vez que mira
 # quieto, el Giro mide cuanto siguio (anticipo) y en el proximo intento frena ese
@@ -72,6 +76,7 @@ def puede_ver_si_se_mueve(fuente):
 class ParametrosGiro:
     """Los valores de partida.yaml, ya en radianes (el nodo los convierte)."""
     tolerancia: float               # rad (5 grados)
+    tolerancia_aceptable: float     # rad (15): si no logra la tolerancia, acepta hasta esto y avisa
     espera_quieto_s: float          # quieto antes de mirar
     max_correcciones: int
     factor_suave: float             # cuanto bajan ganancia y velocidad maxima si oscila
@@ -100,7 +105,8 @@ class Giro:
         self.ve_si_se_mueve = ve_si_se_mueve
         self.inicio = ahora
         self.etapa = GIRANDO
-        self.motivo = ''
+        self.motivo = ''                  # por que se bloqueo
+        self.aviso = ''                   # para el panel si termino impreciso
         self.correcciones = 0
         self.suave = False
         self.despegues = 0
@@ -128,7 +134,7 @@ class Giro:
         if self.termino():
             return 0.0, 0.0
         if ahora - self.inicio > self.p.tiempo_max_s:
-            return self._bloquear(SIN_TIEMPO)
+            return self._bloquear(SIN_TIEMPO, angulo)
         if self.etapa == GIRANDO:
             return self._girando(angulo, avanzado_cm, ahora)
         if self.etapa == MIRANDO:
@@ -172,7 +178,7 @@ class Giro:
             self.suave = True
             self.correcciones = 0
         elif self.correcciones > self.p.max_correcciones:
-            return self._bloquear(NO_LLEGA)
+            return self._bloquear(NO_LLEGA, angulo)
         return self._pasar(GIRANDO, ahora, angulo)
 
     def _despegando(self, angulo, avanzado_cm, ahora):
@@ -243,7 +249,7 @@ class Giro:
             lado = math.copysign(1, self._ultimo_error) if self._ultimo_error else 1
             self._sacudida_objetivo = normalizar_angulo(angulo - lado * self.p.sacudida)
             return self._pasar(SACUDIENDO, ahora, angulo)
-        return self._bloquear(NO_SE_MUEVE)
+        return self._bloquear(NO_SE_MUEVE, angulo)
 
     def _pasar(self, etapa, ahora, angulo=None):
         self.etapa = etapa
@@ -253,7 +259,14 @@ class Giro:
         self._vigilar(angulo, ahora)
         return 0.0, 0.0     # cada cambio de etapa arranca frenado
 
-    def _bloquear(self, motivo):
+    def _bloquear(self, motivo, angulo):
+        """BLOQUEADO, salvo que haya quedado cerca: ahi lo acepta y avisa."""
+        error = error_de_giro(self.objetivo, angulo, 0, self.p.margen_media_vuelta)
+        if abs(error) <= self.p.tolerancia_aceptable:
+            self.etapa = TERMINADO
+            self.aviso = 'giro impreciso: quedo a %.0f grados (%s)' % (
+                math.degrees(abs(error)), motivo)
+            return 0.0, 0.0
         self.etapa = BLOQUEADO
         self.motivo = motivo
         return 0.0, 0.0

@@ -249,8 +249,11 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
 - [x] **Parte 1, el giro** (`giro.py` + `test/test_giro.py`, 01/12): escalera de rescate,
   manda la IMU (encoders y tiempo última opción), aprende la inercia y frena antes.
   Valores en `partida.yaml` (sección Giro). Límite físico: si a `giro_min` el robot sigue
-  girando más que 2 × tolerancia al frenar, no hay software que lo arregle → BLOQUEADA
-  "no llega": bajar el giro mínimo del firmware (TURN_MIN_DUTY 70 % + BOOST 30 %).
+  girando más que 2 × tolerancia al frenar, no hay software que lo arregle: lo arregla bajar
+  el giro mínimo del firmware (TURN_MIN_DUTY 70 % + BOOST 30 %).
+  Si no logra ±5° pero quedó a menos de `tolerancia_aceptable_grados` (15), lo ACEPTA y avisa
+  "giro impreciso" en el panel (decidido 01/12): no abandona un camino bueno por unos grados.
+  BLOQUEADA solo si quedó más lejos.
 - [ ] Parte 2, acomodarse en el punto de giro.
 - [ ] Parte 3, avanzar (aprender el ancho, atascado).
 - [ ] Parte 4, acercarse al cubo (línea de la garra, a ciegas, buscarlo).

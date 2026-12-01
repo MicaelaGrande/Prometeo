@@ -18,6 +18,7 @@
     # --- Giro (lo usa: mover.py, con giro.py) ----------------------------------
     # Manda la IMU; encoders y tiempo solo si la IMU no esta LISTA.
     tolerancia_giro_grados: 5.0      # el giro cuenta como bien hecho dentro de +-esto
+    tolerancia_aceptable_grados: 15.0  # si no logra +-5 pero quedo dentro de esto, lo acepta y avisa "giro impreciso"
     espera_quieto_s: 0.3             # frena y espera esto antes de mirar la IMU
     max_correcciones: 3              # correcciones antes de pasar a modo suave (y despues, a BLOQUEADA)
     factor_suave: 0.5                # modo suave: ganancia y velocidad maxima por esto

@@ -15,7 +15,7 @@ DT = 0.05   # 20 vueltas por segundo, como el nodo
 
 def parametros(**cambios):
     valores = dict(
-        tolerancia=G(5), espera_quieto_s=0.3, max_correcciones=3, factor_suave=0.5,
+        tolerancia=G(5), tolerancia_aceptable=G(15), espera_quieto_s=0.3, max_correcciones=3, factor_suave=0.5,
         ganancia=2.0, giro_min=0.35, giro_max=0.9, margen_media_vuelta=G(20),
         sin_moverse=G(2), sin_moverse_s=0.5, despegue_cm=3.0, velocidad_despegue=0.05,
         tiempo_max_despegue_s=2.0, max_despegues=2, sacudida=G(12), max_sacudidas=2,
@@ -122,13 +122,15 @@ def test_aprende_la_inercia_y_frena_antes():
     assert giro.etapa == TERMINADO and abs(robot.angulo - G(90)) <= G(5)
 
 
-def test_si_a_la_velocidad_minima_igual_se_pasa_de_la_tolerancia_bloquea():
+def test_si_a_la_velocidad_minima_igual_se_pasa_lo_acepta_y_avisa():
     # A 0,35 rad/s sigue 10 grados al frenar: nunca puede quedar en +-5.
-    # No hay software que lo arregle: hay que bajar el giro minimo del firmware.
+    # Queda cerca (menos de 15): lo acepta y avisa. Arreglo de verdad: bajar el
+    # giro minimo del firmware.
     robot = RobotDeMentira(inercia=0.5)
     giro = Giro(G(90), 0, parametros(), 0.0)
     correr(giro, robot)
-    assert giro.etapa == BLOQUEADO and giro.motivo == NO_LLEGA
+    assert giro.etapa == TERMINADO and 'impreciso' in giro.aviso
+    assert abs(robot.angulo - G(90)) <= G(15)
 
 
 def test_si_falta_menos_que_el_anticipo_da_un_solo_empujon():
@@ -175,14 +177,28 @@ def test_en_modo_suave_nunca_baja_del_minimo():
     assert abs(giro.paso(G(80), 0.0, 0.0)[1]) >= 0.35
 
 
-def test_sin_correcciones_pasa_a_suave_y_despues_bloquea():
+def test_sin_correcciones_pasa_a_suave_y_si_quedo_cerca_lo_acepta_y_avisa():
     giro = Giro(G(90), 0, parametros(), 0.0)
     for i in range(4):   # siempre le falta lo mismo (no oscila)
         mirar(giro, G(80), i)
-    assert giro.suave and giro.etapa != BLOQUEADO
+    assert giro.suave and not giro.termino()
     for i in range(4):
         mirar(giro, G(80), 10 + i)
-    assert giro.etapa == BLOQUEADO and giro.motivo == NO_LLEGA
+    assert giro.etapa == TERMINADO and 'impreciso' in giro.aviso
+
+
+def test_si_quedo_lejos_bloquea():
+    giro = Giro(G(90), 0, parametros(), 0.0)
+    for i in range(8):
+        mirar(giro, G(60), i)
+    assert giro.etapa == BLOQUEADO and giro.motivo == NO_LLEGA and giro.aviso == ''
+
+
+def test_giro_bien_hecho_no_avisa():
+    robot = RobotDeMentira()
+    giro = Giro(G(90), 0, parametros(), 0.0)
+    correr(giro, robot)
+    assert giro.etapa == TERMINADO and giro.aviso == ''
 
 
 # ===== Trabado =====
