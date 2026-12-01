@@ -738,21 +738,22 @@ function dibujarPasillo() {
   }
   const rayo = (id, x1, y1, x2, y2, cm) => {
     const r = $(id); r.setAttribute("x1", x1); r.setAttribute("y1", y1); r.setAttribute("x2", x2); r.setAttribute("y2", y2);
-    r.style.stroke = valido(cm) ? colorDist(cm) : "var(--muted)";
+    r.style.stroke = valido(cm) ? colorDist(cm) : "var(--bad)";
+    r.style.strokeDasharray = valido(cm) ? "" : "2 6";   // sin dato (-1): rojo con puntitos, distinto de "lejos" (6 5 del CSS)
   };
   rayo("r-izq", RX - LADO, SENS_Y, abiertoCostado(d.izq) ? 30 : xI, SENS_Y, d.izq);
   rayo("r-der", RX + LADO, SENS_Y, abiertoCostado(d.der) ? 870 : xD, SENS_Y, d.der);
   rayo("r-fre", RX, FRENTE_Y, RX, abiertoFrente(d.fre) ? 20 : yF, d.fre);
   const num = (id, cm, abierto, x, y) => {
     const n = $(id); n.setAttribute("x", x); n.setAttribute("y", y);
-    n.textContent = !valido(cm) ? "?" : abierto ? "abierto" : cm.toFixed(0) + " cm";
-    n.style.fill = !valido(cm) ? "var(--muted)" : colorDist(cm);
+    n.textContent = !valido(cm) ? "sin dato" : abierto ? "abierto" : cm.toFixed(0) + " cm";
+    n.style.fill = !valido(cm) ? "var(--bad)" : colorDist(cm);
   };
   num("n-izq", d.izq, abiertoCostado(d.izq), abiertoCostado(d.izq) ? 200 : (RX - LADO + xI) / 2, SENS_Y - 14);
   num("n-der", d.der, abiertoCostado(d.der), abiertoCostado(d.der) ? 700 : (RX + LADO + xD) / 2, SENS_Y - 14);
   const yNum = abiertoFrente(d.fre) ? 130 : (yF + FRENTE_Y) / 2 + 10;
   num("n-fre", d.fre, abiertoFrente(d.fre), RX + 70, yNum);
-  if (abiertoFrente(d.fre)) $("n-fre").textContent = valido(d.fre) ? "libre" : "?";
+  if (abiertoFrente(d.fre)) $("n-fre").textContent = valido(d.fre) ? "libre" : "sin dato";
 }
 
 // Las salidas del ultimo lugar y la salida que tomo (quedan unos segundos)
