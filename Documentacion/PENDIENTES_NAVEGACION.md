@@ -236,13 +236,15 @@ con un presupuesto de intentos y tiempo en `partida.yaml` (para no gastar la par
 - Cancelan → CANCELADA. Llave en TERMINADO → frena y no acepta pedidos.
 
 Para decidir antes de escribirlo:
-- [ ] Punto de giro sin ancho aprendido (zona abierta, una sola pared): propuesta, usar el
-  último ancho aprendido; si nunca aprendió, medio robot + un margen desde la pared.
-- [ ] Después del cubo, a qué cardinal se endereza: propuesta, guardar el cardinal antes de
-  ACERCARSE y que el próximo giro use ese (si el cubo estaba a más de 45°, el "más cercano"
-  sería el equivocado).
-- [ ] `max_a_ciegas_cm`: propuesta 15 cm, en `partida.yaml`.
-- [ ] Velocidad según el largo de la flecha (`length_class`): ¿ahora o después?
+- [x] Punto de giro sin ancho aprendido (zona abierta, una sola pared): usa el ÚLTIMO ancho
+  aprendido; si nunca aprendió ninguno, frena con el centro a la distancia mínima segura de la
+  pared de adelante (centro → esquina más lejana del robot, ~16 cm, + un margen en
+  `partida.yaml`). Decidido 01/12.
+- [x] Después del cubo se endereza al cardinal GUARDADO antes de ACERCARSE (decidido 01/12; el
+  "más cercano" falla si siguió al cubo más de 45°). Así la VUELTA de después (guardado + 180)
+  lo devuelve por donde vino; el giro igual va por el lado más corto desde donde quedó.
+- [x] `max_a_ciegas_cm`: 15 cm en `partida.yaml` (decidido 01/12).
+- [x] Velocidad según el largo de la flecha (`length_class`): DESPUÉS (decidido 01/12).
 Plan: primero la lógica pura con tests, después el nodo, por partes y mostrando cada una.
 
 El contrato con los demás:
