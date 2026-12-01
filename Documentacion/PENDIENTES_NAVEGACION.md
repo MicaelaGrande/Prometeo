@@ -283,7 +283,24 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
   coincidir). Mejor: que el firmware publique si está centrando (ver si se puede sacar algún
   publicador de la placa para hacer lugar). El firmware también tiene un ancho de pasillo fijo
   (PASILLO_ANCHO_MM = 400): va contra la regla de no usar medidas fijas de pista.
-- [ ] Parte 4, acercarse al cubo (línea de la garra, a ciegas, buscarlo).
+- [x] **Parte 4, acercarse al cubo** (`acercar.py` + `test/test_acercar.py`, 01/12), OPCIÓN B
+  (elegida por Micaela, reemplaza al plan A): se acerca con el cubo centrado, frena a
+  `distancia_para_alinear_cm` (30, provisorio), gira parado con la IMU para dejarlo en la línea
+  de la garra (tolerancia sacada de la de la garra; usa la inercia aprendida en giros
+  anteriores), verifica con la cámara y avanza derecho a ciegas (encoders; el frente es testigo
+  solo si mide lo esperado hasta el cilindro). Parado y a < 50 mm/s el PID del firmware no
+  interfiere. Busca de menos riesgo a más (quieto → girar hacia donde lo vio → enderezarse y
+  retroceder por el pasillo vigilando costados → mirar); si no, BLOQUEADO → No pude.
+  Sin tiempo total. Solo sigue el color pedido: `Mover.action` tiene `color` y
+  `nodo_decision.py` lo llena con `color_actual` (AVISARLE A NATASHA).
+  OJO: el cilindro queda DENTRO del ancho del robot (5 cm a la izquierda del centro): el cubo
+  tiene que quedar adelante del frente (`garra_adelante_cm` > 13,5 + radio del cilindro +
+  margen). El mover lo respeta; confirmarlo con el equipo del brazo. Medir el cilindro real.
+- [ ] **Reloj de Decisión** (propuesto 01/12, falta OK de Micaela y avisar a Natasha): hoy
+  `nodo_decision.py` corta el acercamiento a los 40 s (`tiempo_max_acercando_s`, escrito en el
+  código y no en `partida.yaml`). Micaela: no debería cortar por tiempo (se pierde un cubo
+  alcanzable). Propuesta: un "latido" (feedback de la acción /mover cada ~0,5 s); Decisión solo
+  corta si deja de recibirlo (el mover se colgó), no porque tardó.
 - [ ] Parte 5, el nodo `mover.py`.
 
 El contrato con los demás:

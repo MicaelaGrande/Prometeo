@@ -7,6 +7,7 @@ string accion          # IR_A_SALIDA o ACERCARSE
 string VUELTA="vuelta"
 string salida          # Lugar.IZQUIERDA, Lugar.ADELANTE, Lugar.DERECHA o VUELTA (solo IR_A_SALIDA)
 string length_class    # largo de la flecha (close, normal o far), si hay
+string color           # ACERCARSE: color del cubo que busca (el de las flechas). Vacio = cualquiera
 ---
 # Lo que contesta Navegacion cuando termina (Mover.Result.TERMINADA, etc.)
 string TERMINADA="terminada"

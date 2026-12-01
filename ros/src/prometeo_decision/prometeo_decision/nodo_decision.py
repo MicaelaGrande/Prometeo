@@ -229,6 +229,7 @@ class NodoDecision(Node):
         numero = self.numero_acercarse
         pedido = Mover.Goal()
         pedido.accion = Mover.Goal.ACERCARSE
+        pedido.color = self.logica.color_actual or ''   # el color que viene siguiendo por las flechas
         self.parar_reloj_acercando()
         self.reloj_acercando = self.create_timer(
             self.tiempo_max_acercando, self.se_acabo_el_tiempo_acercando)

@@ -73,3 +73,28 @@
     movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
     despegue_avance_cm: 5.0          # atascado: retrocede esto, se endereza y reintenta
     max_intentos_atascado: 3         # despues lo trata como callejon
+
+    # --- Acercarse al cubo (lo usa: mover.py, con acercar.py). Opcion B -----------
+    # Se acerca con el cubo centrado, frena, gira parado para dejarlo en la linea de
+    # la garra y avanza derecho a ciegas. Sin tiempo total: cada etapa tiene su limite.
+    velocidad_acercarse: 0.08        # m/s siguiendo el cubo
+    velocidad_acercarse_min: 0.03    # m/s
+    velocidad_a_ciegas: 0.04         # m/s: MENOS que el umbral del centrado del firmware (50 mm/s)
+    ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
+    giro_max_acercarse: 0.6          # rad/s
+    angulo_max_avanzando_grados: 30.0  # cubo mas de costado que esto: gira sin avanzar
+    frenar_desde_cm: 15.0            # antes de la distancia para alinear, frena desde esto
+    distancia_para_alinear_cm: 30.0  # PROVISORIO: frena aca (desde el centro) para el giro chiquito.
+                                     #  Mas lejos que la zona ciega (~21 cm con el cilindro de 10)
+    confianza_cubo: 0.6
+    lecturas_cubo: 3                 # mediana de las ultimas posiciones del cubo (ruido de vision)
+    tiempo_sin_ver_s: 1.0            # sin ver el cubo esto: lo perdio
+    max_alineaciones: 3              # giros chiquitos para quedar en la linea de la garra
+    max_a_ciegas_cm: 15.0            # si al perderlo falta mas que esto, lo busca (decidido 01/12)
+    giro_busqueda_grados: 15.0       # al buscar, gira esto hacia donde lo vio por ultima vez
+    retroceso_busqueda_cm: 10.0      # al buscar, retrocede esto por el pasillo (ya enderezado)
+    velocidad_retroceso: 0.04        # m/s
+    max_busquedas: 2
+    radio_cilindro_cm: 2.0           # PROVISORIO (Gazebo): medir el cilindro real
+    margen_cilindro_cm: 1.0          # el cubo nunca mas cerca que frente del robot + cilindro + esto
+    tolerancia_testigo_cm: 3.0       # el frente "ve el cilindro" si mide lo esperado +- esto

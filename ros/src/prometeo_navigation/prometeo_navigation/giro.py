@@ -98,7 +98,8 @@ class ParametrosGiro:
 class Giro:
     """Un giro hasta el rumbo objetivo. Se usa llamando a paso() en cada vuelta."""
 
-    def __init__(self, objetivo, sentido, parametros, ahora, ve_si_se_mueve=True):
+    def __init__(self, objetivo, sentido, parametros, ahora, ve_si_se_mueve=True,
+                 anticipo=0.0):
         self.objetivo = objetivo          # rad, de maniobras.rumbo_objetivo
         self.sentido = sentido            # +1 / -1 en la media vuelta, 0 si no importa
         self.p = parametros
@@ -114,7 +115,9 @@ class Giro:
         self._signos = []                 # signo del error en cada MIRANDO
         self._desde = ahora               # cuando empezo la etapa actual
         self._ultimo_error = 0.0
-        self.anticipo = 0.0               # rad que sigue girando al frenar (aprendido)
+        # rad que sigue girando al frenar. Se aprende en cada giro; el mover pasa lo
+        # aprendido en los giros anteriores para que un giro chiquito ya lo sepa.
+        self.anticipo = anticipo
         self._angulo_al_frenar = None
         self._ultima_velocidad = 0.0
         self._empujon_dado = False
