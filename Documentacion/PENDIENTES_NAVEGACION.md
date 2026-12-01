@@ -207,10 +207,33 @@ Solo ejecuta lo que piden Decisión / Exploración. Estados:
 5. **ACERCANDO**: plan A del cubo (`giro_para_la_garra` en cada imagen, cada vez más lento).
 6. **A_CIEGAS**: avanza `avance_hasta_la_garra` con la última posición vista, frena, TERMINADA.
 
-Si algo sale mal, sin pasar a manual: giro que no entra en ±5° tras N correcciones o
-`tiempo_max_giro_s` → BLOQUEADA + aviso en el panel; cubo perdido lejos (falta más que
-`max_a_ciegas_cm`) → BLOQUEADA; sin ultrasonidos → frena; cancelan → CANCELADA; llave en
-TERMINADO → frena y no acepta pedidos.
+**Si algo sale mal: se salva solo (acordado 01/12).** En la competencia nadie puede tocar el
+robot: nunca se queda quieto esperando a alguien. Cada problema tiene una escalera de rescate,
+con un presupuesto de intentos y tiempo en `partida.yaml` (para no gastar la partida en un lugar).
+- **Giro con IMU que no coincide con los ultrasonidos:** NO es un bloqueo. Manda la IMU, solo avisa.
+- **Escalera del giro:**
+  1. Corregir normal: gira → frena → espera quieto → mira; si está fuera de ±5° gira lo que
+     falta (una corrección). Hasta N correcciones.
+  2. Si **oscila** (el error cambia de signo una y otra vez: +10, −8, +7...): más suave, bajando
+     la ganancia y la velocidad máxima, y espera más quieto antes de mirar.
+  3. Si **no se mueve** (manda girar y la IMU/encoders no cambian): despegarse de la pared (se
+     aleja unos cm hacia donde los ultrasonidos ven más lugar) y reintenta. Intentos CORTOS que
+     frenan enseguida. NADA de "más fuerza": contra una pared fuerza los motores y los puentes
+     (el firmware ya gira con 70 % + 30 % de empujón).
+  4. **Sacudirse:** gira un poco (~10-15°) para el lado contrario y vuelve a intentar, para
+     soltar una rueda o una esquina enganchada. Pocas veces.
+  5. **BLOQUEADA con el motivo** + aviso en el panel.
+- **BLOQUEADA = ya intentó todo.** Exploración elige OTRA salida; si no queda ninguna (o ninguna
+  alcanzable), **vuelve a la largada** por caminos conocidos (Dijkstra de la libreta). Solo si la
+  vuelta también está bloqueada, termina. Si iba a un cubo, Decisión lo cuenta como No pude.
+  REVISAR en exploracion.py que BLOQUEADA haga elegir otra salida y no reintentar la misma.
+- **Pierde el cubo lejos:** retrocede unos cm, espera quieto, gira un poquito a cada lado para
+  buscarlo; si no aparece, BLOQUEADA → No pude.
+- **Atascado avanzando** (encoders y frente no cambian): retrocede, reintenta; si sigue,
+  BLOQUEADA → otro camino.
+- **Sin ultrasonidos:** frena y espera a que vuelvan (WiFi/micro-ROS reconectando), avisa en
+  el panel y sigue solo.
+- Cancelan → CANCELADA. Llave en TERMINADO → frena y no acepta pedidos.
 
 Para decidir antes de escribirlo:
 - [ ] Punto de giro sin ancho aprendido (zona abierta, una sola pared): propuesta, usar el
