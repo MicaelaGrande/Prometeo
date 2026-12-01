@@ -8,7 +8,8 @@
 # Escucha:
 #   distancias (Float32MultiArray: izquierda, derecha, frente en cm)   la placa
 #   imu/angulo (Float32, grados) e imu/estado (String JSON)             la placa
-#   velocidad_ruedas (Float32MultiArray: izquierda, derecha en m/s)      la placa
+#   velocidad_ruedas (Float32MultiArray: izq m/s, der m/s, rpm izq, rpm der) la placa
+#     (best effort como distancias; se usan solo las dos primeras)
 #   /vision/detections (DetectionArray)                                  vision
 #   /navegacion/lugar (Lugar)                                            el detector
 #   modo_actual (String: la llave MANUAL / AUTO / TERMINADO)             el selector
@@ -118,7 +119,7 @@ class NodoMover(Node):
         self.create_subscription(Float32MultiArray, 'distancias', self.al_medir, datos)
         self.create_subscription(Float32, 'imu/angulo', self.al_girar_imu, datos)
         self.create_subscription(String, 'imu/estado', self.al_estado_imu, 10)
-        self.create_subscription(Float32MultiArray, 'velocidad_ruedas', self.al_medir_ruedas, 10)
+        self.create_subscription(Float32MultiArray, 'velocidad_ruedas', self.al_medir_ruedas, datos)
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -219,8 +220,9 @@ class NodoMover(Node):
             self.imu_lista = False
 
     def al_medir_ruedas(self, mensaje):
-        if len(mensaje.data) == 2:
-            self.ruedas = (tuple(mensaje.data), self.ahora())
+        # La placa manda 4 numeros [izq m/s, der m/s, rpm izq, rpm der]: el mover usa los dos primeros
+        if len(mensaje.data) >= 2:
+            self.ruedas = (tuple(mensaje.data[:2]), self.ahora())
 
     def al_ver(self, mensaje):
         self.detecciones = list(mensaje.detections)
