@@ -1,0 +1,9 @@
+# Valores iniciales para un sdkconfig nuevo (sdkconfig no se sube a git).
+# ESP-IDF solo los usa para opciones que todavia no estan en sdkconfig: si ya existe, cambiarlas con menuconfig.
+
+# Red WiFi del robot
+CONFIG_ESP_WIFI_SSID="prometeo"
+CONFIG_ESP_WIFI_PASSWORD="prometeo123"
+
+# Agente micro-ROS (con PROMETEO_AGENTE_AUTO, si no responde ahi se lo busca en la red)
+CONFIG_MICRO_ROS_AGENT_IP="192.168.4.4"

@@ -52,6 +52,21 @@ menu "Prometeo - Busqueda del agente micro-ROS"
 
 endmenu
 
+menu "Prometeo - Test de traccion"
+
+    config PROMETEO_BUILD_TRACCION_TEST
+        bool "Compilar el firmware de TEST DE TRACCION (en vez del normal)"
+        depends on !PROMETEO_BUILD_MOTOR_TEST
+        default n
+        help
+            Compila main/main_test_traccion.c: /cmd_vel mueve el robot con el lazo de rpm (sin sensores,
+            freno de emergencia, centrado ni servos). Publica rpm, duty y terminos del PID de cada motor
+            y el rumbo por encoders y por IMU por separado. Las ganancias del lazo se cambian en caliente
+            por el topic traccion_test/pid/set (o con los parametros de scripts/traccion_tuner.py).
+            Compilar SIN PROMETEO_MINIMAL (usa logica/).
+
+endmenu
+
 menu "Prometeo - Test de motores"
 
     config PROMETEO_BUILD_MOTOR_TEST

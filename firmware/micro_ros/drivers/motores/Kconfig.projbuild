@@ -218,6 +218,17 @@ menu "Prometeo - Lazo de rpm"
             El objetivo de cada rueda sube (o baja) a lo sumo esto por segundo. Los dos lados aceleran juntos,
             patinan menos y el integrador no se carga durante la subida. Frenar (objetivo 0) es inmediato.
 
+    config PROMETEO_LAZO_ARRANQUE_SUBE_PCT_S
+        int "Patada de arranque: subida con la rueda quieta (% de salida por segundo, 0 = fija)"
+        range 0 1000
+        default 100
+        help
+            Los PROMETEO_LAZO_ARRANQUE_x_PCT salen del selftest con las ruedas en el aire; en el piso hace falta
+            mas para vencer la friccion. Mientras la rueda tenga objetivo y siga quieta la patada sube esto por
+            segundo (tope: duty maximo del lazo); cuando se mueve baja igual de rapido y el PID toma el control.
+            Tiene que llegar a lo necesario antes de PROMETEO_LAZO_TRABADA_MS (si no, salta la alarma).
+            Si el robot arranca de golpe, bajar; si tarda en arrancar, subir.
+
     config PROMETEO_LAZO_ARRANQUE_A_PCT
         int "Patada de arranque motor A (% de salida)"
         range 0 60

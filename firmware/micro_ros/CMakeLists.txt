@@ -23,13 +23,6 @@ else()
     add_compile_definitions(MICROROS_NAMESPACE="")
 endif()
 
-# PROMETEO_MINIMAL=1 idf.py build: compila solo main y lo que main pide (el firmware de test de
-# motores solo usa los drivers de motores y encoders).
-# Tiene que ir ANTES de incluir project.cmake.
-if(DEFINED ENV{PROMETEO_MINIMAL})
-    set(COMPONENTS main)
-endif()
-
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 project(prometeo)

@@ -20,7 +20,11 @@
 #define LAZO_RAMPA     ((float)CONFIG_PROMETEO_LAZO_RAMPA_RPM_S)   // rpm/s, 0 = sin rampa
 #define LAZO_W_MAX     0.25f    // tope de la correccion de sincronia (diferencia de salida entre lados)
 
-// Salida minima con la rueda quieta (patada de arranque), en unidades de salida del PID (= M01 del selftest)
+// Salida minima con la rueda quieta (patada de arranque), en unidades de salida del PID (= M01 del selftest).
+// Es donde ARRANCA la patada: mientras la rueda siga quieta sube LAZO_PATADA_SUBE por segundo (en el piso hace
+// falta mucho mas que en el aire) y cuando se mueve baja a la misma velocidad, para que el PID tome el control
+// sin un escalon hacia abajo que la vuelva a frenar.
+#define LAZO_PATADA_SUBE (CONFIG_PROMETEO_LAZO_ARRANQUE_SUBE_PCT_S / 100.0f)   // salida/s, 0 = patada fija
 static const float ARRANQUE[CANT_MOTORES] = {
     [MOTOR_A] = CONFIG_PROMETEO_LAZO_ARRANQUE_A_PCT / 100.0f, [MOTOR_B] = CONFIG_PROMETEO_LAZO_ARRANQUE_B_PCT / 100.0f,
     [MOTOR_C] = CONFIG_PROMETEO_LAZO_ARRANQUE_C_PCT / 100.0f, [MOTOR_D] = CONFIG_PROMETEO_LAZO_ARRANQUE_D_PCT / 100.0f,
@@ -65,6 +69,7 @@ static float med[CANT_MOTORES];
 static float med_raw[CANT_MOTORES];
 static float quieta_ms[CANT_MOTORES];
 static float freno_ms[CANT_MOTORES];     // > 0: frenando antes de invertir el sentido
+static float patada[CANT_MOTORES];       // salida minima actual de la patada de arranque (0 = sin patada)
 static float corr_pct[2];               // correccion de rpm por lado: [0] izquierdo, [1] derecho
 static int   alarma = -1;
 static bool  proteccion = true;
@@ -89,6 +94,7 @@ static void limpiar(int m)
     signo_prev[m] = 0;
     quieta_ms[m] = 0.0f;
     freno_ms[m] = 0.0f;
+    patada[m] = 0.0f;
 }
 
 // Parte 1 del paso de UN motor: encoder, freno al invertir y rampa. Deja sp[m] (0 = este paso no se maneja:
@@ -136,7 +142,18 @@ static void preparar(int m, float dt)
 // Parte 3: salida del PID (0..1) -> patada de arranque, zona muerta, signo; proteccion de rueda quieta
 static void aplicar(int m, float o, float dt)
 {
-    if (o > 0.0f && med[m] < LAZO_RPM_QUIETO) o = fmaxf(o, ARRANQUE[m]);   // rueda quieta: vencer la friccion
+    // Patada: con la rueda quieta sube desde ARRANQUE[m] hasta que se mueva; despues baja. Sin LAZO_PATADA_SUBE
+    // es la patada fija de antes. Se usa la medida filtrada: una sola cuenta ya la pasa de LAZO_RPM_QUIETO
+    // (15 rpm cruda -> ~4 filtrada) y, a diferencia de la cruda, no vuelve a 0 entre cuentas a baja velocidad.
+    if (o > 0.0f) {
+        if (med[m] < LAZO_RPM_QUIETO) {
+            patada[m] = (patada[m] < ARRANQUE[m]) ? ARRANQUE[m]
+                                                  : fminf(LAZO_DUTY_MAX, patada[m] + LAZO_PATADA_SUBE * dt);
+        } else {
+            patada[m] = fmaxf(0.0f, patada[m] - LAZO_PATADA_SUBE * dt);
+        }
+        o = fmaxf(o, patada[m]);
+    }
     salida[m] = signo_prev[m] * con_zona_muerta(o);
     if (salida[m] != 0.0f) sentido_giro[m] = signo_prev[m];
 

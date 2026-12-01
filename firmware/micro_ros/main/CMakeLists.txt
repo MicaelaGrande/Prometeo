@@ -2,6 +2,9 @@
 # compila main_test_motores.c en vez del firmware normal.
 if(CONFIG_PROMETEO_BUILD_MOTOR_TEST)
     set(main_srcs "main_test_motores.c")
+elseif(CONFIG_PROMETEO_BUILD_TRACCION_TEST)
+    # PROMETEO_BUILD_TRACCION_TEST: /cmd_vel + telemetria del lazo de rpm y rumbo, ganancias por ROS
+    set(main_srcs "main_test_traccion.c" "red.c")
 else()
     set(main_srcs "main.c" "red.c")
 endif()
