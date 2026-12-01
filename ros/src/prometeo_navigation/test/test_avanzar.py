@@ -192,6 +192,16 @@ def test_sin_encoders_usa_lo_mandado_y_avisa():
     assert d.paso(None, 3.0, INF) == 3.0 and 'tiempo' in d.aviso
 
 
+def test_sin_encoders_avisa_una_sola_vez_y_avisa_cuando_vuelven():
+    d = Distancia(parametros())
+    d.paso(None, 3.0, INF)
+    d.aviso = ''                 # el Avanzar lo pasa al panel y lo borra
+    d.paso(None, 3.0, INF)
+    assert d.aviso == ''         # sigue sin encoders: no repite
+    d.paso(2.0, 3.0, INF)
+    assert 'volvieron' in d.aviso
+
+
 def test_encoders_que_no_coinciden_con_el_frente_se_corrigen():
     d = Distancia(parametros())
     total = d.paso(0.0, 0.0, 100.0)

@@ -144,19 +144,27 @@ class Distancia:
     En cada paso devuelve los cm a sumar. Con pared adelante (a menos de
     frente_testigo_max_cm), cada tramo_testigo_cm compara lo que dijeron los
     encoders con lo que se acerco el frente; si no coinciden, corrige con el frente
-    y deja un aviso. Sin encoders: lo mandado (tiempo x velocidad) y aviso.
+    y deja un aviso. Sin encoders: lo mandado (tiempo x velocidad).
+    Avisa solo cuando CAMBIA (dejan de llegar / vuelven), no en cada vuelta: si no,
+    el panel se llena con 20 avisos iguales por segundo.
     """
 
     def __init__(self, p):
         self.p = p
         self.aviso = ''
         self._tramo = None             # (frente al empezar, encoders sumados)
+        self._sin_encoders = False     # True = ya aviso que no llegan
 
     def paso(self, encoders_cm, mandado_cm, frente):
         if encoders_cm is None:
-            self.aviso = 'sin encoders: distancia por tiempo x velocidad'
+            if not self._sin_encoders:
+                self.aviso = 'sin encoders: distancia por tiempo x velocidad'
+                self._sin_encoders = True
             self._tramo = None
             return mandado_cm
+        if self._sin_encoders:
+            self.aviso = 'volvieron los encoders'
+            self._sin_encoders = False
         if not hay_pared(frente) or frente > self.p.frente_testigo_max_cm:
             self._tramo = None
             return encoders_cm
