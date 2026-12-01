@@ -271,7 +271,18 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
   ir siempre de borde a borde (más preciso, más recorrido con encoders).
   Visto en los tests: torcido 5° (dentro de la tolerancia), en 50 cm se corre ~4 cm de costado.
   Los acomodos tienen que ser cortos; el detector tiene que avisar cerca del lugar.
-- [ ] Parte 3, avanzar (aprender el ancho, atascado).
+- [x] **Parte 3, avanzar** (`avanzar.py` + `test/test_avanzar.py`, 01/12): frena de a poco
+  desde un ancho de pasillo de la pared; aprende el ancho (mediana de lecturas estables); si el
+  firmware no centra (falta una pared o un costado a más de `pared_max_firmware_cm`), el mover
+  sigue la pared con los ultrasonidos (P + D); distancia con encoders y el frente como testigo;
+  pared sin aviso → pide al detector `/navegacion/mirar_alrededor` (cambio hecho en
+  `detector_lugares.py`); atascado → retrocede, se endereza y recentra, reintenta, y después de
+  3 intentos avisa un CALLEJÓN (Exploración y la libreta lo toman como camino sin salida, sin
+  tocarlos). Sin ultrasonidos: frena y espera.
+  Para el equipo de firmware: `pared_max_firmware_cm` está copiado del Kconfig (tienen que
+  coincidir). Mejor: que el firmware publique si está centrando (ver si se puede sacar algún
+  publicador de la placa para hacer lugar). El firmware también tiene un ancho de pasillo fijo
+  (PASILLO_ANCHO_MM = 400): va contra la regla de no usar medidas fijas de pista.
 - [ ] Parte 4, acercarse al cubo (línea de la garra, a ciegas, buscarlo).
 - [ ] Parte 5, el nodo `mover.py`.
 

@@ -52,3 +52,24 @@
     angulo_recentrar_grados: 30.0    # pegado a un costado: retrocede inclinado esto
     max_recentrados: 2
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
+
+    # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
+    velocidad_avance: 0.12           # m/s por el pasillo
+    velocidad_avance_min: 0.04       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
+    frenar_sin_ancho_cm: 40.0        # sin ancho aprendido, empieza a frenar con el frente a esto
+                                     #  (con ancho aprendido frena desde un ancho de pasillo)
+    pared_max_firmware_cm: 50.0      # OJO: TIENE QUE COINCIDIR con CENTRADO_PARED_MAX_MM del firmware
+                                     #  (Kconfig). Mas lejos que esto el firmware deja de centrar y
+                                     #  centra el mover siguiendo la pared con los ultrasonidos
+    ganancia_seguir: 0.02            # rad/s por cm de error al seguir una pared
+    ganancia_seguir_d: 0.05          # rad/s por cm/s: frena la correccion si ya se esta acercando
+    giro_max_seguir: 0.3             # rad/s
+    lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...
+    variacion_ancho_cm: 2.0          # ...que no varien mas que esto
+    frente_testigo_max_cm: 200.0     # el frente sirve de testigo de los encoders si mide menos
+    tramo_testigo_cm: 20.0           # cada cuanto compara encoders contra el frente
+    tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables
+    ventana_atascado_s: 1.0          # manda avanzar y en este tiempo...
+    movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
+    despegue_avance_cm: 5.0          # atascado: retrocede esto, se endereza y reintenta
+    max_intentos_atascado: 3         # despues lo trata como callejon

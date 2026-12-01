@@ -1,0 +1,261 @@
+# Pruebas de avanzar por el pasillo (avanzar.py). Sin robot y sin simulador.
+# Correr con: source install/setup.bash && python3 -m pytest src/prometeo_navigation/test
+
+import math
+
+from prometeo_navigation.acomodar import ParametrosAcomodo
+from prometeo_navigation.avanzar import (
+    ACOMODANDO, CALLEJON, ESPERANDO, LIBERANDO, MIRAR_ALREDEDOR, SIN_SENSORES,
+    AnchoAprendido, Atascado, Avanzar, Distancia, ParametrosAvance, SeguidorDePared,
+    firmware_centrando, velocidad_de_avance)
+from prometeo_navigation.giro import ParametrosGiro
+from prometeo_navigation.maniobras import Geometria
+
+G = math.radians
+DT = 0.05
+GEO = Geometria(frente_adelante=14.25, costado_al_costado=7.0, costado_adelante=10.25)
+INF = math.inf
+
+
+def parametros(**cambios):
+    valores = dict(
+        velocidad=0.12, velocidad_min=0.04, distancia_parar_cm=3.0, frenar_sin_ancho_cm=40.0,
+        pared_max_firmware_cm=50.0, ganancia_seguir=0.02, ganancia_seguir_d=0.05,
+        giro_max_seguir=0.3, lecturas_ancho=10, variacion_ancho_cm=2.0,
+        frente_testigo_max_cm=200.0, tramo_testigo_cm=20.0, tolerancia_testigo=0.3,
+        ventana_atascado_s=1.0, movimiento_minimo_cm=1.0, despegue_cm=5.0,
+        max_intentos_atascado=3)
+    valores.update(cambios)
+    return ParametrosAvance(**valores)
+
+
+PA = ParametrosAcomodo(
+    tolerancia_cm=1.0, velocidad_max=0.04, velocidad_min_inicial=0.02, paso_velocidad=0.005,
+    ganancia=0.01, lecturas_mediana=5, espera_quieto_s=0.3, sin_moverse_s=0.5,
+    tiempo_max_s=30.0, distancia_parar_cm=3.0, costado_minimo_cm=4.0,
+    radio_giro_cm=math.hypot(13.5, 8.0), margen_giro_cm=2.0, angulo_recentrar=G(30),
+    max_recentrados=2, umbral_abierto_sin_ancho_cm=40.0)
+PG = ParametrosGiro(
+    tolerancia=G(5), tolerancia_aceptable=G(15), espera_quieto_s=0.3, max_correcciones=3,
+    factor_suave=0.5, ganancia=2.0, giro_min=0.35, giro_max=0.9, margen_media_vuelta=G(20),
+    sin_moverse=G(2), sin_moverse_s=0.5, despegue_cm=3.0, velocidad_despegue=0.05,
+    tiempo_max_despegue_s=2.0, max_despegues=2, sacudida=G(12), max_sacudidas=2,
+    tiempo_max_s=15.0)
+
+
+def avanzar(p=None, ancho=None):
+    return Avanzar(p or parametros(), GEO, PA, PG, ancho or AnchoAprendido(10, 2.0, GEO),
+                   0.0, 13.0, 0.0)
+
+
+class Pista:
+    """Pasillo a lo largo de x. pared_izq / pared_der: a que y estan (None = no hay).
+    pared_x: pared adelante. traba_x: no puede pasar de ahi (rueda enganchada)."""
+
+    def __init__(self, x=0.0, y=0.0, rumbo=0.0, pared_izq=20.0, pared_der=-20.0,
+                 pared_x=None, traba_x=None, encoders=True, factor_encoders=1.0):
+        self.x, self.y, self.rumbo = x, y, rumbo
+        self.pared_izq, self.pared_der, self.pared_x = pared_izq, pared_der, pared_x
+        self.traba_x = traba_x
+        self.encoders = encoders
+        self.factor_encoders = factor_encoders
+        self._enc = 0.0
+
+    def frente(self):
+        return INF if self.pared_x is None else self.pared_x - self.x - GEO.frente_adelante
+
+    def izquierda(self):
+        return INF if self.pared_izq is None else self.pared_izq - self.y - GEO.costado_al_costado
+
+    def derecha(self):
+        return INF if self.pared_der is None else self.y - self.pared_der - GEO.costado_al_costado
+
+    def mover(self, avance, giro):
+        cm = avance * DT * 100
+        nuevo_x = self.x + cm * math.cos(self.rumbo)
+        if self.traba_x is not None and nuevo_x > self.traba_x and cm > 0:
+            self._enc += cm * self.factor_encoders * 0     # trabado: no avanza
+        else:
+            self.x = nuevo_x
+            self.y += cm * math.sin(self.rumbo)
+            self._enc += cm * self.factor_encoders
+        self.rumbo += giro * DT
+
+    def leer_encoders(self):
+        if not self.encoders:
+            return None
+        valor, self._enc = self._enc, 0.0
+        return valor
+
+
+def correr(a, pista, segundos=20.0, hasta=None):
+    t = 0.0
+    while t < segundos and a.etapa != ESPERANDO:
+        orden = a.paso(pista.rumbo, pista.frente(), pista.izquierda(), pista.derecha(),
+                       pista.leer_encoders(), t, DT)
+        pista.mover(*orden)
+        t += DT
+        if hasta and hasta(a, pista):
+            break
+    return t
+
+
+# ===== Velocidad =====
+
+def test_lejos_va_a_velocidad_normal():
+    assert velocidad_de_avance(INF, 40, parametros()) == 0.12
+
+
+def test_desde_un_ancho_de_la_pared_frena_de_a_poco():
+    v = velocidad_de_avance(20, 40, parametros())
+    assert 0.04 <= v < 0.12
+
+
+def test_en_distancia_parar_no_avanza():
+    assert velocidad_de_avance(3, 40, parametros()) == 0.0
+    assert velocidad_de_avance(None, 40, parametros()) == 0.0
+
+
+def test_frena_segun_lo_aprendido():
+    # en un pasillo de 60 empieza a frenar antes que en uno de 40
+    assert velocidad_de_avance(50, 60, parametros()) < velocidad_de_avance(50, 40, parametros())
+
+
+# ===== Ancho =====
+
+def test_aprende_el_ancho_con_lecturas_estables():
+    ancho = AnchoAprendido(10, 2.0, GEO)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    assert ancho.valor == 40
+
+
+def test_no_aprende_con_lecturas_que_varian():
+    ancho = AnchoAprendido(10, 2.0, GEO)
+    for i in range(10):
+        ancho.medir(13 + (i % 2) * 5, 13)
+    assert ancho.valor is None
+
+
+def test_falta_una_pared_no_aprende_pero_conserva_el_ultimo():
+    ancho = AnchoAprendido(10, 2.0, GEO)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    for _ in range(10):
+        ancho.medir(INF, 13)
+    assert ancho.valor == 40
+
+
+# ===== Seguir la pared =====
+
+def test_con_dos_paredes_cerca_centra_el_firmware():
+    assert firmware_centrando(13, 13, parametros())
+    assert SeguidorDePared(parametros()).giro(10, 16, 13, 0.0) == 0.0
+
+
+def test_una_sola_pared_lejos_se_acerca():
+    assert SeguidorDePared(parametros()).giro(20, INF, 13, 0.0) > 0      # a la izquierda
+
+
+def test_una_sola_pared_cerca_se_aleja():
+    assert SeguidorDePared(parametros()).giro(8, INF, 13, 0.0) < 0
+
+
+def test_pared_a_la_derecha_lejos_se_acerca_a_la_derecha():
+    assert SeguidorDePared(parametros()).giro(INF, 20, 13, 0.0) < 0
+
+
+def test_dos_paredes_lejos_va_al_medio():
+    assert SeguidorDePared(parametros()).giro(60, 80, 13, 0.0) < 0       # mas lejos la derecha
+
+
+def test_sin_paredes_no_corrige():
+    assert SeguidorDePared(parametros()).giro(INF, INF, 13, 0.0) == 0.0
+
+
+def test_zona_abierta_sigue_la_pared_sin_chocarla():
+    # pared solo a la izquierda, arranca torcido 5 grados hacia ella
+    pista = Pista(y=0.0, rumbo=G(5), pared_der=None)
+    a = avanzar()
+    correr(a, pista, segundos=15.0)
+    assert pista.izquierda() > 6 and abs(pista.izquierda() - 13) < 4
+
+
+# ===== Distancia =====
+
+def test_distancia_con_encoders():
+    assert Distancia(parametros()).paso(2.0, 3.0, INF) == 2.0
+
+
+def test_sin_encoders_usa_lo_mandado_y_avisa():
+    d = Distancia(parametros())
+    assert d.paso(None, 3.0, INF) == 3.0 and 'tiempo' in d.aviso
+
+
+def test_encoders_que_no_coinciden_con_el_frente_se_corrigen():
+    d = Distancia(parametros())
+    total = d.paso(0.0, 0.0, 100.0)
+    frente = 100.0
+    for _ in range(10):          # los encoders dicen 4 por paso, el frente baja 2
+        frente -= 2
+        total += d.paso(4.0, 0.0, frente)
+    assert 'desconfiables' in d.aviso
+    assert abs(total - 20) < 4.5
+
+
+# ===== Pared sin aviso =====
+
+def test_llega_a_la_pared_sin_aviso_y_pide_mirar_alrededor():
+    pista = Pista(pared_x=60.0)
+    a = avanzar()
+    correr(a, pista)
+    assert a.etapa == ESPERANDO and MIRAR_ALREDEDOR in a.eventos
+    assert pista.frente() >= 3.0 - 0.7
+
+
+# ===== Atascado =====
+
+def test_atascado_se_libera_y_sigue():
+    # una rueda se engancha en x=30; al retroceder y reacomodarse se suelta
+    pista = Pista(traba_x=30.0)
+    a = avanzar()
+    vio = set()
+
+    def liberado(av, pi):
+        vio.add(av.etapa)
+        if av.etapa == LIBERANDO:
+            pi.traba_x = None
+        return pi.x > 60
+    correr(a, pista, segundos=60.0, hasta=liberado)
+    assert LIBERANDO in vio and ACOMODANDO in vio
+    assert pista.x > 60 and CALLEJON not in a.eventos
+
+
+def test_trabado_de_verdad_avisa_callejon():
+    pista = Pista(traba_x=30.0)
+    a = avanzar()
+    correr(a, pista, segundos=120.0)
+    assert a.etapa == ESPERANDO and CALLEJON in a.eventos
+    assert a.intentos == 4
+
+
+def test_encoder_roto_pero_el_frente_baja_no_es_atascado():
+    at = Atascado(parametros())
+    frente = 100.0
+    t = 0.0
+    atascado = False
+    for _ in range(60):
+        frente -= 0.5
+        atascado |= at.paso(True, 0.0, frente, t)
+        t += DT
+    assert not atascado
+
+
+# ===== Sin sensores =====
+
+def test_sin_ultrasonidos_frena_y_espera():
+    a = avanzar()
+    assert a.paso(0.0, None, None, None, 0.0, 0.0, DT) == (0.0, 0.0)
+    assert a.etapa == SIN_SENSORES and a.avisos
+    orden = a.paso(0.0, INF, 13, 13, 0.0, 0.1, DT)
+    assert orden[0] > 0      # volvieron: sigue solo

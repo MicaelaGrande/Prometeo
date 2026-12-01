@@ -8,6 +8,8 @@
 #   /navegacion/reiniciar_detector (Empty): el robot termino de salir del lugar
 #       (termino de girar o de pasar de largo). Lo va a mandar quien atienda /mover;
 #       mientras tanto se puede mandar a mano para probar.
+#   /navegacion/mirar_alrededor (Empty): el mover freno contra una pared sin que se
+#       avisara un lugar: mira los tres lados con el robot quieto y avisa donde esta.
 #   modo_actual (String, de la llave de modo, ver prometeo_interfaces/msg/Modo.msg):
 #       la llave es de una sola via (MANUAL -> AUTO -> TERMINADO), asi que el detector:
 #         - en MANUAL no avisa nada (lo manejan a mano: los giros darian saltos falsos);
@@ -77,6 +79,8 @@ class NodoDetectorLugares(Node):
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Empty, '/navegacion/reiniciar_detector', self.al_reiniciar, 10)
+        # El mover freno contra una pared y nadie aviso un lugar: mirar ahora
+        self.create_subscription(Empty, '/navegacion/mirar_alrededor', self.al_pedir_mirar, 10)
 
         self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
         self.get_logger().info(
@@ -104,6 +108,12 @@ class NodoDetectorLugares(Node):
     def al_reiniciar(self, _mensaje):
         self.detector.reiniciar()
         self.get_logger().info('Reiniciado: busco el lugar siguiente')
+
+    def al_pedir_mirar(self, _mensaje):
+        """El mover freno con una pared adelante y nadie aviso un lugar: mirar ahora."""
+        if self.activo:
+            self.detector.mirar_alrededor()
+            self.get_logger().info('El mover pidio mirar alrededor')
 
     def al_medir(self, mensaje):
         if not self.activo:
