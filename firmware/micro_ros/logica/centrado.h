@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 /**
  * @brief Correccion de velocidad angular (rad/s, + izquierda) para centrar el robot.
  *        Llamar desde el callback de /cmd_vel con la orden que se va a mandar.
@@ -16,3 +17,10 @@
  * @return Lo que hay que SUMAR al giro pedido; 0 si el centrado no esta activo.
  */
 float centrado_corregir(float lineal_mps, float angular_pedido);
+
+/**
+ * @brief true si en la ultima llamada a centrado_corregir() el centrado estaba corrigiendo:
+ *        el robot avanzaba, nadie pedia girar y se veian las dos paredes.
+ *        Lo usa el rumbo (rumbo.c) para no pelearse con el centrado.
+ */
+bool centrado_activo(void);

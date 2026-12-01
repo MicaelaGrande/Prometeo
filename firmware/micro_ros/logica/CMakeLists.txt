@@ -8,5 +8,6 @@ idf_component_register(SRCS "sensores.c"
                             "ruedas.c"
                             "traccion.c"
                             "imu.c"
+                            "rumbo.c"
                        INCLUDE_DIRS "."
                        PRIV_REQUIRES encoders motores hcsr04 mg90s mpu6050 esp_timer)

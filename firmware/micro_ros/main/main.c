@@ -15,6 +15,7 @@
 #include "sensores.h"
 #include "seguridad.h"
 #include "centrado.h"
+#include "rumbo.h"
 #include "brazo.h"
 #include "ruedas.h"
 #include "traccion.h"
@@ -151,8 +152,11 @@ static void cmd_vel_callback(const void *msgin)
         lineal = 0.0f;
     }
     // Centrado en el pasillo: si avanza y nadie pide girar, suma el giro que lo deja en el medio
-    float angular = (float)m->angular.z;
-    angular += centrado_corregir(lineal, angular);
+    float angular_pedido = (float)m->angular.z;
+    float angular = angular_pedido + centrado_corregir(lineal, angular_pedido);
+    // Rumbo con la IMU: si avanza, nadie pide girar y el centrado no esta corrigiendo,
+    // suma el giro que lo mantiene mirando hacia donde miraba (PROMETEO_RUMBO)
+    angular += rumbo_corregir(lineal, angular_pedido);
     // traccion pasa el movimiento a rpm de cada rueda (al girar el giro va reforzado,
     // PROMETEO_TURN_BOOST_PCT) y el lazo de rpm (lazo_rpm.c) ajusta el duty de cada motor
     // con los encoders. También alimenta el failsafe y vuelve a habilitar los motores.

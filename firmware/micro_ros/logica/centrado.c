@@ -31,6 +31,7 @@ static centrado_pid_t pid;
 static uint32_t medicion_prev = 0;
 static int64_t  hora_prev_us = 0;
 static float    salida = 0.0f;      // ultima correccion (se mantiene entre mediciones)
+static bool     activo = false;     // true si la ultima llamada estaba corrigiendo (lo usa rumbo.c)
 
 static void reiniciar(void)
 {
@@ -43,6 +44,7 @@ float centrado_corregir(float lineal_mps, float angular_pedido)
 {
     if (lineal_mps < VEL_MIN_MPS || fabsf(angular_pedido) > GIRO_PEDIDO_MAX) {
         reiniciar();                  // parado, retrocediendo o girando a proposito
+        activo = false;
         return 0.0f;
     }
 
@@ -53,8 +55,10 @@ float centrado_corregir(float lineal_mps, float angular_pedido)
     bool pared_der = der >= 0.0f && der <= PARED_MAX_CM;
     if (!pared_izq || !pared_der) {
         reiniciar();                  // una salida o sin dato: no corrige
+        activo = false;
         return 0.0f;
     }
+    activo = true;                    // avanza y ve las dos paredes: el centrado manda
 
     // El PID se actualiza una vez por medicion nueva; entre mediciones se mantiene la salida
     if (medicion == medicion_prev) {
@@ -79,12 +83,22 @@ float centrado_corregir(float lineal_mps, float angular_pedido)
     return salida;
 }
 
+bool centrado_activo(void)
+{
+    return activo;
+}
+
 #else   // PROMETEO_CENTRADO apagado
 
 float centrado_corregir(float lineal_mps, float angular_pedido)
 {
     (void)lineal_mps; (void)angular_pedido;
     return 0.0f;
+}
+
+bool centrado_activo(void)
+{
+    return false;                     // centrado apagado: nunca corrige
 }
 
 #endif

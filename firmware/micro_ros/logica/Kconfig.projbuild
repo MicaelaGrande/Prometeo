@@ -202,3 +202,58 @@ menu "Prometeo - IMU (angulo)"
         default 1000
 
 endmenu
+
+menu "Prometeo - Rumbo con la IMU"
+
+    config PROMETEO_RUMBO
+        bool "Mantener el rumbo con la IMU al ir derecho"
+        depends on PROMETEO_IMU_HABILITADA
+        default n
+        help
+            Al avanzar por /cmd_vel sin que nadie pida girar, anota hacia donde mira el robot
+            (angulo de la IMU) y suma una velocidad angular para seguir mirando hacia ahi,
+            aunque las ruedas patinen o un lado tire mas. Si el centrado esta corrigiendo
+            (ve las dos paredes), no se mete: le deja el control y toma su rumbo.
+
+    config PROMETEO_RUMBO_VEL_MIN_MM_S
+        int "Avance minimo para mantener el rumbo (mm/s)"
+        depends on PROMETEO_RUMBO
+        range 10 500
+        default 50
+        help
+            Con menos avance (parado, girando en el lugar) no corrige.
+
+    config PROMETEO_RUMBO_KP_X100
+        int "Ganancia proporcional (x100)"
+        depends on PROMETEO_RUMBO
+        range 0 1000
+        default 150
+        help
+            150 = 1,5 rad/s por radian de error (2 grados torcido -> ~0,05 rad/s).
+            Subir si tarda en corregir; si zigzaguea, bajar.
+
+    config PROMETEO_RUMBO_KI_X100
+        int "Ganancia integral (x100)"
+        depends on PROMETEO_RUMBO
+        range 0 1000
+        default 30
+        help
+            Corrige un desvio constante (un lado del robot que tira siempre mas). 0 = sin I.
+
+    config PROMETEO_RUMBO_KD_X100
+        int "Ganancia derivativa (x100)"
+        depends on PROMETEO_RUMBO
+        range 0 1000
+        default 10
+        help
+            Amortigua el zigzag. Si vibra, bajar.
+
+    config PROMETEO_RUMBO_W_MAX_X100
+        int "Correccion maxima de giro (rad/s x100)"
+        depends on PROMETEO_RUMBO
+        range 5 200
+        default 30
+        help
+            Tope de la velocidad angular que suma el rumbo (30 = 0,3 rad/s).
+
+endmenu
