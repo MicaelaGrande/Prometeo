@@ -246,6 +246,15 @@ Para decidir antes de escribirlo:
 - [x] `max_a_ciegas_cm`: 15 cm en `partida.yaml` (decidido 01/12).
 - [x] Velocidad según el largo de la flecha (`length_class`): DESPUÉS (decidido 01/12).
 Plan: primero la lógica pura con tests, después el nodo, por partes y mostrando cada una.
+- [x] **Parte 1, el giro** (`giro.py` + `test/test_giro.py`, 01/12): escalera de rescate,
+  manda la IMU (encoders y tiempo última opción), aprende la inercia y frena antes.
+  Valores en `partida.yaml` (sección Giro). Límite físico: si a `giro_min` el robot sigue
+  girando más que 2 × tolerancia al frenar, no hay software que lo arregle → BLOQUEADA
+  "no llega": bajar el giro mínimo del firmware (TURN_MIN_DUTY 70 % + BOOST 30 %).
+- [ ] Parte 2, acomodarse en el punto de giro.
+- [ ] Parte 3, avanzar (aprender el ancho, atascado).
+- [ ] Parte 4, acercarse al cubo (línea de la garra, a ciegas, buscarlo).
+- [ ] Parte 5, el nodo `mover.py`.
 
 El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en

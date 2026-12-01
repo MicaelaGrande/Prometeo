@@ -14,3 +14,23 @@
     # tiempo, cuenta como No pude.
     tiempo_max_brazo_s: 20.0
 
+
+    # --- Giro (lo usa: mover.py, con giro.py) ----------------------------------
+    # Manda la IMU; encoders y tiempo solo si la IMU no esta LISTA.
+    tolerancia_giro_grados: 5.0      # el giro cuenta como bien hecho dentro de +-esto
+    espera_quieto_s: 0.3             # frena y espera esto antes de mirar la IMU
+    max_correcciones: 3              # correcciones antes de pasar a modo suave (y despues, a BLOQUEADA)
+    factor_suave: 0.5                # modo suave: ganancia y velocidad maxima por esto
+    ganancia_giro: 2.0               # rad/s por radian que falta girar
+    giro_min: 0.35                   # rad/s: menos que esto no mueve las ruedas
+    giro_max: 0.9                    # rad/s
+    margen_media_vuelta_grados: 20.0 # media vuelta: mantiene el sentido elegido mientras falte mas de 180 - esto
+    sin_moverse_grados: 2.0          # si manda girar y cambia menos que esto...
+    sin_moverse_s: 0.5               # ...en este tiempo, esta trabado
+    despegue_cm: 3.0                 # trabado: retrocede esto y reintenta (viene de ahi: hay lugar)
+    velocidad_despegue: 0.05         # m/s hacia atras
+    tiempo_max_despegue_s: 2.0       # si en este tiempo no logra retroceder, sigue la escalera
+    max_despegues: 2
+    sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
+    max_sacudidas: 2
+    tiempo_max_giro_s: 15.0          # presupuesto total de un giro: despues, BLOQUEADA
