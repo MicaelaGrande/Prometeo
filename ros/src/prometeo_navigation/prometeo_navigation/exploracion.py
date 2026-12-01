@@ -16,9 +16,10 @@ from prometeo_interfaces.msg import Lugar as AvisoLugar
 from prometeo_navigation.libreta import (
     LARGADA, PENDIENTE, direccion_de_salida, salida_hacia)
 
-# PROVISORIO: el orden en que prueba las salidas pendientes. Da lo mismo cual, porque
-# la libreta despues hace que pruebe las otras; se puede cambiar si conviene.
-ORDEN_DE_PRUEBA = (AvisoLugar.DERECHA, AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA)
+# El orden en que prueba las salidas pendientes. Adelante primero: no hay que
+# acomodarse ni girar (lo mas rapido y con menos riesgo). La libreta despues hace que
+# pruebe las otras (decidido por Micaela, 01/12/2026).
+ORDEN_DE_PRUEBA = (AvisoLugar.ADELANTE, AvisoLugar.DERECHA, AvisoLugar.IZQUIERDA)
 
 
 def tiene_pendientes(hoja):

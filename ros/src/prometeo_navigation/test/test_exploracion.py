@@ -23,6 +23,13 @@ def test_elige_una_salida_sin_probar():
     assert elegir_salida(libreta, NORTE) == AvisoLugar.DERECHA
 
 
+def test_con_todo_abierto_prueba_adelante_primero():
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 0.0, 0.0, NORTE,
+                   [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE, AvisoLugar.DERECHA])
+    assert elegir_salida(libreta, NORTE) == AvisoLugar.ADELANTE
+
+
 def test_no_elige_una_salida_ya_probada():
     libreta = Libreta()
     libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
