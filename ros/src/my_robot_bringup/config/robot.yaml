@@ -4,8 +4,8 @@
 # la salida, punto de giro) NO van aca: el robot las aprende mientras recorre,
 # porque en la competencia la pista no respeto las medidas del reglamento.
 #
-# Todavia ningun nodo lee este archivo. Cuando se use, los launch lo cargan como
-# parameters (parameters=[ruta_a_robot.yaml]) y cada nodo declara solo los que usa.
+# Lo lee el mover (autonomia.launch.py lo carga como parameters). Cada nodo declara
+# solo los que usa.
 #
 # "/**" quiere decir "para cualquier nodo": asi el mismo archivo sirve para todos.
 #
@@ -57,3 +57,6 @@
                                          #  (OJO: el Kconfig del firmware dice 135 mm pero su
                                          #   comentario dice 0.1605 m: hay que medirla)
     ruedas_entre_ejes_cm: 12.5           # [xacro] eje de adelante a eje de atras
+    separacion_efectiva_cm: 21.0         # [calibrar] para medir el giro con los encoders (sin IMU):
+                                         #  gira derrapando, asi que NO es la separacion real.
+                                         #  21 sale de Gazebo; con el robot real hay que calibrarla

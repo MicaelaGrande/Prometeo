@@ -1,268 +1,336 @@
-# Nodo mover (T2): atiende la accion /mover y mueve el robot por el laberinto.
-# Solo EJECUTA: quien decide hacia donde ir es Decision (con las flechas) o
-# Exploracion (cuando no hay flecha). Las cuentas estan en maniobras.py.
+# Nodo mover (parte 5b del mover nuevo, 2026-12-01): atiende la accion /mover y
+# mueve el robot por el laberinto. Reescrito de cero.
 #
-#   Detector ──/navegacion/lugar──► Decision / Exploracion ──/mover──► este nodo ──► cmd_vel_auto
-#      ▲                                                                   │
-#      └──────────── /navegacion/reiniciar_detector ("ya sali") ──────────┘
-#   /navegacion/salida_tomada (String): por que salida se fue, para Mapeo.
-#   odom_laberinto (Odometry): la posicion de laberinto (maniobras.PosicionLaberinto),
-#       con los giros confirmados y el tiempo avanzando. El detector la usa en vez de
-#       /odom (autonomia.launch.py lo remapea), porque las ruedas patinan.
-#   /navegacion/poner_posicion (Odometry): la corrige (Mapeo, cuando el operador dice
-#       en que lugar dejo el robot despues de manejarlo a mano).
+# Este nodo son solo "cables": traduce lo que llega de ROS para el Conductor
+# (conductor.py, la logica, probada sin robot) y publica lo que el Conductor pide.
+# Quien decide hacia donde ir es Decision (flechas) o Exploracion (sin flechas).
 #
-# Etapas:
-#   AVANZANDO       va derecho por el pasillo (el centrado lo hace la asistencia / Bajo nivel)
-#   ESPERANDO       el detector aviso un lugar: frena y espera una orden
-#   RETROCEDIENDO   en una puerta: vuelve hasta el medio antes de girar
-#   GIRANDO         gira hacia la salida y lo confirma con los ultrasonidos (quieto)
-#   ACERCANDO       va hacia el cubo guiandose con la camara (/vision/detections)
-#   EMPUJANDO       el ultimo tramo, a ciegas: la camara ya no ve el cubo tan cerca
-# Al terminar de girar avisa "ya sali" al detector, contesta TERMINADA y vuelve a AVANZANDO.
+# Escucha:
+#   distancias (Float32MultiArray: izquierda, derecha, frente en cm)   la placa
+#   imu/angulo (Float32, grados) e imu/estado (String JSON)             la placa
+#   velocidad_ruedas (Float32MultiArray: izquierda, derecha en m/s)      la placa
+#   /vision/detections (DetectionArray)                                  vision
+#   /navegacion/lugar (Lugar)                                            el detector
+#   modo_actual (String: la llave MANUAL / AUTO / TERMINADO)             el selector
+#   /navegacion/poner_posicion (Odometry)                                mapeo, en la largada
+#   accion mover (Mover)                                                 Decision / Exploracion
+# Publica:
+#   cmd_vel_auto (Twist): la orden a las ruedas (pasa por la llave)
+#   odom_laberinto (Odometry): la posicion de laberinto (detector y mapeo)
+#   /navegacion/reiniciar_detector, /navegacion/mirar_alrededor (Empty)
+#   /navegacion/salida_tomada (String), /navegacion/lugar (CALLEJON si quedo trabado)
+#   navegacion/aviso (String): avisos para el panel
+#   feedback de la accion cada periodo_latido_s ("sigo vivo"), por si Decision lo usa.
+# Un pedido nuevo mientras trabaja cancela el anterior (contesta CANCELADA) y atiende
+# el nuevo.
 #
-# El giro (las ruedas patinan mucho y los encoders no son confiables):
-#   1. Gira lo que cree que es el angulo pedido. Cuanto giro lo saca de /odom si llega;
-#      si no, de la velocidad que mando por el tiempo (por factor_giro_tiempo).
-#   2. FRENA y mira con el robot quieto (girando, una pared en diagonal no devuelve
-#      bien el eco y el sensor marca cualquier cosa). Necesita lecturas_confirmar
-#      lecturas seguidas que den bien (maniobras.giro_confirmado):
-#        - esquina: la pared que tenia adelante ahora mide lo mismo desde el costado
-#          (dobla a la izquierda: el sensor derecho), +- tolerancia_costado_cm;
-#        - media vuelta: adelante tiene que estar el pasillo (frente_abierto_cm);
-#        - puerta: antes no habia pared adelante, no hay con que comparar: confia en 1.
-#   3. Si no da bien (giro de menos, lo tipico al patinar), gira paso_grados mas y
-#      vuelve a mirar, hasta giro_extra_max_grados.
-#   4. Si nunca da bien, el robot no esta girando: BLOQUEADA y pide AYUDA en el panel
-#      (navegacion/aviso).
-#
-# Publica en cmd_vel_auto: el selector solo lo deja pasar en automatico. En manual no
-# publica, y si habia una orden en curso la cancela.
-# Manual SIN MOVERSE es una pausa (por ejemplo, para mover la garra a mano): mira
-# orden_enviada (lo que el selector manda a las ruedas) y, si nunca se movio, al volver a
-# automatico sigue como estaba (quieto si estaba quieto). Si se movio, vuelve a avanzar.
-# En Gazebo hace falta el selector (panel.launch.py ns:=''), que es quien pasa
-# cmd_vel_auto a cmd_vel.
-#
-# ACERCARSE (al cubo, que esta arriba de un cilindro: no hay que tocarlo):
-#   1. Con la camara: gira para tener el cubo derecho adelante y avanza cada vez mas
-#      lento, hasta que el cubo esta a distancia_final_m (lo minimo que ve la camara).
-#   2. Empujon: avanza empujon_cm mas, derecho y despacio, por tiempo. No usa el
-#      ultrasonido: tiene que estar justo enfrente del cilindro para medirlo.
-#   3. Frena, queda QUIETO (ESPERANDO) y pide modo MANUAL (topic modo): la garra se
-#      mueve a mano. Contesta TERMINADA. El operador agarra el cubo SIN mover el robot y
-#      vuelve a automatico: como no se movio, es una pausa y arranca la vuelta (/volver).
-#   Si deja de ver el cubo lejos de la distancia final, BLOQUEADA.
-#   PROVISORIO: va al cubo mas cercano de cualquier color (el pedido no trae el color).
-# Falta usar length_class para la velocidad (T2, "largo de la flecha").
+# Todos los valores salen de my_robot_bringup/config/partida.yaml y robot.yaml. Sin
+# valores por defecto: si falta uno, el nodo no arranca y dice cual.
 
+import json
 import math
+import threading
+import time
 
 import rclpy
 from geometry_msgs.msg import Twist
 from huggin_vision_msgs.msg import DetectionArray
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
-from rclpy.executors import ExternalShutdownException
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from rclpy.task import Future
-from std_msgs.msg import Bool, Empty, Float32MultiArray, String
+from std_msgs.msg import Empty, Float32, Float32MultiArray, String
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
-from prometeo_navigation.detector_lugares import orientacion_de
-from prometeo_navigation.lugares import distancia_a_lectura
-from prometeo_navigation.maniobras import (
-    SIN_CONFIRMAR, PosicionLaberinto, como_confirmar, cubo_mas_cercano, es_puerta,
-    frente_en_el_medio_de_la_puerta, giro_confirmado, giro_de_salida, normalizar_angulo,
-    orden_para_acercarse, velocidad_de_giro)
-from prometeo_navigation.modos import MANUAL
 
-AVANZANDO = 'avanzando'
-ESPERANDO = 'esperando'
-RETROCEDIENDO = 'retrocediendo'
-GIRANDO = 'girando'
-ACERCANDO = 'acercando'
-EMPUJANDO = 'empujando'
+from prometeo_navigation.acercar import Garra, ParametrosAcercar
+from prometeo_navigation.acomodar import ParametrosAcomodo
+from prometeo_navigation.avanzar import ParametrosAvance
+from prometeo_navigation.conductor import (
+    AVISAR_CALLEJON, AVISO, PEDIR_MIRAR, REINICIAR_DETECTOR, RESULTADO, SALIDA_TOMADA,
+    Conductor, Entrada)
+from prometeo_navigation.detector_lugares import orientacion_de
+from prometeo_navigation.giro import ParametrosGiro
+from prometeo_navigation.lugares import distancia_a_lectura
+from prometeo_navigation.maniobras import Geometria
+from prometeo_navigation.modos import AUTO, TERMINADO
+
+IMU_LISTA = 'LISTA'
+
+# Los valores que lee (de partida.yaml y robot.yaml), con su tipo
+ENTEROS = (
+    'max_correcciones', 'max_despegues', 'max_sacudidas', 'lecturas_mediana',
+    'max_recentrados', 'lecturas_ancho', 'max_intentos_atascado', 'lecturas_cubo',
+    'max_alineaciones', 'max_busquedas')
+DECIMALES = (
+    # robot.yaml
+    'robot_largo_cm', 'robot_ancho_cm', 'sensor_frente_adelante_cm',
+    'sensor_costado_al_costado_cm', 'sensor_costado_adelante_cm', 'garra_al_costado_cm',
+    'garra_adelante_cm', 'garra_tolerancia_cm', 'separacion_efectiva_cm',
+    # partida.yaml: el nodo
+    'frecuencia_hz', 'edad_max_sensores_s', 'periodo_latido_s', 'desvio_max_cardinal_grados',
+    # giro
+    'tolerancia_giro_grados', 'tolerancia_aceptable_grados', 'espera_quieto_s', 'factor_suave',
+    'ganancia_giro', 'giro_min', 'giro_max', 'margen_media_vuelta_grados',
+    'sin_moverse_grados', 'sin_moverse_s', 'despegue_cm', 'velocidad_despegue',
+    'tiempo_max_despegue_s', 'sacudida_grados', 'tiempo_max_giro_s',
+    # acomodarse
+    'tolerancia_acomodo_cm', 'velocidad_acomodo', 'velocidad_acomodo_min',
+    'paso_velocidad_acomodo', 'ganancia_acomodo', 'sin_moverse_acomodo_s',
+    'tiempo_max_acomodo_s', 'distancia_parar_cm', 'costado_minimo_cm', 'margen_giro_cm',
+    'angulo_recentrar_grados', 'umbral_abierto_sin_ancho_cm',
+    # avanzar
+    'velocidad_avance', 'velocidad_avance_min', 'frenar_sin_ancho_cm', 'pared_max_firmware_cm',
+    'ganancia_seguir', 'ganancia_seguir_d', 'giro_max_seguir', 'variacion_ancho_cm',
+    'frente_testigo_max_cm', 'tramo_testigo_cm', 'tolerancia_testigo', 'ventana_atascado_s',
+    'movimiento_minimo_cm', 'despegue_avance_cm',
+    # acercarse
+    'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
+    'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
+    'distancia_para_alinear_cm', 'confianza_cubo', 'tiempo_sin_ver_s', 'max_a_ciegas_cm',
+    'giro_busqueda_grados', 'retroceso_busqueda_cm', 'velocidad_retroceso',
+    'radio_cilindro_cm', 'margen_cilindro_cm', 'tolerancia_testigo_cm')
 
 
 class NodoMover(Node):
 
     def __init__(self):
         super().__init__('mover')
-        p = {nombre: self.declare_parameter(nombre, valor).value for nombre, valor in [
-            ('velocidad_avance', 0.12),      # m/s por el pasillo
-            ('velocidad_retroceso', 0.08),   # m/s al volver al medio de una puerta
-            ('distancia_parar_cm', 8.0),     # frente mas cerca que esto: no avanza
-            ('ganancia_giro', 2.0),          # rad/s por radian que falta girar
-            ('giro_min', 0.35),              # rad/s: menos que esto no mueve las ruedas
-            ('giro_max', 0.9),               # rad/s
-            ('tolerancia_giro_grados', 3.0),
-            ('tiempo_max_giro_s', 10.0),     # si no llega, BLOQUEADA
-            # Giro confirmado con el ultrasonido de adelante
-            ('frente_abierto_cm', 40.0),     # adelante mide esto o mas = pasillo
-            ('tolerancia_costado_cm', 8.0),  # esquina: costado vs. lo que media el frente
-            ('lecturas_confirmar', 3),       # lecturas quieto que tienen que dar bien
-            ('espera_quieto_s', 0.3),        # despues de frenar, antes de mirar
-            ('paso_grados', 10.0),           # cuanto mas gira si no confirmo
-            ('giro_extra_max_grados', 45.0),  # el maximo de pasos de mas
-            # Sin /odom: cuanto gira de verdad por cada rad/s que se manda (calibrar:
-            # mandar un giro de 360 y ver cuanto giro). 1 = sin patinar.
-            # 2.0: con el firmware actual (duty minimo al girar) pedido 90 gira 180.
-            ('factor_giro_tiempo', 2.0),
-            ('edad_max_odom_s', 0.5),        # /odom mas viejo que esto = no hay
-            # Acercarse al cubo (medido con el robot: la camara ve hasta 10 cm, y la
-            # garra necesita 2 o 3 cm mas)
-            ('distancia_final_m', 0.10),     # hasta aca con la camara
-            ('empujon_cm', 2.5),             # y esto mas, a ciegas
-            ('velocidad_empujon', 0.03),     # m/s del empujon
-            ('velocidad_acercarse', 0.08),   # m/s lejos del cubo
-            ('velocidad_acercarse_min', 0.03),  # m/s al final (frena de a poco)
-            ('frenar_desde_m', 0.15),        # empieza a frenar a esta distancia del final
-            ('ganancia_centrar', 2.0),       # rad/s por radian que el cubo esta de costado
-            ('giro_max_acercarse', 0.6),
-            ('confianza_cubo', 0.6),
-            ('tiempo_sin_ver_s', 1.0),       # sin ver el cubo esto: BLOQUEADA
-            ('edad_max_cubo_s', 0.3),        # una deteccion mas vieja no se usa para manejar
-            ('margen_perdida_m', 0.05),      # si lo pierde de vista a menos de esto del
-                                             # final, es que ya llego (la camara no ve tan cerca)
-            ('tiempo_max_acercarse_s', 25.0),
-            ('tiempo_max_retroceso_s', 6.0),
-            ('frecuencia_hz', 20.0),
-        ]}
-        self.p = p
-        self.tolerancia = math.radians(p['tolerancia_giro_grados'])
+        v = self.leer_valores()
+        self.v = v
+        self.conductor = self.armar_conductor(v)
+        self.lock = threading.Lock()
+        self.resultados = {}           # id del pedido -> resultado (lo deja el conductor)
 
-        self.etapa = AVANZANDO
-        self.en_manual = False
-        self.orientacion = None      # de /odom (None = todavia no llego)
-        self.hora_odom = None        # cuando llego el ultimo /odom
-        self.frente_cm = None        # de /distancias
-        self.izquierda_cm = None
-        self.derecha_cm = None
-        self.ultimo_lugar = None     # el ultimo aviso del detector
-        self.giro_pedido = 0.0       # GIRANDO: cuanto tiene que girar (rad, + izquierda)
-        self.girado = 0.0            # cuanto lleva girado
-        self.mirando = False         # quieto, juntando lecturas para confirmar
-        self.mirar_desde = None
-        self.lecturas_bien = 0
-        self.como = None             # como se confirma este giro (maniobras.como_confirmar)
-        self.frente_antes = None     # lo que media el frente antes de girar
-        self.salida = None
-        self.ultima_orientacion = None  # para sumar lo girado con /odom
-        self.ultimo_giro = 0.0       # el ultimo rad/s mandado (para sumar sin /odom)
-        self.frente_objetivo = None  # RETROCEDIENDO: lo que mide el frente en el medio
-        self.desde = None            # cuando empezo a girar o retroceder (para el limite)
-        self.pedido = None           # la orden en curso (goal handle), o None
-        self.fin = None              # Future que se completa con el resultado
+        # Lo ultimo que llego de cada sensor, con la hora
+        self.distancias = (None, None)  # ((izq, der, frente), hora)
+        self.imu = (None, None)          # (grados, hora)
+        self.imu_lista = False
+        self.ruedas = (None, None)       # ((izq, der), hora)
+        self.detecciones = None          # lo nuevo desde la vuelta anterior
+        self.anterior = None             # hora de la vuelta anterior
 
-        self.create_subscription(Odometry, 'odom', self.al_moverse, 10)
-        self.create_subscription(
-            Float32MultiArray, 'distancias', self.al_medir, qos_profile_sensor_data)
+        datos = qos_profile_sensor_data
+        self.create_subscription(Float32MultiArray, 'distancias', self.al_medir, datos)
+        self.create_subscription(Float32, 'imu/angulo', self.al_girar_imu, datos)
+        self.create_subscription(String, 'imu/estado', self.al_estado_imu, 10)
+        self.create_subscription(Float32MultiArray, 'velocidad_ruedas', self.al_medir_ruedas, 10)
+        self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
+        self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
-        # Con PARAR puesto el selector no deja pasar nada: no sumar lo que "avanzaria"
-        self.frenado = False
-        self.create_subscription(Bool, 'freno_operador',
-                                 lambda m: setattr(self, 'frenado', m.data), guardado)
-        # Manual sin moverse = pausa (ver arriba)
-        self.se_movio_en_manual = False
-        self.etapa_antes_de_manual = AVANZANDO
-        self.create_subscription(Twist, 'orden_enviada', self.al_salir_orden, 10)
-        self.pub_modo = self.create_publisher(String, 'modo', 10)
-        self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
+        self.create_subscription(Odometry, '/navegacion/poner_posicion', self.al_poner, 10)
 
         self.pub_cmd = self.create_publisher(Twist, 'cmd_vel_auto', 10)
-        self.pub_reiniciar = self.create_publisher(Empty, '/navegacion/reiniciar_detector', 10)
-        # Para Mapeo: por que salida se fue del lugar (la anota PROBADA en la libreta)
-        self.pub_salida = self.create_publisher(String, '/navegacion/salida_tomada', 10)
-        # El panel muestra en rojo los avisos que empiezan con AYUDA
-        self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
-        self.cubo = None             # el ultimo cubo visto (Detection) y cuando
-        self.hora_cubo = None
-        self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
-        self.posicion = PosicionLaberinto()
         self.pub_posicion = self.create_publisher(Odometry, 'odom_laberinto', 10)
-        self.create_subscription(
-            Odometry, '/navegacion/poner_posicion', self.al_poner_posicion, 10)
+        self.pub_reiniciar = self.create_publisher(Empty, '/navegacion/reiniciar_detector', 10)
+        self.pub_mirar = self.create_publisher(Empty, '/navegacion/mirar_alrededor', 10)
+        self.pub_salida = self.create_publisher(String, '/navegacion/salida_tomada', 10)
+        self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
+        self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
 
-        ActionServer(self, Mover, '/mover', self.ejecutar,
-                     goal_callback=self.al_recibir_pedido,
-                     cancel_callback=lambda _pedido: CancelResponse.ACCEPT)
-        self.create_timer(1.0 / p['frecuencia_hz'], self.paso)
-        self.get_logger().info(f'Mover listo (avanza a {p["velocidad_avance"]} m/s)')
+        grupo = ReentrantCallbackGroup()
+        self.create_timer(1.0 / v['frecuencia_hz'], self.vuelta, callback_group=grupo)
+        ActionServer(self, Mover, 'mover', execute_callback=self.atender,
+                     goal_callback=lambda _pedido: GoalResponse.ACCEPT,
+                     cancel_callback=lambda _pedido: CancelResponse.ACCEPT,
+                     callback_group=grupo)
+        self.get_logger().info('Mover listo. Espero a que la llave pase a automatico')
 
-    # ----------------------------- Lo que escucha -----------------------------
+    # --- valores ----------------------------------------------------------------
 
-    def al_moverse(self, mensaje):
-        self.orientacion = orientacion_de(mensaje.pose.pose.orientation)
-        self.hora_odom = self.get_clock().now()
+    def leer_valores(self):
+        """Lee todos los valores. Si falta alguno, no arranca y dice cuales."""
+        valores, faltan = {}, []
+        libre = ParameterDescriptor(dynamic_typing=True)
+        for nombre in ENTEROS + DECIMALES:
+            valor = self.declare_parameter(nombre, descriptor=libre).value
+            if valor is None:
+                faltan.append(nombre)
+            else:
+                valores[nombre] = int(valor) if nombre in ENTEROS else float(valor)
+        if faltan:
+            raise RuntimeError(
+                'Faltan valores: %s. Lanzar con autonomia.launch.py, o agregar --ros-args '
+                '--params-file con config/partida.yaml y config/robot.yaml' % ', '.join(faltan))
+        return valores
 
-    def al_ver(self, mensaje):
-        cubo = cubo_mas_cercano(mensaje.detections, self.p['confianza_cubo'])
-        if cubo is not None:
-            self.cubo, self.hora_cubo = cubo, self.get_clock().now()
+    @staticmethod
+    def armar_conductor(v):
+        r = math.radians
+        geo = Geometria(v['sensor_frente_adelante_cm'], v['sensor_costado_al_costado_cm'],
+                        v['sensor_costado_adelante_cm'])
+        radio_giro = math.hypot(v['robot_largo_cm'] / 2, v['robot_ancho_cm'] / 2)
+        giro = ParametrosGiro(
+            r(v['tolerancia_giro_grados']), r(v['tolerancia_aceptable_grados']),
+            v['espera_quieto_s'], v['max_correcciones'], v['factor_suave'], v['ganancia_giro'],
+            v['giro_min'], v['giro_max'], r(v['margen_media_vuelta_grados']),
+            r(v['sin_moverse_grados']), v['sin_moverse_s'], v['despegue_cm'],
+            v['velocidad_despegue'], v['tiempo_max_despegue_s'], v['max_despegues'],
+            r(v['sacudida_grados']), v['max_sacudidas'], v['tiempo_max_giro_s'])
+        acomodo = ParametrosAcomodo(
+            v['tolerancia_acomodo_cm'], v['velocidad_acomodo'], v['velocidad_acomodo_min'],
+            v['paso_velocidad_acomodo'], v['ganancia_acomodo'], v['lecturas_mediana'],
+            v['espera_quieto_s'], v['sin_moverse_acomodo_s'], v['tiempo_max_acomodo_s'],
+            v['distancia_parar_cm'], v['costado_minimo_cm'], radio_giro, v['margen_giro_cm'],
+            r(v['angulo_recentrar_grados']), v['max_recentrados'],
+            v['umbral_abierto_sin_ancho_cm'])
+        avance = ParametrosAvance(
+            v['velocidad_avance'], v['velocidad_avance_min'], v['distancia_parar_cm'],
+            v['frenar_sin_ancho_cm'], v['pared_max_firmware_cm'], v['ganancia_seguir'],
+            v['ganancia_seguir_d'], v['giro_max_seguir'], v['lecturas_ancho'],
+            v['variacion_ancho_cm'], v['frente_testigo_max_cm'], v['tramo_testigo_cm'],
+            v['tolerancia_testigo'], v['ventana_atascado_s'], v['movimiento_minimo_cm'],
+            v['despegue_avance_cm'], v['max_intentos_atascado'])
+        acercar = ParametrosAcercar(
+            v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
+            v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),
+            v['frenar_desde_cm'], v['distancia_para_alinear_cm'], v['confianza_cubo'],
+            v['lecturas_cubo'], v['tiempo_sin_ver_s'], v['espera_quieto_s'],
+            v['max_alineaciones'], v['max_a_ciegas_cm'], r(v['giro_busqueda_grados']),
+            v['retroceso_busqueda_cm'], v['velocidad_retroceso'], v['costado_minimo_cm'],
+            v['max_busquedas'], v['radio_cilindro_cm'], v['margen_cilindro_cm'],
+            v['tolerancia_testigo_cm'])
+        garra = Garra(v['garra_al_costado_cm'], v['garra_adelante_cm'], v['garra_tolerancia_cm'],
+                      v['robot_largo_cm'] / 2, v['sensor_frente_adelante_cm'])
+        return Conductor(geo, giro, acomodo, avance, acercar, garra,
+                         v['separacion_efectiva_cm'], r(v['desvio_max_cardinal_grados']))
 
-    def al_poner_posicion(self, mensaje):
-        pose = mensaje.pose.pose
-        self.posicion.poner(pose.position.x, pose.position.y, orientacion_de(pose.orientation))
-        self.get_logger().info(f'Posicion corregida: ({pose.position.x:.2f}, '
-                               f'{pose.position.y:.2f})')
+    # --- lo que llega -------------------------------------------------------------
+
+    def ahora(self):
+        return self.get_clock().now().nanoseconds / 1e9
 
     def al_medir(self, mensaje):
         if len(mensaje.data) == 3:
-            self.izquierda_cm, self.derecha_cm, self.frente_cm = (
-                distancia_a_lectura(cm) for cm in mensaje.data)
-            if self.etapa == GIRANDO and self.mirando:
-                self.mirar_lectura()
+            self.distancias = (tuple(distancia_a_lectura(cm) for cm in mensaje.data), self.ahora())
 
-    def al_salir_orden(self, orden):
-        if self.en_manual and (abs(orden.linear.x) > 1e-3 or abs(orden.angular.z) > 1e-3):
-            self.se_movio_en_manual = True
+    def al_girar_imu(self, mensaje):
+        self.imu = (mensaje.data, self.ahora())
 
-    def al_cambiar_modo(self, mensaje):
-        en_manual = mensaje.data == MANUAL
-        if en_manual == self.en_manual:
-            return
-        self.en_manual = en_manual
-        if en_manual:
-            self.se_movio_en_manual = False
-            self.etapa_antes_de_manual = self.etapa
-            if self.pedido is not None:
-                self.terminar(Mover.Result.CANCELADA)
-            return
-        if self.se_movio_en_manual:
-            # Lo manejaron a mano: avanza; si quedo en un lugar, el detector (mirando
-            # alrededor) lo avisa y frena.
-            self.cambiar_etapa(AVANZANDO)
-        else:
-            # Pausa: sigue como estaba. Si estaba haciendo algo (girando...), se cancelo:
-            # queda quieto esperando una orden nueva.
-            antes = self.etapa_antes_de_manual
-            self.cambiar_etapa(AVANZANDO if antes == AVANZANDO else ESPERANDO)
-            self.get_logger().info('Manual sin moverse: sigo como estaba')
+    def al_estado_imu(self, mensaje):
+        try:
+            self.imu_lista = json.loads(mensaje.data).get('estado') == IMU_LISTA
+        except (ValueError, AttributeError):
+            self.imu_lista = False
+
+    def al_medir_ruedas(self, mensaje):
+        if len(mensaje.data) == 2:
+            self.ruedas = (tuple(mensaje.data), self.ahora())
+
+    def al_ver(self, mensaje):
+        self.detecciones = list(mensaje.detections)
 
     def al_llegar_a_lugar(self, lugar):
-        self.ultimo_lugar = lugar
-        if self.etapa == AVANZANDO:
-            self.cambiar_etapa(ESPERANDO)
+        with self.lock:
+            self.conductor.llego_un_lugar(lugar)
 
-    # ------------------------------ La accion ------------------------------
+    def al_cambiar_modo(self, mensaje):
+        with self.lock:
+            self.conductor.cambio_de_modo(mensaje.data == AUTO, mensaje.data == TERMINADO)
+            self.publicar_salidas()
 
-    def al_recibir_pedido(self, _pedido):
-        if self.pedido is not None or self.en_manual:
-            self.get_logger().warning('Pedido rechazado: ya hay una orden en curso o es manual')
-            return GoalResponse.REJECT
-        return GoalResponse.ACCEPT
+    def al_poner(self, mensaje):
+        pose = mensaje.pose.pose
+        with self.lock:
+            self.conductor.poner_posicion(pose.position.x, pose.position.y,
+                                          orientacion_de(pose.orientation))
 
-    async def ejecutar(self, pedido):
-        """Corre mientras dura la orden. paso() la va moviendo y llama a terminar()."""
-        self.pedido = pedido
-        self.fin = Future()
-        self.empezar(pedido.request)
-        resultado = await self.fin
-        self.pedido = None
+    # --- el reloj -------------------------------------------------------------------
+
+    def fresco(self, dato):
+        valor, hora = dato
+        if valor is None or self.ahora() - hora > self.v['edad_max_sensores_s']:
+            return None
+        return valor
+
+    def vuelta(self):
+        ahora = self.ahora()
+        dt = 0.0 if self.anterior is None else ahora - self.anterior
+        self.anterior = ahora
+        distancias = self.fresco(self.distancias) or (None, None, None)
+        izquierda, derecha, frente = distancias
+        detecciones, self.detecciones = self.detecciones, None
+        entrada = Entrada(izquierda=izquierda, derecha=derecha, frente=frente,
+                          imu_grados=self.fresco(self.imu), imu_lista=self.imu_lista,
+                          ruedas=self.fresco(self.ruedas), detecciones=detecciones,
+                          ahora=ahora, dt=dt)
+        with self.lock:
+            avance, giro = self.conductor.paso(entrada)
+            self.publicar_salidas()
+            posicion = self.conductor.posicion
+            x, y, orientacion = posicion.x, posicion.y, posicion.orientacion()
+        orden = Twist()
+        orden.linear.x, orden.angular.z = avance, giro
+        self.pub_cmd.publish(orden)
+        self.publicar_posicion(x, y, orientacion)
+
+    def publicar_posicion(self, x, y, orientacion):
+        mensaje = Odometry()
+        mensaje.header.stamp = self.get_clock().now().to_msg()
+        mensaje.header.frame_id = 'odom'
+        mensaje.pose.pose.position.x = x
+        mensaje.pose.pose.position.y = y
+        mensaje.pose.pose.orientation.z = math.sin(orientacion / 2)
+        mensaje.pose.pose.orientation.w = math.cos(orientacion / 2)
+        self.pub_posicion.publish(mensaje)
+
+    def publicar_salidas(self):
+        """Publica lo que dejo el conductor (llamar con el lock tomado)."""
+        for tipo, dato in self.conductor.salidas:
+            if tipo == RESULTADO:
+                self.resultados[dato[0]] = dato[1]
+            elif tipo == REINICIAR_DETECTOR:
+                self.pub_reiniciar.publish(Empty())
+            elif tipo == PEDIR_MIRAR:
+                self.pub_mirar.publish(Empty())
+            elif tipo == SALIDA_TOMADA:
+                self.pub_salida.publish(String(data=dato))
+            elif tipo == AVISAR_CALLEJON:
+                lugar = Lugar()
+                lugar.tipo = Lugar.CALLEJON
+                lugar.x, lugar.y, lugar.orientacion = dato
+                lugar.frente_inicial = lugar.frente_final = -1.0
+                self.pub_lugar.publish(lugar)
+            elif tipo == AVISO:
+                self.get_logger().warning(dato)
+                self.pub_aviso.publish(String(data=dato))
+        self.conductor.salidas.clear()
+
+    # --- la accion --------------------------------------------------------------------
+
+    def atender(self, pedido):
+        """Atiende un pedido de /mover hasta que el conductor contesta."""
+        id_pedido = bytes(pedido.goal_id.uuid)
+        meta = pedido.request
+        self.get_logger().info(f'Pedido: {meta.accion} {meta.salida} {meta.color}')
+        with self.lock:
+            aceptado = self.conductor.nuevo_pedido(id_pedido, meta.accion, meta.salida,
+                                                   meta.color)
+            self.publicar_salidas()
+        if not aceptado:
+            self.get_logger().warning('Pedido rechazado: la llave no esta en automatico')
+            pedido.abort()
+            return Mover.Result(resultado=Mover.Result.BLOQUEADA)
+        ultimo_latido = 0.0
+        resultado = None
+        while rclpy.ok() and resultado is None:
+            with self.lock:
+                if pedido.is_cancel_requested:
+                    self.conductor.cancelar(id_pedido)
+                    self.publicar_salidas()
+                resultado = self.resultados.pop(id_pedido, None)
+            if resultado is None:
+                if time.monotonic() - ultimo_latido >= self.v['periodo_latido_s']:
+                    pedido.publish_feedback(Mover.Feedback())   # "sigo vivo"
+                    ultimo_latido = time.monotonic()
+                time.sleep(0.02)
+        resultado = resultado or Mover.Result.CANCELADA
+        self.get_logger().info(f'Pedido {meta.accion} {meta.salida}: {resultado}')
         if resultado == Mover.Result.TERMINADA:
             pedido.succeed()
         elif resultado == Mover.Result.CANCELADA and pedido.is_cancel_requested:
@@ -271,278 +339,22 @@ class NodoMover(Node):
             pedido.abort()
         return Mover.Result(resultado=resultado)
 
-    def empezar(self, orden):
-        self.get_logger().info(f'Orden: {orden.accion} {orden.salida} {orden.length_class}')
-        if orden.accion == Mover.Goal.ACERCARSE:
-            self.cambiar_etapa(ACERCANDO)
-            return
-        if orden.accion != Mover.Goal.IR_A_SALIDA:
-            self.get_logger().error(f'Accion desconocida: "{orden.accion}"')
-            self.terminar(Mover.Result.BLOQUEADA)
-            return
-        giro = giro_de_salida(orden.salida)
-        if giro is None:
-            self.get_logger().error(f'Salida desconocida: "{orden.salida}"')
-            self.terminar(Mover.Result.BLOQUEADA)
-            return
-        self.pub_salida.publish(String(data=orden.salida))
-        if orden.salida == Lugar.ADELANTE:
-            self.salir_del_lugar()       # no hay que girar
-            return
-        self.giro_pedido = giro
-        self.salida = orden.salida
-        medio = frente_en_el_medio_de_la_puerta(
-            self.ultimo_lugar.frente_inicial, self.ultimo_lugar.frente_final
-        ) if es_puerta(self.ultimo_lugar) else None
-        if medio is not None:
-            self.frente_objetivo = medio
-            self.cambiar_etapa(RETROCEDIENDO)
-        else:
-            self.cambiar_etapa(GIRANDO)
-
-    def salir_del_lugar(self):
-        """Termino la maniobra: avisa al detector, contesta TERMINADA y sigue avanzando."""
-        self.pub_reiniciar.publish(Empty())
-        self.ultimo_lugar = None
-        self.cambiar_etapa(AVANZANDO)
-        self.terminar(Mover.Result.TERMINADA)
-
-    def terminar(self, resultado):
-        if resultado != Mover.Result.TERMINADA:
-            self.get_logger().warning(f'Orden terminada: {resultado}')
-            self.cambiar_etapa(ESPERANDO)
-        if self.fin is not None and not self.fin.done():
-            self.fin.set_result(resultado)
-
-    # --------------------------- Cada 1/20 de segundo ---------------------------
-
-    def paso(self):
-        if self.en_manual:
-            return
-        if self.pedido is not None and self.pedido.is_cancel_requested:
-            self.terminar(Mover.Result.CANCELADA)
-
-        orden = Twist()
-        if self.etapa == AVANZANDO:
-            cerca = self.frente_cm is not None and self.frente_cm <= self.p['distancia_parar_cm']
-            orden.linear.x = 0.0 if cerca else self.p['velocidad_avance']
-        elif self.etapa == RETROCEDIENDO:
-            orden.linear.x = self.retroceder()
-        elif self.etapa == GIRANDO:
-            orden.angular.z = self.girar()
-        elif self.etapa == ACERCANDO:
-            orden.linear.x, orden.angular.z = self.acercarse()
-        elif self.etapa == EMPUJANDO:
-            orden.linear.x = self.empujar()
-        self.pub_cmd.publish(orden)   # ESPERANDO: todo en 0
-        # Posicion de laberinto: suma lo que avanzo (o retrocedio) en este paso
-        if not self.frenado:
-            self.posicion.avanzar(orden.linear.x / self.p['frecuencia_hz'])
-        self.publicar_posicion()
-
-    def acercarse(self):
-        if self.paso_el_tiempo(self.p['tiempo_max_acercarse_s']):
-            self.avisar_y_bloquear('no llegue al cubo a tiempo')
-            return 0.0, 0.0
-        # Cuenta desde la ultima vez que vio el cubo, o desde que empezo (la primera
-        # imagen puede tardar). Un cubo visto antes de empezar no sirve.
-        visto = self.hora_cubo is not None and self.hora_cubo > self.desde
-        if self.segundos_desde(self.hora_cubo if visto else self.desde) > \
-                self.p['tiempo_sin_ver_s']:
-            self.avisar_y_bloquear('deje de ver el cubo')
-            return 0.0, 0.0
-        if not visto:
-            return 0.0, 0.0               # todavia no llego una imagen con el cubo
-        x, y = self.cubo.pose.position.x, self.cubo.pose.position.y
-        if self.segundos_desde(self.hora_cubo) > self.p['edad_max_cubo_s']:
-            # No lo ve ahora. Muy cerca del final: ya llego (de tan cerca la camara no lo
-            # ve). Si no, frena y espera a verlo otra vez (sin manejar con datos viejos).
-            if x <= self.p['distancia_final_m'] + self.p['margen_perdida_m']:
-                return self.empezar_empujon(x)
-            return 0.0, 0.0
-        avance, giro, llego = orden_para_acercarse(
-            x, y, self.p['distancia_final_m'], self.p['velocidad_acercarse'],
-            self.p['velocidad_acercarse_min'], self.p['ganancia_centrar'],
-            self.p['giro_max_acercarse'], self.p['frenar_desde_m'])
-        if llego:
-            return self.empezar_empujon(x)
-        return avance, giro
-
-    def empezar_empujon(self, x):
-        """El ultimo tramo a ciegas: lo que falta hasta la distancia final, mas el empujon."""
-        falta_cm = max(0.0, x - self.p['distancia_final_m']) * 100
-        self.distancia_empujon_cm = falta_cm + self.p['empujon_cm']
-        self.get_logger().info(f'Cubo a {x * 100:.1f} cm: empujon de '
-                               f'{self.distancia_empujon_cm:.1f} cm')
-        self.cambiar_etapa(EMPUJANDO)
-        return 0.0, 0.0
-
-    def empujar(self):
-        duracion = self.distancia_empujon_cm / 100 / self.p['velocidad_empujon']
-        if self.paso_el_tiempo(duracion):
-            texto = ('Llegue al cubo: agarralo con la garra SIN mover el robot y volve a '
-                     'automatico')
-            self.get_logger().info(texto)
-            self.cambiar_etapa(ESPERANDO)
-            self.pub_modo.publish(String(data=MANUAL))      # la garra se mueve a mano
-            self.pub_aviso.publish(String(data=texto))
-            self.terminar(Mover.Result.TERMINADA)
-            return 0.0
-        return self.p['velocidad_empujon']
-
-    def avisar_y_bloquear(self, motivo):
-        texto = f'AYUDA: {motivo}. Acercalo a mano'
-        self.get_logger().error(texto)
-        self.pub_aviso.publish(String(data=texto))
-        self.terminar(Mover.Result.BLOQUEADA)
-
-    def segundos_desde(self, hora):
-        return (self.get_clock().now() - hora).nanoseconds / 1e9
-
-    def retroceder(self):
-        if self.paso_el_tiempo(self.p['tiempo_max_retroceso_s']):
-            self.get_logger().warning('No llegue al medio de la puerta: giro desde aca')
-            self.cambiar_etapa(GIRANDO)
-            return 0.0
-        if self.frente_cm is None:
-            return 0.0                    # sin dato: espera quieto
-        if self.frente_cm >= self.frente_objetivo:
-            self.cambiar_etapa(GIRANDO)   # llego al medio de la puerta
-            return 0.0
-        return -self.p['velocidad_retroceso']
-
-    def empezar_a_girar(self):
-        self.girado = 0.0
-        self.mirando = False
-        self.ultimo_giro = 0.0
-        self.ultima_orientacion = self.orientacion if self.hay_odom() else None
-        self.objetivo_estimado = self.giro_pedido
-        self.frente_antes = self.frente_cm
-        self.como = como_confirmar(self.salida, self.frente_antes, self.p['frente_abierto_cm'])
-        self.get_logger().info(
-            'Giro con ' + ('/odom' if self.hay_odom() else 'el tiempo (no hay /odom)') +
-            f', confirma {self.como} (frente antes: {self.frente_antes} cm)')
-
-    def girar(self):
-        if self.paso_el_tiempo(self.p['tiempo_max_giro_s']):
-            self.pedir_ayuda('el giro no termino a tiempo')
-            return 0.0
-        self.girado += self.giro_desde_el_paso_anterior()
-        if self.mirando:
-            return self.mandar_giro(0.0)      # quieto: mirar_lectura() decide
-
-        # 1. Girar hasta lo estimado
-        velocidad = velocidad_de_giro(
-            self.objetivo_estimado - self.girado, self.p['ganancia_giro'],
-            self.p['giro_min'], self.p['giro_max'], self.tolerancia)
-        if velocidad != 0.0:
-            return self.mandar_giro(velocidad)
-        if self.como == SIN_CONFIRMAR:
-            self.terminar_giro()   # puerta: confia en lo estimado
-            return self.mandar_giro(0.0)
-        # 2. Frenar y mirar
-        self.mirando = True
-        self.mirar_desde = self.get_clock().now()
-        self.lecturas_bien = 0
-        return self.mandar_giro(0.0)
-
-    def mirar_lectura(self):
-        """Con el robot quieto, cada lectura nueva de /distancias suma o corta la cuenta."""
-        quieto = (self.get_clock().now() - self.mirar_desde).nanoseconds / 1e9
-        if quieto < self.p['espera_quieto_s']:
-            return                            # todavia frenando: la lectura no sirve
-        bien = giro_confirmado(
-            self.como, self.salida, self.izquierda_cm, self.derecha_cm, self.frente_cm,
-            self.frente_antes, self.p['tolerancia_costado_cm'], self.p['frente_abierto_cm'])
-        if bien is None:
-            return                            # sin dato: no cuenta
-        if bien:
-            self.lecturas_bien += 1
-            if self.lecturas_bien >= self.p['lecturas_confirmar']:
-                self.terminar_giro()
-            return
-        # 3. Dio mal: giro de menos. Un paso mas, con limite
-        extra = abs(self.girado) - abs(self.giro_pedido)
-        if extra >= math.radians(self.p['giro_extra_max_grados']):
-            # 4. Nunca confirmo: el robot no esta girando (o no es la salida que creia)
-            self.pedir_ayuda(
-                f'gire {math.degrees(self.girado):.0f} grados y no confirmo: '
-                f'izq {self.izquierda_cm}, der {self.derecha_cm}, frente {self.frente_cm} cm')
-            return
-        self.objetivo_estimado = self.girado + math.copysign(
-            math.radians(self.p['paso_grados']), self.giro_pedido)
-        self.mirando = False
-
-    def publicar_posicion(self):
-        mensaje = Odometry()
-        mensaje.header.stamp = self.get_clock().now().to_msg()
-        mensaje.header.frame_id = 'odom'
-        mensaje.pose.pose.position.x = self.posicion.x
-        mensaje.pose.pose.position.y = self.posicion.y
-        angulo = self.posicion.orientacion()
-        mensaje.pose.pose.orientation.z = math.sin(angulo / 2)
-        mensaje.pose.pose.orientation.w = math.cos(angulo / 2)
-        self.pub_posicion.publish(mensaje)
-
-    def terminar_giro(self):
-        self.get_logger().info(
-            f'Giro confirmado ({self.como}): {math.degrees(self.girado):.0f} grados, '
-            f'izq {self.izquierda_cm}, der {self.derecha_cm}, frente {self.frente_cm} cm')
-        self.mirando = False
-        self.posicion.girar(self.giro_pedido)   # un giro confirmado: cuartos de vuelta justos
-        self.salir_del_lugar()
-
-    def giro_desde_el_paso_anterior(self):
-        """Cuanto giro desde el paso anterior (rad): con /odom si hay, si no por el tiempo."""
-        if self.hay_odom():
-            anterior = self.ultima_orientacion
-            self.ultima_orientacion = self.orientacion
-            if anterior is None:
-                return 0.0
-            return normalizar_angulo(self.orientacion - anterior)
-        self.ultima_orientacion = None
-        return self.ultimo_giro * self.p['factor_giro_tiempo'] / self.p['frecuencia_hz']
-
-    def mandar_giro(self, velocidad):
-        self.ultimo_giro = velocidad
-        return velocidad
-
-    def pedir_ayuda(self, motivo):
-        texto = f'AYUDA: no pude girar ({motivo}). Pasa a manual y giralo a mano'
-        self.get_logger().error(texto)
-        self.pub_aviso.publish(String(data=texto))
-        self.terminar(Mover.Result.BLOQUEADA)
-
-    def hay_odom(self):
-        if self.hora_odom is None:
-            return False
-        edad = (self.get_clock().now() - self.hora_odom).nanoseconds / 1e9
-        return edad <= self.p['edad_max_odom_s']
-
-    # ------------------------------- Ayudas -------------------------------
-
-    def cambiar_etapa(self, etapa):
-        if etapa != self.etapa:
-            self.get_logger().info(f'Etapa: {etapa}')
-        self.etapa = etapa
-        self.desde = self.get_clock().now()
-        if etapa == GIRANDO:
-            self.empezar_a_girar()
-
-    def paso_el_tiempo(self, segundos):
-        return (self.get_clock().now() - self.desde).nanoseconds / 1e9 > segundos
-
 
 def main():
     rclpy.init()
-    nodo = NodoMover()
+    nodo = None
     try:
-        rclpy.spin(nodo)
+        nodo = NodoMover()
+        ejecutor = MultiThreadedExecutor()
+        ejecutor.add_node(nodo)
+        ejecutor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        nodo.destroy_node()
-        rclpy.try_shutdown()
+        if nodo is not None:
+            nodo.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

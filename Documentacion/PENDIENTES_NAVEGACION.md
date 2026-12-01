@@ -117,7 +117,7 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 - [ ] Borrar el respaldo `~/micro_ros_espidf_component.respaldo` cuando la placa ande.
 - ESP-IDF está en `~/.espressif/v5.5.5/esp-idf`.
 
-### 3. Rehacer `maniobras.py` y `mover.py` desde cero  ← SEGUIR ACÁ (con el mover)
+### 3. Rehacer `maniobras.py` y `mover.py` desde cero  (HECHO 01/12: falta Gazebo) ← SEGUIR ACÁ
 
 **`maniobras.py` HECHO (30/11)**, con tests (198 de navegación pasan). El `mover.py` viejo ya
 NO anda con él (cambiaron los argumentos): la autonomía no arranca hasta tener el mover nuevo.
@@ -309,7 +309,16 @@ Plan: primero la lógica pura con tests, después el nodo, por partes y mostrand
   El mover sigue acercándose y le llega un pedido nuevo encima. Debería cancelar el pedido
   antes (cancel_goal_async). El mover nuevo igual tiene que aguantar un pedido nuevo mientras
   trabaja (parte 5).
-- [ ] Parte 5, el nodo `mover.py`.
+- [x] **Parte 5, el nodo** (01/12): `conductor.py` (la lógica que elige la pieza, con
+  `test/test_conductor.py`) + `mover.py` reescrito (solo cables con ROS). Decidido: la media
+  vuelta va hacia el costado con más lugar; un pedido nuevo cancela el anterior; ADELANTE se
+  endereza; después del cubo se aleja del cilindro antes de girar. Feedback de /mover cada
+  0,5 s (listo para el latido). Lee `partida.yaml` y `robot.yaml` (agregado al launch).
+  Probado: los tests (356 con decisión) y que el nodo arranca. FALTA PROBARLO EN GAZEBO.
+- [ ] **Probar una partida en Gazebo** con el mover nuevo (lo siguiente).
+- [ ] **Recalibrar la IMU en las paradas** (idea de Micaela, 01/12): ADELANTE ya frena para
+  enderezarse; frenar ~1 s ahí (y en otras paradas) para recalibrar la IMU con el robot quieto.
+  Ver junto con la prueba de deriva (sección 2) y `firmware/micro_ros/logica/imu.h`.
 
 El contrato con los demás:
 - [ ] Acción `/mover`: IR_A_SALIDA (con salida), ACERCARSE, VUELTA, y SEGUIR (adelante en

@@ -45,6 +45,9 @@ def generate_launch_description():
     # Tiempos de la partida (por ejemplo, cuanto se espera la garra a mano)
     partida = os.path.join(get_package_share_directory('my_robot_bringup'),
                            'config', 'partida.yaml')
+    # Medidas fijas del robot (las usa el mover)
+    robot = os.path.join(get_package_share_directory('my_robot_bringup'),
+                         'config', 'robot.yaml')
 
     arguments = [
         DeclareLaunchArgument('ns', default_value='prometeo',
@@ -59,7 +62,7 @@ def generate_launch_description():
         Node(package='prometeo_navigation', executable='detector_lugares', namespace=ns,
              parameters=[reloj], remappings=[('odom', 'odom_laberinto')], output='screen'),
         Node(package='prometeo_navigation', executable='mover', namespace=ns,
-             parameters=[reloj], output='screen'),
+             parameters=[reloj, partida, robot], output='screen'),
         Node(package='prometeo_navigation', executable='mapeo', namespace=ns,
              parameters=[reloj], output='screen'),
         # Decision escucha /prometeo/modo_actual y /prometeo/freno_operador escritos fijos:
