@@ -67,6 +67,7 @@ class Entrada:
     detecciones: list         # lo nuevo de vision (o None)
     ahora: float              # s
     dt: float                 # s desde la vuelta anterior
+    frenado: bool = False     # la placa avisa que freno los motores (estado_motores)
 
 
 class Conductor:
@@ -215,7 +216,7 @@ class Conductor:
         antes = self._pieza.avanzado_cm
         encoders_cm = self._medir_avance(e) if e.ruedas is not None else None
         orden = self._pieza.paso(self.angulo, e.frente, e.izquierda, e.derecha,
-                                 encoders_cm, e.ahora, e.dt)
+                                 encoders_cm, e.ahora, e.dt, e.frenado)
         self.posicion.avanzar((self._pieza.avanzado_cm - antes) / 100)
         self._pasar_avisos(self._pieza.avisos)
         for evento in self._pieza.eventos:

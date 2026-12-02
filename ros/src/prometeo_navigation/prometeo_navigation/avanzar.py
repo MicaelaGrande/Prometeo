@@ -63,6 +63,7 @@ class ParametrosAvance:
     costado_max_pasillo_cm: float = math.inf   # un costado mas lejos: no es pared del pasillo
     salto_ancho_cm: float = math.inf           # el ancho salta mas que esto: es un lugar
     frente_pegado_cm: float = 0.0              # venia a menos de esto y quedo sin eco: pegado
+    segundos_pegado: float = 0.0               # ...y sigue sin eco al menos esto (0 = enseguida)
 
 
 class AnchoAprendido:
@@ -220,22 +221,32 @@ class Distancia:
 class Atascado:
     """Manda avanzar y no avanza. El frente es el testigo: si baja, se mueve (aunque
     los encoders digan 0: estan fallando). Sin pared adelante solo quedan los encoders.
+
+    No decide (empieza la ventana de nuevo) si no lo puede saber:
+    - frenado: la placa freno los motores (sin ordenes por la red, freno de pared).
+      No avanza porque lo frenaron, no porque este trabado.
+    - Sin pared adelante y en la ventana faltaron los encoders (no llegaron por la red):
+      lo que sumaron es menos de lo que avanzo.
     """
 
     def __init__(self, p):
         self.p = p
         self._desde = None             # (ahora, frente, encoders acumulados)
         self._encoders = 0.0
+        self._faltaron = False         # en esta ventana hubo vueltas sin encoders
 
     def reiniciar(self):
         self._desde = None
         self._encoders = 0.0
+        self._faltaron = False
 
-    def paso(self, mandando_avanzar, encoders_cm, frente, ahora):
+    def paso(self, mandando_avanzar, encoders_cm, frente, ahora, frenado=False):
         """True si esta atascado (en la ultima ventana_atascado_s no avanzo)."""
-        if not mandando_avanzar:
+        if not mandando_avanzar or frenado:
             self.reiniciar()
             return False
+        if encoders_cm is None:
+            self._faltaron = True
         self._encoders += encoders_cm or 0.0
         if self._desde is None:
             self._desde = (ahora, frente, self._encoders)
@@ -247,8 +258,9 @@ class Atascado:
         if hay_pared(frente) and hay_pared(frente_inicio):
             se_movio = frente_inicio - frente >= minimo
         else:
-            se_movio = encoders_cm is None or self._encoders - encoders_inicio >= minimo
+            se_movio = self._faltaron or self._encoders - encoders_inicio >= minimo
         self._desde = (ahora, frente, self._encoders)
+        self._faltaron = False
         return not se_movio
 
 
@@ -280,11 +292,15 @@ class Avanzar:
         self._orden = (0.0, 0.0)
         self._acomodo = None
         self._con_encoders = False
+        self._frenado = False
         self._ultimo_frente = None                 # la ultima lectura del frente con numero
+        self._sin_eco_desde = None                 # hora de la primera lectura sin eco seguida
 
-    def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt):
+    def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False):
         """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
-        anterior (None si no llegan). dt: segundos desde el paso anterior."""
+        anterior (None si no llegan). dt: segundos desde el paso anterior.
+        frenado: la placa dice que freno los motores (el atascado no cuenta)."""
+        self._frenado = frenado
         mandado_cm = self._orden[0] * dt * 100
         self._con_encoders = encoders_cm is not None
         delta = self.distancia.paso(encoders_cm, mandado_cm, frente)
@@ -314,7 +330,7 @@ class Avanzar:
 
     def _avanzando(self, frente, izquierda, derecha, encoders_cm, ahora):
         self.ancho.medir(izquierda, derecha)
-        if self._pegado(frente):
+        if self._pegado(frente, ahora):
             return self._empezar_a_liberarse(
                 'frente sin eco pegado a la pared (venia a %.0f cm): retrocedo' % self._ultimo_frente)
         if hay_pared(frente) and frente <= self.p.distancia_parar_cm:
@@ -323,14 +339,15 @@ class Avanzar:
             self.avisos.append('llegue a una pared sin aviso de lugar: pido mirar alrededor')
             return 0.0, 0.0
         avance = velocidad_de_avance(frente, self.ancho.valor, self.p)
-        if self.ve_si_se_mueve and self.atascado.paso(avance > 0, encoders_cm, frente, ahora):
+        if self.ve_si_se_mueve and self.atascado.paso(avance > 0, encoders_cm, frente, ahora,
+                                                      self._frenado):
             return self._empezar_a_liberarse()
         if self.intentos and self.avanzado_cm - self._avanzado_al_liberar > 2 * self.p.despegue_cm:
             self.intentos = 0                      # ya paso por donde se trababa
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
         return avance, giro
 
-    def _pegado(self, frente):
+    def _pegado(self, frente, ahora):
         """True si quedo tan cerca de la pared que el ultrasonido no la mide.
 
         Pegado a la pared (menos de ~1 cm en Gazebo, ~2 cm el HC-SR04) no vuelve eco y
@@ -338,13 +355,20 @@ class Avanzar:
         cerca a libre de golpe: si venia a menos de frente_pegado_cm y queda sin eco,
         esta pegado. Si no se ve, el mover sigue empujando la pared, y como las ruedas
         patinan, los encoders dicen que se mueve y el atascado no lo nota.
+        El HC-SR04 real a veces pierde un eco con la pared a la vista: tiene que seguir
+        sin eco segundos_pegado (varias lecturas), no una sola.
         """
         if frente is None:
             return False
         if math.isfinite(frente):
             self._ultimo_frente = frente
+            self._sin_eco_desde = None
             return False
-        return self._ultimo_frente is not None and self._ultimo_frente <= self.p.frente_pegado_cm
+        if self._ultimo_frente is None or self._ultimo_frente > self.p.frente_pegado_cm:
+            return False
+        if self._sin_eco_desde is None:
+            self._sin_eco_desde = ahora
+        return ahora - self._sin_eco_desde >= self.p.segundos_pegado
 
     def _empezar_a_liberarse(self, aviso=None):
         self.intentos += 1
@@ -355,6 +379,7 @@ class Avanzar:
             return 0.0, 0.0
         self.avisos.append((aviso or 'atascado: retrocedo y reintento') + ' (%d)' % self.intentos)
         self._ultimo_frente = None
+        self._sin_eco_desde = None
         self.etapa = LIBERANDO
         self._liberar_desde = self.avanzado_cm
         self.atascado.reiniciar()

@@ -10,6 +10,7 @@
 #   imu/angulo (Float32, grados) e imu/estado (String JSON)             la placa
 #   velocidad_ruedas (Float32MultiArray: izq m/s, der m/s, rpm izq, rpm der) la placa
 #     (best effort como distancias; se usan solo las dos primeras)
+#   estado_motores (String) la placa: si freno los motores, el atascado no cuenta
 #   /vision/detections (DetectionArray)                                  vision
 #   /navegacion/lugar (Lugar)                                            el detector
 #   modo_actual (String: la llave MANUAL / AUTO / TERMINADO)             el selector
@@ -62,6 +63,7 @@ from prometeo_navigation.maniobras import Geometria
 from prometeo_navigation.modos import AUTO, TERMINADO
 
 IMU_LISTA = 'LISTA'
+FRENOS_DE_LA_PLACA = ('FAILSAFE', 'FRENO', 'ESPERANDO')   # textos de estado_motores
 
 # Los valores que lee (de partida.yaml y robot.yaml), con su tipo
 ENTEROS = (
@@ -90,7 +92,7 @@ DECIMALES = (
     'ganancia_seguir', 'ganancia_seguir_d', 'giro_max_seguir', 'variacion_ancho_cm',
     'frente_testigo_max_cm', 'tramo_testigo_cm', 'tolerancia_testigo', 'ventana_atascado_s',
     'movimiento_minimo_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
-    'salto_ancho_cm', 'frente_pegado_cm',
+    'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
@@ -114,6 +116,7 @@ class NodoMover(Node):
         self.imu = (None, None)          # (grados, hora)
         self.imu_lista = False
         self.ruedas = (None, None)       # ((izq, der), hora)
+        self.frenado_hora = None         # ultima vez que la placa dijo que freno los motores
         self.detecciones = None          # lo nuevo desde la vuelta anterior
         self.anterior = None             # hora de la vuelta anterior
 
@@ -122,6 +125,7 @@ class NodoMover(Node):
         self.create_subscription(Float32, 'imu/angulo', self.al_girar_imu, datos)
         self.create_subscription(String, 'imu/estado', self.al_estado_imu, 10)
         self.create_subscription(Float32MultiArray, 'velocidad_ruedas', self.al_medir_ruedas, datos)
+        self.create_subscription(String, 'estado_motores', self.al_estado_motores, 10)
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -193,7 +197,7 @@ class NodoMover(Node):
             v['variacion_ancho_cm'], v['frente_testigo_max_cm'], v['tramo_testigo_cm'],
             v['tolerancia_testigo'], v['ventana_atascado_s'], v['movimiento_minimo_cm'],
             v['despegue_avance_cm'], v['max_intentos_atascado'], v['costado_max_pasillo_cm'],
-            v['salto_ancho_cm'], v['frente_pegado_cm'])
+            v['salto_ancho_cm'], v['frente_pegado_cm'], v['segundos_pegado'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),
@@ -231,6 +235,13 @@ class NodoMover(Node):
         if len(mensaje.data) >= 2:
             self.ruedas = (tuple(mensaje.data[:2]), self.ahora())
 
+    def al_estado_motores(self, mensaje):
+        # La placa frena sola: sin ordenes por la red (FAILSAFE), pared adelante (FRENO
+        # EMERGENCIA) o al reconectarse (ESPERANDO ORDENES). Mientras, no avanza y no es
+        # que este atascado. Lo dice cada 500 ms: se recuerda segundos_frenado.
+        if any(t in mensaje.data for t in FRENOS_DE_LA_PLACA):
+            self.frenado_hora = self.ahora()
+
     def al_ver(self, mensaje):
         self.detecciones = list(mensaje.detections)
 
@@ -257,6 +268,10 @@ class NodoMover(Node):
             return None
         return valor
 
+    def frenado(self, ahora):
+        return (self.frenado_hora is not None
+                and ahora - self.frenado_hora <= self.v['segundos_frenado'])
+
     def vuelta(self):
         ahora = self.ahora()
         dt = 0.0 if self.anterior is None else ahora - self.anterior
@@ -267,7 +282,7 @@ class NodoMover(Node):
         entrada = Entrada(izquierda=izquierda, derecha=derecha, frente=frente,
                           imu_grados=self.fresco(self.imu), imu_lista=self.imu_lista,
                           ruedas=self.fresco(self.ruedas), detecciones=detecciones,
-                          ahora=ahora, dt=dt)
+                          ahora=ahora, dt=dt, frenado=self.frenado(ahora))
         with self.lock:
             avance, giro = self.conductor.paso(entrada)
             self.publicar_salidas()

@@ -87,13 +87,17 @@
     frente_pegado_cm: 15.0           # avanzando: el frente venia a menos de esto y quedo sin eco
                                      #  (400) = pegado a la pared (no mide tan cerca), no libre:
                                      #  retrocede como si estuviera atascado
+    segundos_pegado: 0.25            # ...si sigue sin eco al menos esto (~3 lecturas): el HC-SR04
+                                     #  real a veces pierde UN eco con la pared a la vista
     frente_testigo_max_cm: 200.0     # el frente sirve de testigo de los encoders si mide menos
     tramo_testigo_cm: 20.0           # cada cuanto compara encoders contra el frente
     tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables
-    ventana_atascado_s: 1.0          # manda avanzar y en este tiempo...
+    ventana_atascado_s: 2.0          # manda avanzar y en este tiempo...
     movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
     despegue_avance_cm: 5.0          # atascado: retrocede esto, se endereza y reintenta
     max_intentos_atascado: 3         # despues lo trata como callejon
+    segundos_frenado: 1.0            # la placa dijo FAILSAFE / FRENO / ESPERANDO (estado_motores,
+                                     #  cada 500 ms) hace menos que esto: freno ella, no es atascado
 
     # --- Acercarse al cubo (lo usa: mover.py, con acercar.py). Opcion B -----------
     # Se acerca con el cubo centrado, frena, gira parado para dejarlo en la linea de

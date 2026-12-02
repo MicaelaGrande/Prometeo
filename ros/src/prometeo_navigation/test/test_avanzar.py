@@ -273,6 +273,80 @@ def test_frente_sin_eco_desde_lejos_es_libre():
     assert a.etapa != LIBERANDO
 
 
+def test_un_eco_perdido_cerca_de_la_pared_no_retrocede():
+    # El HC-SR04 real pierde UN eco con la pared a 12 cm: con segundos_pegado no es pegado
+    a = avanzar(parametros(frente_pegado_cm=15.0, segundos_pegado=0.25))
+    t = 0.0
+    for frente in (20.0, 12.0, INF, 11.5, 11.0):
+        a.paso(0.0, frente, 20.0, 20.0, 0.5, t, DT)
+        t += DT
+    assert a.etapa != LIBERANDO and not any('pegado' in x for x in a.avisos)
+
+
+def test_sin_eco_seguido_cerca_de_la_pared_si_retrocede():
+    a = avanzar(parametros(frente_pegado_cm=15.0, segundos_pegado=0.25))
+    t = 0.0
+    a.paso(0.0, 8.0, 20.0, 20.0, 0.5, t, DT)
+    while t < 1.0 and a.etapa != LIBERANDO:
+        t += DT
+        a.paso(0.0, INF, 20.0, 20.0, 0.5, t, DT)
+    assert a.etapa == LIBERANDO and any('pegado' in x for x in a.avisos)
+    assert t >= 0.25
+
+
+def test_encoders_que_faltan_no_es_atascado():
+    # Sin pared adelante y los encoders llegan a los saltos (la red): suman poco, pero
+    # como faltaron no decide
+    at = Atascado(parametros())
+    t = 0.0
+    atascado = False
+    for i in range(100):
+        encoders = 0.1 if i % 3 == 0 else None
+        atascado |= at.paso(True, encoders, INF, t)
+        t += DT
+    assert not atascado
+
+
+def test_encoders_que_llegan_y_no_suman_si_es_atascado():
+    at = Atascado(parametros())
+    t = 0.0
+    atascado = False
+    for _ in range(100):
+        atascado |= at.paso(True, 0.0, INF, t)
+        t += DT
+    assert atascado
+
+
+def test_frenado_por_la_placa_no_es_atascado():
+    # La placa freno (FAILSAFE / freno de pared): no avanza, pero no esta trabado
+    at = Atascado(parametros())
+    t = 0.0
+    atascado = False
+    for _ in range(100):
+        atascado |= at.paso(True, 0.0, INF, t, frenado=True)
+        t += DT
+    assert not atascado
+
+
+def test_frenado_por_la_placa_reinicia_la_ventana():
+    # Frenado a mitad de la ventana: cuenta de nuevo desde que la placa suelta
+    p = parametros()
+    at = Atascado(p)
+    t = 0.0
+    for _ in range(int(0.8 / DT)):
+        assert not at.paso(True, 0.0, INF, t)
+        t += DT
+    assert not at.paso(True, 0.0, INF, t, frenado=True)
+    t += DT
+    decidio = None
+    while t < 5.0:
+        if at.paso(True, 0.0, INF, t):
+            decidio = t
+            break
+        t += DT
+    assert decidio is not None and decidio >= 0.8 + p.ventana_atascado_s
+
+
 def test_trabado_de_verdad_avisa_callejon():
     pista = Pista(traba_x=30.0)
     a = avanzar()
