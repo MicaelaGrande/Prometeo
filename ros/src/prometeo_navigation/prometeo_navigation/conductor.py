@@ -83,7 +83,8 @@ class Conductor:
         self.desvio_max = desvio_max_cardinal
         # Lo aprendido (dura toda la partida)
         self.posicion = PosicionLaberinto()
-        self.ancho = AnchoAprendido(avance.lecturas_ancho, avance.variacion_ancho_cm, geo)
+        self.ancho = AnchoAprendido(avance.lecturas_ancho, avance.variacion_ancho_cm, geo,
+                                    avance.costado_max_pasillo_cm, avance.salto_ancho_cm)
         self.anticipo = 0.0
         self.cardinal_guardado = None
         # Estado
@@ -99,6 +100,7 @@ class Conductor:
         self._avanzado_cm = 0.0        # total, para las piezas
         self._orden = (0.0, 0.0)
         self._lecturas = (None, None, None)
+        self._con_encoders = False     # llegan encoders? (sin ellos, distancia = tiempo x vel)
 
     # --- lo que llama el nodo -------------------------------------------------
 
@@ -137,7 +139,9 @@ class Conductor:
         """Resumen para el panel (navegacion/estado_mover): que hace, en que paso
         esta la pieza que trabaja y de donde saca el angulo. No cambia nada."""
         paso = getattr(self._pieza, 'etapa', None)   # 'retiro' es texto, no tiene etapa
-        return {'etapa': self.etapa, 'paso': paso, 'angulo_con': self.fuente}
+        return {'etapa': self.etapa, 'paso': paso, 'angulo_con': self.fuente,
+                'ancho': self.ancho.valor,
+                'objetivo_frente': getattr(self._pieza, 'objetivo_frente', None)}
 
     def cancelar(self, id_pedido):
         if self.pedido and self.pedido[0] == id_pedido:
@@ -151,6 +155,7 @@ class Conductor:
     def paso(self, e):
         """(avance m/s, giro rad/s) para esta vuelta del reloj."""
         self._lecturas = (e.frente, e.izquierda, e.derecha)
+        self._con_encoders = e.ruedas is not None
         self._medir_angulo(e)
         delta = self._medir_avance(e)
         if self.etapa in (QUIETO, ESPERANDO) or self._pieza is None:
@@ -198,6 +203,7 @@ class Conductor:
     # --- avanzar ------------------------------------------------------------------
 
     def _empezar_a_avanzar(self):
+        self.ancho.nuevo_pasillo()
         objetivo = costado_necesario(self.pa, self.geo)
         if self.ancho.valor is not None:
             objetivo = max(objetivo, self.ancho.valor / 2 - self.geo.costado_al_costado)
@@ -269,7 +275,8 @@ class Conductor:
 
     def _acomodar(self, salida, **kw):
         self._pieza = Acomodar(self.pa, self.geo, self.pg, self._base(), 0.0,
-                               ve_si_se_mueve=self._ve_si_se_mueve(), **kw)
+                               ve_si_se_mueve=self._ve_si_se_mueve(),
+                               con_encoders=self._con_encoders, **kw)
         self._salida = salida
         self._pieza_inicio = None
         self._despues = self._acomodado

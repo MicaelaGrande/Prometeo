@@ -194,7 +194,9 @@ def test_puerta_mas_angosta_que_el_tramo_mide_el_ancho_real():
 
 def test_sin_ancho_aprendido_va_de_borde_a_borde():
     pasillo = Pasillo(x=43 - GEO.costado_adelante, puerta_x=(0.0, 40.0))
-    a = acomodo(lado_puerta=IZQUIERDA, ancho=None)
+    # Para atras va a la velocidad de partida (no la sube: puede haber pared atras),
+    # y de borde a borde son ~60 cm: tarda mas que los 30 s de partida.
+    a = acomodo(lado_puerta=IZQUIERDA, ancho=None, p={'tiempo_max_s': 60.0})
     correr(a, pasillo)
     assert a.etapa == TERMINADO and abs(pasillo.x - 20) <= 1.5
 
@@ -220,8 +222,10 @@ def test_si_no_logra_recentrarse_acepta_y_avisa():
 
 
 def test_se_acaba_el_tiempo_acepta_y_avisa():
-    pasillo = Pasillo(pared_x=60.0, velocidad_minima=1.0)   # no se mueve nunca
-    a = acomodo(objetivo_frente=5.75, p={'tiempo_max_s': 5.0})
+    # No se mueve nunca y no puede saberlo (ve_si_se_mueve=False): lo corta el tiempo.
+    # (Si pudiera saberlo, antes lo corta "trabado": ver las pruebas de mas abajo.)
+    pasillo = Pasillo(pared_x=60.0, velocidad_minima=1.0)
+    a = acomodo(objetivo_frente=5.75, p={'tiempo_max_s': 5.0}, ve_si_se_mueve=False)
     correr(a, pasillo)
     assert a.etapa == TERMINADO and 'tiempo' in a.aviso
 
@@ -233,3 +237,61 @@ def test_adelante_solo_se_endereza_y_verifica():
     a = acomodo()
     correr(a, pasillo)
     assert a.etapa == TERMINADO and pasillo.avanzado_cm == 0.0 and abs(pasillo.rumbo) <= G(5)
+
+
+# ===== Trabado (Gazebo 01/12: retrocedia contra una pared que no ve) =====
+
+class PasilloConParedAtras(Pasillo):
+    """Como Pasillo, pero el robot no puede pasar de x_min (pared atras, sin sensor)."""
+
+    def __init__(self, x_min, **kw):
+        super().__init__(**kw)
+        self.x_min = x_min
+
+    def mover(self, avance, giro):
+        x, avanzado = self.x, self.avanzado_cm
+        super().mover(avance, giro)
+        if self.x < self.x_min:          # choca: no se mueve, pero el "tiempo x vel" sigue
+            self.x = x
+            self.avanzado_cm = avanzado + avance * DT * 100
+
+
+def test_sin_encoders_retrocediendo_contra_una_pared_deja_de_empujar():
+    # Quiere el frente en 40 pero atras hay pared: el frente queda en ~25 y no cambia
+    pasillo = PasilloConParedAtras(x_min=0.0, pared_x=40.0)
+    a = acomodo(objetivo_frente=40.0, con_encoders=False)
+    correr(a, pasillo, segundos=10.0)
+    assert a.termino()
+    assert 'trabado' in a.aviso
+
+
+def test_sin_encoders_ni_eco_adelante_no_inventa_que_esta_trabado():
+    # Puerta sin eco y sin encoders: nada dice si se mueve, asi que no corta por trabado
+    pasillo = Pasillo(pared_x=None, puerta_x=(-30.0, 10.0))
+    a = acomodo(lado_puerta=IZQUIERDA, ancho=40.0, con_encoders=False)
+    correr(a, pasillo, segundos=20.0)
+    assert 'trabado' not in a.aviso
+
+
+def test_con_encoders_que_no_cambian_tambien_ve_que_esta_trabado():
+    # Contra la pared los encoders (de verdad) dicen 0: tambien es trabado
+    pasillo = PasilloConParedAtras(x_min=0.0, pared_x=40.0)
+    pasillo.mover = lambda avance, giro: None          # no se mueve y los encoders no suman
+    a = acomodo(objetivo_frente=40.0)
+    correr(a, pasillo, segundos=10.0)
+    assert a.termino() and 'trabado' in a.aviso
+
+
+def test_para_atras_contra_una_pared_no_sube_la_velocidad():
+    # No empuja la pared mas fuerte (recalienta los motores): corta a la velocidad de partida
+    pasillo = PasilloConParedAtras(x_min=0.0, pared_x=40.0)
+    a = acomodo(objetivo_frente=40.0, con_encoders=False)
+    t = 0.0
+    while not a.termino() and t < 10.0:
+        orden = a.paso(pasillo.rumbo, pasillo.frente(), pasillo.izquierda(),
+                       pasillo.derecha(), pasillo.avanzado_cm, t)
+        pasillo.mover(*orden)
+        t += DT
+    assert 'trabado' in a.aviso
+    assert a.velocidad_min == parametros().velocidad_min_inicial
+    assert t < 3.0                                    # se dio cuenta rapido

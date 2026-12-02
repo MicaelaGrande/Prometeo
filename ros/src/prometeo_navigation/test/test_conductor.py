@@ -112,7 +112,8 @@ def test_en_auto_avanza():
 
 def test_estado_para_el_panel():
     c = conductor()
-    assert c.estado() == {'etapa': QUIETO, 'paso': None, 'angulo_con': None}
+    assert c.estado() == {'etapa': QUIETO, 'paso': None, 'angulo_con': None, 'ancho': None,
+                          'objetivo_frente': None}
     c.cambio_de_modo(auto=True, terminado=False)
     c.paso(Mundo().entrada())
     e = c.estado()

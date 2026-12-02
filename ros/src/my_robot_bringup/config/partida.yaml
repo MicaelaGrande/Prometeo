@@ -79,6 +79,14 @@
     giro_max_seguir: 0.3             # rad/s
     lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...
     variacion_ancho_cm: 2.0          # ...que no varien mas que esto
+    costado_max_pasillo_cm: 60.0     # un costado mas lejos que esto NO es pared del pasillo (es
+                                     #  una salida que ve una pared lejana): no se usa para el ancho
+    salto_ancho_cm: 15.0             # el ancho salta mas que esto sobre el aprendido: se abrio un
+                                     #  costado (un lugar). Ahi NO se mide: queda el del pasillo
+                                     #  anterior. Mismo valor que salto_cm del detector
+    frente_pegado_cm: 15.0           # avanzando: el frente venia a menos de esto y quedo sin eco
+                                     #  (400) = pegado a la pared (no mide tan cerca), no libre:
+                                     #  retrocede como si estuviera atascado
     frente_testigo_max_cm: 200.0     # el frente sirve de testigo de los encoders si mide menos
     tramo_testigo_cm: 20.0           # cada cuanto compara encoders contra el frente
     tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables

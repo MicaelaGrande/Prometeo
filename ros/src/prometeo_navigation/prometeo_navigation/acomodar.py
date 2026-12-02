@@ -34,6 +34,12 @@
 #      propia escalera. Aca nunca hay BLOQUEADA.
 # La velocidad minima a la que se mueve se APRENDE: arranca baja y, si manda moverse
 # y no se mueve (sin pared cerca), la sube de a poco hasta velocidad_max.
+# TRABADO: para ATRAS (no hay sensor atras: puede estar contra una pared), si en
+# sin_moverse_s el frente no cambia, deja de empujar enseguida, sin subir la velocidad
+# (empujar una pared mas fuerte recalienta los motores). Para adelante, si ya va a
+# velocidad_max y sigue sin moverse. Despues verifica desde donde quedo, con aviso.
+# Testigos de que se mueve: el frente (si tiene eco) y los encoders (si llegan). Sin
+# encoders avanzado_cm es tiempo x velocidad: siempre "avanza", asi que no sirve.
 # Distancias en cm, velocidades en m/s, angulos en rad, tiempos en s.
 
 import math
@@ -172,7 +178,7 @@ class Acomodar:
     """
 
     def __init__(self, p, geo, parametros_giro, cardinal, ahora, objetivo_frente=None,
-                 lado_puerta=None, ancho=None, ve_si_se_mueve=True):
+                 lado_puerta=None, ancho=None, ve_si_se_mueve=True, con_encoders=True):
         self.p = p
         self.geo = geo
         self.pg = parametros_giro
@@ -181,6 +187,7 @@ class Acomodar:
         self.lado_puerta = lado_puerta
         self.ancho = ancho
         self.ve_si_se_mueve = ve_si_se_mueve
+        self.con_encoders = con_encoders   # False: avanzado_cm es tiempo x velocidad
         self.inicio = ahora
         self.velocidad_min = p.velocidad_min_inicial
         self.recentrados = 0
@@ -237,7 +244,8 @@ class Acomodar:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         if error > 0 and actual <= self.p.distancia_parar_cm:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)   # no se acerca mas
-        self._aprender_velocidad(actual, avanzado_cm, ahora)
+        if self._aprender_velocidad(actual, avanzado_cm, ahora, atras=error < 0):
+            return self._trabado(avanzado_cm, ahora)
         velocidad = min(max(self.p.ganancia * abs(error), self.velocidad_min),
                         self.p.velocidad_max)
         return math.copysign(velocidad, error), 0.0
@@ -256,7 +264,8 @@ class Acomodar:
             return self._pasar(TRAMO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
-        self._aprender_velocidad(None, avanzado_cm, ahora)
+        if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=True):
+            return self._trabado(avanzado_cm, ahora)
         return -self.velocidad_min, 0.0
 
     def _tramo(self, frente, izquierda, derecha, avanzado_cm, ahora):
@@ -269,6 +278,8 @@ class Acomodar:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=True):
+            return self._trabado(avanzado_cm, ahora)
         return -self.velocidad_min, 0.0
 
     def _ajuste(self, frente, izquierda, derecha, avanzado_cm, ahora):
@@ -277,6 +288,8 @@ class Acomodar:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=falta < 0):
+            return self._trabado(avanzado_cm, ahora)
         return math.copysign(self.velocidad_min, falta), 0.0
 
     def _verificando(self, frente, izquierda, derecha, avanzado_cm, ahora):
@@ -302,6 +315,8 @@ class Acomodar:
             self._girar_a(self.cardinal, ahora, despues=self._despues_de_recentrar,
                           etapa=RECENTRANDO)
             return 0.0, 0.0
+        if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=True):
+            return self._trabado(avanzado_cm, ahora)
         return -self.velocidad_min, 0.0
 
     def _despues_de_recentrar(self, avanzado_cm, ahora):
@@ -353,23 +368,53 @@ class Acomodar:
     def _muy_cerca_de_un_costado(self, izquierda, derecha):
         return any(c is not None and c < self.p.costado_minimo_cm for c in (izquierda, derecha))
 
-    def _aprender_velocidad(self, frente, avanzado_cm, ahora):
+    def _aprender_velocidad(self, frente, avanzado_cm, ahora, atras=False):
         """Si manda moverse y no cambia nada en sin_moverse_s, sube la velocidad
-        minima un paso (hasta velocidad_max). Solo si se puede saber si se mueve."""
+        minima un paso (hasta velocidad_max). Devuelve True si esta TRABADO: ya iba a
+        velocidad_max y tampoco se movio, o iba para ATRAS y no se movio. Para atras
+        no sube la velocidad: no hay sensor atras, lo mas probable es una pared, y
+        empujarla mas fuerte solo recalienta los motores. Solo si se puede saber si
+        se mueve."""
         if not self.ve_si_se_mueve:
-            return
+            return False
+        if frente is not None and math.isinf(frente):
+            frente = None                  # sin eco: el frente no sirve de testigo
+        if frente is None and not self.con_encoders:
+            return False                   # nada dice si se mueve: no se puede saber
         medida = (frente, avanzado_cm)
         if self._ref is None or self._cambio(medida):
             self._ref, self._ref_t = medida, ahora
-            return
-        if ahora - self._ref_t >= self.p.sin_moverse_s:
-            self.velocidad_min = min(self.velocidad_min + self.p.paso_velocidad,
-                                     self.p.velocidad_max)
-            self._ref, self._ref_t = medida, ahora
+            return False
+        if ahora - self._ref_t < self.p.sin_moverse_s:
+            return False
+        if atras:
+            # Espera a haber mandado 3 veces la tolerancia: a 2 cm/s, en sin_moverse_s
+            # solo se moveria 1 cm y el ruido no deja distinguirlo de estar quieto.
+            ventana = 3 * self.p.tolerancia_cm / (self.velocidad_min * 100)
+            return ahora - self._ref_t >= ventana
+        if self.velocidad_min >= self.p.velocidad_max:
+            return True
+        self.velocidad_min = min(self.velocidad_min + self.p.paso_velocidad,
+                                 self.p.velocidad_max)
+        self._ref, self._ref_t = medida, ahora
+        return False
+
+    def _trabado(self, avanzado_cm, ahora):
+        """Manda moverse y no se mueve ni a velocidad_max: deja de empujar."""
+        self.aviso = 'trabado al acomodarme (%s): giro desde donde quede' % self.etapa
+        if self.etapa == RECENTRANDO:      # quedo inclinado: primero se endereza
+            self._girar_a(self.cardinal, ahora, despues=self._verificar, etapa=RECENTRANDO)
+            return 0.0, 0.0
+        return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+
+    def _verificar(self, avanzado_cm, ahora):
+        self._pasar(VERIFICANDO, avanzado_cm, ahora)
 
     def _cambio(self, medida):
         frente, avanzado = medida
         frente_ref, avanzado_ref = self._ref
         cambio_frente = (frente is not None and frente_ref is not None
                          and abs(frente - frente_ref) >= self.p.tolerancia_cm)
-        return cambio_frente or abs(avanzado - avanzado_ref) >= self.p.tolerancia_cm
+        cambio_avance = (self.con_encoders
+                         and abs(avanzado - avanzado_ref) >= self.p.tolerancia_cm)
+        return cambio_frente or cambio_avance

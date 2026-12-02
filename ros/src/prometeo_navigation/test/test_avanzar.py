@@ -173,6 +173,19 @@ def test_sin_paredes_no_corrige():
     assert SeguidorDePared(parametros()).giro(INF, INF, 13, 0.0) == 0.0
 
 
+def test_pared_lejana_de_un_cruce_no_se_sigue():
+    # entrando a un cruce: los costados ven paredes lejanas (88 y 115): no corrige
+    p = parametros(costado_max_pasillo_cm=60.0)
+    assert SeguidorDePared(p).giro(88, 115, 13, 0.0) == 0.0
+
+
+def test_un_lado_lejano_se_guia_con_el_otro():
+    # izquierda cerca (20), derecha a 115 (cruce): sigue la izquierda, no va "al medio"
+    p = parametros(costado_max_pasillo_cm=60.0)
+    assert SeguidorDePared(p).giro(20, 115, 13, 0.0) > 0
+    assert SeguidorDePared(p).giro(8, 115, 13, 0.0) < 0
+
+
 def test_zona_abierta_sigue_la_pared_sin_chocarla():
     # pared solo a la izquierda, arranca torcido 5 grados hacia ella
     pista = Pista(y=0.0, rumbo=G(5), pared_der=None)
@@ -241,6 +254,25 @@ def test_atascado_se_libera_y_sigue():
     assert pista.x > 60 and CALLEJON not in a.eventos
 
 
+def test_frente_sin_eco_pegado_a_la_pared_retrocede():
+    # venia acercandose (20, 12, 6) y de golpe sin eco: no es libre, esta pegado
+    a = avanzar(parametros(frente_pegado_cm=15.0))
+    t = 0.0
+    for frente in (20.0, 12.0, 6.0, INF):
+        a.paso(0.0, frente, 20.0, 20.0, 0.5, t, DT)
+        t += DT
+    assert a.etapa == LIBERANDO and any('pegado' in x for x in a.avisos)
+
+
+def test_frente_sin_eco_desde_lejos_es_libre():
+    a = avanzar(parametros(frente_pegado_cm=15.0))
+    t = 0.0
+    for frente in (80.0, 60.0, INF, INF):
+        a.paso(0.0, frente, 20.0, 20.0, 0.5, t, DT)
+        t += DT
+    assert a.etapa != LIBERANDO
+
+
 def test_trabado_de_verdad_avisa_callejon():
     pista = Pista(traba_x=30.0)
     a = avanzar()
@@ -269,3 +301,52 @@ def test_sin_ultrasonidos_frena_y_espera():
     assert a.etapa == SIN_SENSORES and a.avisos
     orden = a.paso(0.0, INF, 13, 13, 0.0, 0.1, DT)
     assert orden[0] > 0      # volvieron: sigue solo
+
+
+def test_en_un_cruce_las_paredes_lejanas_no_pisan_el_ancho():
+    # Gazebo 01/12: en el cruce los costados veian 86 y 116 cm y aprendio ancho ~220
+    ancho = AnchoAprendido(10, 2.0, GEO, costado_max_cm=50.0)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    for _ in range(20):
+        ancho.medir(86, 116)
+    assert ancho.valor == 40
+
+
+def test_en_el_lugar_usa_el_ancho_del_pasillo_anterior():
+    # Un costado se abre a una pared a 40 cm (cerca del tope): igual no es pasillo
+    ancho = AnchoAprendido(10, 2.0, GEO, costado_max_cm=50.0, salto_cm=15.0)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    for _ in range(20):
+        ancho.medir(40, 13)                # 40 + 13 + 14 = 67: salto de 27 sobre 40
+    assert ancho.valor == 40
+
+
+def test_un_pasillo_mas_angosto_si_se_aprende():
+    ancho = AnchoAprendido(10, 2.0, GEO, costado_max_cm=50.0, salto_cm=15.0)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    for _ in range(10):
+        ancho.medir(8, 8)
+    assert ancho.valor == 30
+
+
+def test_en_el_pasillo_nuevo_aprende_aunque_sea_mas_ancho():
+    ancho = AnchoAprendido(10, 2.0, GEO, costado_max_cm=50.0, salto_cm=15.0)
+    for _ in range(10):
+        ancho.medir(13, 13)                # pasillo de 40
+    ancho.nuevo_pasillo()                  # salio por una salida
+    for _ in range(10):
+        ancho.medir(23, 23)                # pasillo de 60
+    assert ancho.valor == 60
+
+
+def test_en_el_pasillo_nuevo_hasta_aprender_usa_el_anterior():
+    ancho = AnchoAprendido(10, 2.0, GEO, costado_max_cm=50.0, salto_cm=15.0)
+    for _ in range(10):
+        ancho.medir(13, 13)
+    ancho.nuevo_pasillo()
+    for _ in range(5):
+        ancho.medir(23, 23)                # todavia no alcanza para aprender
+    assert ancho.valor == 40

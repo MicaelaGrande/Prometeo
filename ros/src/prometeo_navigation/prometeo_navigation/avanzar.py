@@ -60,26 +60,54 @@ class ParametrosAvance:
     movimiento_minimo_cm: float     # menos que esto en la ventana = no se movio
     despegue_cm: float              # atascado: retrocede esto
     max_intentos_atascado: int
+    costado_max_pasillo_cm: float = math.inf   # un costado mas lejos: no es pared del pasillo
+    salto_ancho_cm: float = math.inf           # el ancho salta mas que esto: es un lugar
+    frente_pegado_cm: float = 0.0              # venia a menos de esto y quedo sin eco: pegado
 
 
 class AnchoAprendido:
-    """El ancho del pasillo: la mediana de las ultimas lecturas, solo si son estables."""
+    """El ancho del pasillo: la mediana de las ultimas lecturas, solo si son estables.
 
-    def __init__(self, lecturas, variacion_max_cm, geo):
+    Solo se mide EN EL PASILLO: en un lugar (bifurcacion, curva) se usa el del pasillo
+    anterior. Un lugar se nota porque un costado se abre: el ancho salta mas que
+    salto_cm sobre el aprendido EN ESTE pasillo (el costado ve una pared lejana o no
+    tiene eco), o un costado mide mas que costado_max_cm (sirve aunque en este pasillo
+    todavia no haya aprendido nada).
+    Al salir por una salida empieza un pasillo nuevo (nuevo_pasillo): ahi aprende su
+    ancho, sea mas angosto o mas ancho. Mientras tanto valor sigue siendo el anterior.
+    """
+
+    def __init__(self, lecturas, variacion_max_cm, geo, costado_max_cm=math.inf,
+                 salto_cm=math.inf):
         self._ventana = deque(maxlen=lecturas)
         self._variacion = variacion_max_cm
         self._geo = geo
+        self._costado_max = costado_max_cm
+        self._salto = salto_cm
         self.valor = None              # el ultimo aprendido (se conserva para siempre)
+        self._del_pasillo = None       # el aprendido en el pasillo actual
+
+    def nuevo_pasillo(self):
+        """Salio por una salida: el pasillo nuevo puede tener otro ancho."""
+        self._del_pasillo = None
+        self._ventana.clear()
 
     def medir(self, izquierda, derecha):
+        # Un costado mas lejos que costado_max no es la pared del pasillo: es una salida
+        # que ve una pared lejana (en un cruce). Se trata igual que sin eco.
+        if any(c is not None and c > self._costado_max for c in (izquierda, derecha)):
+            izquierda = None
         ancho = ancho_pasillo(izquierda, derecha, self._geo)
+        if (ancho is not None and self._del_pasillo is not None
+                and ancho - self._del_pasillo > self._salto):
+            ancho = None               # se abrio un costado: es un lugar, no el pasillo
         if ancho is None:
             self._ventana.clear()      # falta una pared: empieza de nuevo
             return
         self._ventana.append(ancho)
         if (len(self._ventana) == self._ventana.maxlen
                 and max(self._ventana) - min(self._ventana) <= self._variacion):
-            self.valor = mediana(self._ventana)
+            self.valor = self._del_pasillo = mediana(self._ventana)
 
 
 def velocidad_de_avance(frente, ancho, p):
@@ -107,7 +135,10 @@ class SeguidorDePared:
     """Centra con los ultrasonidos cuando el firmware no lo hace.
 
     Una pared: se mantiene a objetivo_costado de ella. Dos paredes lejos: al medio.
-    Ninguna: no corrige (no hay con que). Proporcional + derivativo: la derivada
+    Ninguna: no corrige (no hay con que). Un costado a mas de costado_max_pasillo_cm
+    no es pared de este pasillo (es una pared lejana de un cruce, como en el ancho):
+    no se sigue. Si no, al entrar a un cruce quiere ir "al medio" de dos paredes lejanas
+    y ruidosas, zigzaguea y entra torcido. Proporcional + derivativo: la derivada
     (cuanto cambia el error por segundo) frena la correccion si ya se esta
     acercando, para no zigzaguear. Devuelve giro rad/s (+ izquierda).
     """
@@ -120,7 +151,8 @@ class SeguidorDePared:
         if firmware_centrando(izquierda, derecha, self.p):
             self._anterior = None
             return 0.0
-        hay_izq, hay_der = hay_pared(izquierda), hay_pared(derecha)
+        hay_izq, hay_der = (hay_pared(c) and c <= self.p.costado_max_pasillo_cm
+                            for c in (izquierda, derecha))
         if hay_izq and hay_der:
             lado, error = 'medio', (izquierda - derecha) / 2      # + = esta corrido a la derecha
         elif hay_izq:
@@ -247,11 +279,14 @@ class Avanzar:
         self.avanzado_cm = 0.0                     # lo que suma a la libreta (nodo)
         self._orden = (0.0, 0.0)
         self._acomodo = None
+        self._con_encoders = False
+        self._ultimo_frente = None                 # la ultima lectura del frente con numero
 
     def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt):
         """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
         anterior (None si no llegan). dt: segundos desde el paso anterior."""
         mandado_cm = self._orden[0] * dt * 100
+        self._con_encoders = encoders_cm is not None
         delta = self.distancia.paso(encoders_cm, mandado_cm, frente)
         self.avanzado_cm += delta
         if self.distancia.aviso:
@@ -279,6 +314,9 @@ class Avanzar:
 
     def _avanzando(self, frente, izquierda, derecha, encoders_cm, ahora):
         self.ancho.medir(izquierda, derecha)
+        if self._pegado(frente):
+            return self._empezar_a_liberarse(
+                'frente sin eco pegado a la pared (venia a %.0f cm): retrocedo' % self._ultimo_frente)
         if hay_pared(frente) and frente <= self.p.distancia_parar_cm:
             self.etapa = ESPERANDO
             self.eventos.append(MIRAR_ALREDEDOR)
@@ -292,14 +330,31 @@ class Avanzar:
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
         return avance, giro
 
-    def _empezar_a_liberarse(self):
+    def _pegado(self, frente):
+        """True si quedo tan cerca de la pared que el ultrasonido no la mide.
+
+        Pegado a la pared (menos de ~1 cm en Gazebo, ~2 cm el HC-SR04) no vuelve eco y
+        llega 400, lo mismo que "no hay nada". Avanzando, el frente no puede pasar de
+        cerca a libre de golpe: si venia a menos de frente_pegado_cm y queda sin eco,
+        esta pegado. Si no se ve, el mover sigue empujando la pared, y como las ruedas
+        patinan, los encoders dicen que se mueve y el atascado no lo nota.
+        """
+        if frente is None:
+            return False
+        if math.isfinite(frente):
+            self._ultimo_frente = frente
+            return False
+        return self._ultimo_frente is not None and self._ultimo_frente <= self.p.frente_pegado_cm
+
+    def _empezar_a_liberarse(self, aviso=None):
         self.intentos += 1
         if self.intentos > self.p.max_intentos_atascado:
             self.etapa = ESPERANDO
             self.eventos.append(CALLEJON)
             self.avisos.append('atascado sin remedio: lo trato como callejon')
             return 0.0, 0.0
-        self.avisos.append('atascado: retrocedo y reintento (%d)' % self.intentos)
+        self.avisos.append((aviso or 'atascado: retrocedo y reintento') + ' (%d)' % self.intentos)
+        self._ultimo_frente = None
         self.etapa = LIBERANDO
         self._liberar_desde = self.avanzado_cm
         self.atascado.reiniciar()
@@ -315,7 +370,8 @@ class Avanzar:
     def _acomodando(self, angulo, frente, izquierda, derecha, ahora):
         if self._acomodo is None:   # sin objetivo: solo se endereza, verifica y se recentra
             self._acomodo = Acomodar(self.pa, self.geo, self.pg, self.cardinal, ahora,
-                                     ve_si_se_mueve=self.ve_si_se_mueve)
+                                     ve_si_se_mueve=self.ve_si_se_mueve,
+                                     con_encoders=self._con_encoders)
             self._acomodo_cm = self.avanzado_cm
         orden = self._acomodo.paso(angulo, frente, izquierda, derecha,
                                    self.avanzado_cm - self._acomodo_cm, ahora)
