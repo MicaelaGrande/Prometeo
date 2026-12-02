@@ -11,8 +11,10 @@ El panel la muestra con un <img>, sin rosbridge: mandar fotos por rosbridge seri
 muy pesado.
 """
 
+import json
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
@@ -30,11 +32,14 @@ class CamaraPanel(Node):
         super().__init__('camara_panel')
         p = {nombre: self.declare_parameter(nombre, valor).value for nombre, valor in [
             ('topic_vision', '/vision/annotated'), ('topic_camara', '/camera/image_raw'),
-            ('puerto', 8083), ('ancho', 480), ('fps', 6.0), ('calidad_jpeg', 70)]}
+            ('puerto', 8083), ('ancho', 480), ('fps', 15.0), ('calidad_jpeg', 70)]}
         self.p = p
         self.bridge = CvBridge()
         self.candado = threading.Lock()   # la imagen la escribe ROS y la lee el servidor web
         self.jpeg = None
+        self.fuente = ''
+        self.horas = deque(maxlen=30)     # cuando salio cada foto: de ahi sale los fps
+        self.hay_foto = threading.Condition(self.candado)   # despierta a los que miran
         self.hora_vision = 0.0
         self.hora_ultima = 0.0
 
@@ -51,14 +56,14 @@ class CamaraPanel(Node):
 
     def imagen_vision(self, mensaje):
         self.hora_vision = time.monotonic()
-        self.guardar(mensaje)
+        self.guardar(mensaje, 'vision')
 
     def imagen_camara(self, mensaje):
         if time.monotonic() - self.hora_vision < 1.0:
             return  # vision esta andando: mostrar la suya, que tiene los recuadros
-        self.guardar(mensaje)
+        self.guardar(mensaje, 'camara')
 
-    def guardar(self, mensaje):
+    def guardar(self, mensaje, fuente):
         ahora = time.monotonic()
         if ahora - self.hora_ultima < 1.0 / self.p['fps']:
             return
@@ -72,8 +77,22 @@ class CamaraPanel(Node):
         foto = cv2.resize(foto, (self.p['ancho'], alto))
         ok, jpeg = cv2.imencode('.jpg', foto, [cv2.IMWRITE_JPEG_QUALITY, self.p['calidad_jpeg']])
         if ok:
-            with self.candado:
+            with self.hay_foto:
                 self.jpeg = jpeg.tobytes()
+                self.fuente = fuente
+                self.horas.append(time.monotonic())
+                self.hay_foto.notify_all()
+
+    def estado(self):
+        """Para el panel: fps de verdad, hace cuanto llego la ultima foto y de donde sale."""
+        with self.candado:
+            horas = list(self.horas)
+            fuente = self.fuente
+        ahora = time.monotonic()
+        edad = ahora - horas[-1] if horas else None
+        fps = (len(horas) - 1) / (horas[-1] - horas[0]) if len(horas) > 1 and edad < 3.0 else 0.0
+        return {'fps': round(fps, 1), 'edad_s': None if edad is None else round(edad, 2),
+                'fuente': fuente}
 
     def manejador(self):
         nodo = self
@@ -83,6 +102,16 @@ class CamaraPanel(Node):
                 pass  # sin una linea por cada foto
 
             def do_GET(self):
+                if self.path.startswith('/estado'):
+                    cuerpo = json.dumps(nodo.estado()).encode()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Access-Control-Allow-Origin', '*')   # el panel esta en otro puerto
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(cuerpo)))
+                    self.end_headers()
+                    self.wfile.write(cuerpo)
+                    return
                 if not self.path.startswith('/stream'):
                     self.send_error(404)
                     return
@@ -93,16 +122,18 @@ class CamaraPanel(Node):
                 enviado = None
                 try:
                     while True:
-                        with nodo.candado:
+                        # Espera la foto nueva (sin dormir de mas: no suma demora). Si en 2 s
+                        # no hay ninguna sigue de largo, para notar que se cerro la pagina.
+                        with nodo.hay_foto:
+                            nodo.hay_foto.wait_for(lambda: nodo.jpeg is not enviado, timeout=2.0)
                             jpeg = nodo.jpeg
                         if jpeg is not None and jpeg is not enviado:
                             self.wfile.write(b'--foto\r\nContent-Type: image/jpeg\r\n')
                             self.wfile.write(f'Content-Length: {len(jpeg)}\r\n\r\n'.encode())
                             self.wfile.write(jpeg + b'\r\n')
                             enviado = jpeg
-                        time.sleep(0.05)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass  # se cerro la pagina
+                except OSError:
+                    pass  # se cerro la pagina (o se cayo la conexion)
 
         return Manejador
 

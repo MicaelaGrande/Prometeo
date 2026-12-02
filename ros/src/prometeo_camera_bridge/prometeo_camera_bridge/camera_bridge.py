@@ -9,8 +9,16 @@ Publica:
 La imagen se publica sin rectificar.
 """
 
+import os
 import threading
 import time
+
+# Antes de importar cv2: ffmpeg sin buffer ni analisis largo del stream, para que el video
+# llegue con menos demora y arranque antes. Si ya hay una configuracion, se respeta.
+os.environ.setdefault(
+    'OPENCV_FFMPEG_CAPTURE_OPTIONS',
+    'fflags;nobuffer|flags;low_delay|probesize;65536|analyzeduration;0',
+)
 
 import cv2
 import numpy as np
@@ -110,7 +118,8 @@ class CameraBridge(Node):
 
             if not cap.isOpened():
                 self.get_logger().warning(
-                    'No se pudo abrir el stream. Reintentando...'
+                    'No se pudo abrir el stream (la ESP32-CAM atiende un solo '
+                    'cliente: hay otro mirando el video?). Reintentando...'
                 )
                 cap.release()
                 self.stop_event.wait(retry_seconds)

@@ -1,5 +1,7 @@
+import os
+
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, SetEnvironmentVariable
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
@@ -30,8 +32,9 @@ def generate_launch_description():
     el centrado los hace la ESP32 (firmware/micro_ros/main/seguridad.c y centrado.c).
 
     Arranca tambien el joystick Xbox (joystick:=false para no) y la camara (camara:=false
-    para no). La camara se busca sola en la red (buscar_camara.py: prueba camara_ip si se
-    pasa, y si no recorre la red buscando la que tiene la MAC camara_mac) y arranca
+    para no). La camara se busca sola en la red (buscar_camara.py: prueba camara_ip, por
+    defecto 192.168.4.1, la del hotspot de la camara, y si no recorre todas las redes de
+    esta compu buscando la que tiene la MAC camara_mac) y arranca
     camera_bridge. Botones del joystick en config/joystick_xbox.yaml.
 
     Este rosbridge no tiene permiso sobre cmd_vel: el panel maneja por cmd_vel_manual,
@@ -55,8 +58,9 @@ def generate_launch_description():
                               description='arrancar el joystick Xbox'),
         DeclareLaunchArgument('camara', default_value='true',
                               description='buscar la ESP32-CAM y mostrarla en el panel'),
-        DeclareLaunchArgument('camara_ip', default_value='',
-                              description='IP de la ESP32-CAM, si se sabe (si no, se busca)'),
+        DeclareLaunchArgument('camara_ip', default_value='192.168.4.1',
+                              description='IP de la ESP32-CAM: la fija de su hotspot. Se prueba primero; '
+                                          'si no responde, se busca en todas las redes de esta compu'),
         DeclareLaunchArgument('camara_mac', default_value='d4:e9:f4:8a:b6:69',
                               description="MAC de nuestra ESP32-CAM ('' = cualquier camara)"),
         DeclareLaunchArgument('vision', default_value='true',
@@ -150,7 +154,8 @@ def generate_launch_description():
 
     # Monitor: mira todos los topics y le manda un resumen al panel (/monitor/topicos)
     monitor = Node(package='my_robot_bringup', executable='monitor_topicos.py',
-                   name='monitor_topicos', output='screen')
+                   name='monitor_topicos', output='screen',
+                   prefix='nice -n 15')   # es lo menos importante: que no le saque CPU a la camara y la vision
     # Estado del hotspot de la ESP32-CAM: si responde y cuantos estan conectados (/camara/estado)
     estado_camara = Node(
         package='my_robot_bringup', executable='estado_camara.py', name='estado_camara',
@@ -177,7 +182,11 @@ def generate_launch_description():
         '            self.end_headers()\n'
         '        else:\n'
         '            super().do_GET()\n'
-        'h.test(HandlerClass=functools.partial(H, directory=sys.argv[2]), port=int(sys.argv[1]))\n'
+        'try:\n'
+        '    h.test(HandlerClass=functools.partial(H, directory=sys.argv[2]), port=int(sys.argv[1]))\n'
+        'except OSError as e:\n'
+        '    print(f"[web] No pude usar el puerto {sys.argv[1]} ({e}). Hay otro panel andando? "\n'
+        '          "Cerrarlo, o usar web_port:=<otro>.", flush=True)\n'
     )
     web = ExecuteProcess(
         cmd=['python3', '-c', servidor, LaunchConfiguration('web_port'), web_dir,
@@ -188,5 +197,12 @@ def generate_launch_description():
     aviso = LogInfo(msg=['Panel: http://localhost:', LaunchConfiguration('web_port'),
                          '/  (namespace "', ns, '")'])
 
-    return LaunchDescription(arguments + [rosbridge, web, aviso, monitor, relanzador,
+    # El firmware de la ESP32 habla en el dominio ROS 33 (main.c): sin el mismo dominio el
+    # panel no ve nada de lo que publica, aunque el agente micro-ROS diga que se conecto.
+    # Si ya hay un ROS_DOMAIN_ID en la terminal se respeta ese.
+    dominio = [] if os.environ.get('ROS_DOMAIN_ID') else [SetEnvironmentVariable('ROS_DOMAIN_ID', '33')]
+    aviso_dominio = LogInfo(msg=['ROS_DOMAIN_ID = ', os.environ.get('ROS_DOMAIN_ID', '33 (por defecto: el del firmware)'),
+                                 '. El agente micro-ROS tiene que usar el mismo.'])
+
+    return LaunchDescription(dominio + [aviso_dominio] + arguments + [rosbridge, web, aviso, monitor, relanzador,
                                           estado_camara, distancias] + camara + joystick)

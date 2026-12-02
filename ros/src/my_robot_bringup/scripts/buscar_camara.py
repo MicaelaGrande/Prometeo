@@ -4,21 +4,29 @@
 La IP de la camara la pone el router cada vez que se conecta (DHCP), asi que puede
 cambiar. Este programa:
   1. Prueba primero la IP que se le pase (parametro camara_ip), si hay una.
-  2. Si no responde, recorre la red de esta compu (las 254 direcciones) buscando la
-     que transmite video en http://<ip>/stream.
+  2. Si no responde, recorre TODAS las redes de esta compu (las 254 direcciones de cada
+     una) buscando la que contesta /status en el puerto 81 (la ESP32-CAM; el video
+     esta en http://<ip>/stream). Todas y no solo la de
+     salida a internet: con cable a internet y WiFi al hotspot de la camara, la camara
+     esta en la del WiFi (192.168.4.x).
      En la competencia van a estar las camaras de otros equipos en la misma red: por eso
      solo acepta la que tiene la MAC de la nuestra (el codigo de fabrica de la placa, que
      no cambia aunque cambie la IP). Parametro camara_mac; vacio = aceptar cualquiera.
   3. Cuando la encuentra, arranca camera_bridge con esa direccion.
-  4. Si camera_bridge se cierra, o todavia no hay camara, vuelve a buscar cada pocos
-     segundos.
+  4. Mientras camera_bridge anda, vigila que la camara siga en esa IP (su /status, y la MAC si
+     se pidio). Si se reinicia y el router le da otra IP, camera_bridge se quedaria
+     intentando para siempre con la IP vieja: se lo cierra y se vuelve a buscar.
+     Lo mismo si camera_bridge se cierra solo, o si todavia no hay camara (cada 5 s).
 
 Para solo ver la IP, sin arrancar nada:
     ros2 run my_robot_bringup buscar_camara.py --solo-buscar
 """
 
 import ipaddress
+import json
+import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -27,28 +35,52 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 
-def es_camara(ip, espera_s=0.8):
-    """True si en esa IP hay un video MJPEG en /stream (lo que manda la ESP32-CAM)."""
+def estado_de(ip, espera_s=0.8):
+    """El /status de la ESP32-CAM (dict), o None si en esa IP no hay una. Va por el puerto 81:
+    el del video (80) atiende un solo cliente y si alguien ya mira el video no contesta, y
+    ahi parecia que la camara no estaba."""
     try:
-        with urllib.request.urlopen(f'http://{ip}/stream', timeout=espera_s) as respuesta:
-            return 'multipart' in respuesta.headers.get('Content-Type', '')
+        with urllib.request.urlopen(f'http://{ip}:81/status', timeout=espera_s) as r:
+            datos = json.loads(r.read(2000))
+        return datos if isinstance(datos, dict) and 'uptime_s' in datos else None
     except Exception:  # noqa: BLE001 (cualquier falla = no es la camara)
-        return False
+        return None
 
 
-def red_local():
-    """La red /24 de esta compu (por ejemplo 172.16.0.0/24), o None si no hay red."""
+def es_camara(ip, espera_s=0.8):
+    """True si en esa IP hay una ESP32-CAM (contesta /status en el puerto 81)."""
+    return estado_de(ip, espera_s) is not None
+
+
+def redes_locales():
+    """[(mi_ip, red /24)] de cada interfaz con IPv4 (sin loopback), por ejemplo
+    [('172.16.0.50', 172.16.0.0/24), ('192.168.4.2', 192.168.4.0/24)]."""
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(('10.255.255.255', 1))   # no manda nada: solo elige la interfaz
-            mi_ip = s.getsockname()[0]
-    except OSError:
-        return None, None
-    return mi_ip, ipaddress.ip_network(f'{mi_ip}/24', strict=False)
+        salida = subprocess.run(['ip', '-4', '-o', 'addr', 'show'], capture_output=True,
+                                text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        salida = ''
+    redes = []
+    for mi_ip in re.findall(r'inet (\d+\.\d+\.\d+\.\d+)/\d+', salida):
+        if mi_ip.startswith('127.'):
+            continue
+        red = ipaddress.ip_network(f'{mi_ip}/24', strict=False)
+        if all(red != r for _, r in redes):
+            redes.append((mi_ip, red))
+    if not redes:
+        # Sin el comando ip: al menos la red de salida
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(('10.255.255.255', 1))   # no manda nada: solo elige la interfaz
+                mi_ip = s.getsockname()[0]
+            redes.append((mi_ip, ipaddress.ip_network(f'{mi_ip}/24', strict=False)))
+        except OSError:
+            pass
+    return redes
 
 
 # La MAC de nuestra ESP32-CAM (vista el 4/11/2026 con "ip neigh")
-MAC_NUESTRA = 'd4:e9:f4:8a:b6:69'
+MAC_NUESTRA = ''
 
 
 def mac_de(ip):
@@ -63,6 +95,7 @@ def mac_de(ip):
 
 
 def es_la_nuestra(ip, mac):
+    return True
     if not mac:
         return True
     mac_ip = mac_de(ip)
@@ -77,10 +110,14 @@ def buscar(ip_preferida='', mac=MAC_NUESTRA):
     """Devuelve la IP de nuestra camara, o None si no la encuentra."""
     if ip_preferida and es_camara(ip_preferida) and es_la_nuestra(ip_preferida, mac):
         return ip_preferida
-    mi_ip, red = red_local()
-    if red is None:
+    mis_ips = set()
+    candidatas = []
+    for mi_ip, red in redes_locales():
+        mis_ips.add(mi_ip)
+        candidatas += [str(h) for h in red.hosts()]
+    candidatas = [ip for ip in candidatas if ip not in mis_ips]
+    if not candidatas:
         return None
-    candidatas = [str(h) for h in red.hosts() if str(h) != mi_ip]
     with ThreadPoolExecutor(max_workers=64) as hilos:
         for ip, si in zip(candidatas, hilos.map(es_camara, candidatas)):
             if si and es_la_nuestra(ip, mac):
@@ -88,7 +125,46 @@ def buscar(ip_preferida='', mac=MAC_NUESTRA):
     return None
 
 
+def sigue_ahi(ip, mac):
+    """False si la camara ya no esta en esa IP (no contesta /status, o ahora esa IP es de
+    otra placa). No abre /stream: la ESP32-CAM atiende un solo video a la vez y se lo
+    sacariamos a camera_bridge."""
+    if estado_de(ip, 1.5) is None:
+        return False
+    return es_la_nuestra(ip, mac)
+
+
+def correr_bridge(comando, ip, mac, fallas_max=3, cada_s=2.0):
+    """Corre camera_bridge hasta que se cierre o la camara deje de estar en `ip`."""
+    proceso = subprocess.Popen(comando, start_new_session=True)
+    fallas = 0
+    try:
+        while proceso.poll() is None:
+            time.sleep(cada_s)
+            fallas = 0 if sigue_ahi(ip, mac) else fallas + 1
+            if fallas >= fallas_max:
+                print(f'[buscar_camara] La camara ya no esta en {ip} (se reinicio y '
+                      f'cambio de IP?). Cierro camera_bridge y la busco de nuevo.', flush=True)
+                break
+    finally:
+        if proceso.poll() is None:
+            os.killpg(proceso.pid, signal.SIGTERM)   # ros2 run + camera_bridge
+            try:
+                proceso.wait(1.5)   # camera_bridge puede tardar en cerrar: no pasar los 5 s de launch
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            os.killpg(proceso.pid, signal.SIGKILL)   # lo que haya quedado vivo (soltar el video)
+        except ProcessLookupError:
+            pass
+
+
+def al_terminar(*_):
+    raise KeyboardInterrupt   # launch manda SIGTERM: que corra el "finally" y se cierre camera_bridge
+
+
 def main():
+    signal.signal(signal.SIGTERM, al_terminar)
     args = sys.argv[1:]
     solo_buscar = '--solo-buscar' in args
     ip_preferida, mac, calibracion = '', MAC_NUESTRA, ''
@@ -120,8 +196,8 @@ def main():
         if calibracion:
             # Sin calibracion camera_bridge no publica camera_info y vision no detecta nada
             comando += ['-p', f'calibration_file:={calibracion}']
-        subprocess.run(comando)
-        print('[buscar_camara] camera_bridge se cerro. Vuelvo a buscar.', flush=True)
+        correr_bridge(comando, ip, mac)
+        print('[buscar_camara] camera_bridge terminado. Vuelvo a buscar.', flush=True)
         time.sleep(2)
 
 

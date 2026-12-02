@@ -82,7 +82,13 @@ class MonitorTopicos(Node):
         p = {nombre: self.declare_parameter(nombre, valor).value for nombre, valor in [
             ('periodo_s', 1.0), ('buscar_cada_s', 2.0), ('ventana_s', 3.0),
             ('max_elementos', 8), ('max_texto', 120), ('max_campos', 40),
-            ('ignorar', [TOPIC_RESUMEN, '/rosout', '/parameter_events'])]}
+            ('ignorar', [TOPIC_RESUMEN, '/rosout', '/parameter_events',
+                         '/clock', '/joint_states', '/tf', '/tf_static']),   # solo ruido de alta frecuencia
+            # Imagenes y nubes: cada mensaje pesa cientos de KB. Solo recibirlas ya le comia
+            # un nucleo entero a este nodo y dejaba sin CPU a la vision y a la camara (sus fps
+            # caian a 1-2). El video del panel tiene su propio estado (camara_panel /estado).
+            ('tipos_pesados', ['sensor_msgs/msg/Image', 'sensor_msgs/msg/CompressedImage',
+                               'sensor_msgs/msg/PointCloud2'])]}
         self.p = p
         self.vigilados = {}     # nombre -> Vigilado
         self.suscripciones = []
@@ -109,6 +115,8 @@ class MonitorTopicos(Node):
     def buscar(self):
         for nombre, tipos in self.get_topic_names_and_types():
             if nombre in self.vigilados or nombre in self.p['ignorar'] or not tipos:
+                continue
+            if tipos[0] in self.p['tipos_pesados']:
                 continue
             try:
                 clase = get_message(tipos[0])

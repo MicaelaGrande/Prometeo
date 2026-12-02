@@ -14,6 +14,7 @@ y lo publica en /camara/estado (String con JSON), agregando:
 """
 
 import json
+import threading
 import urllib.error
 import urllib.request
 
@@ -21,6 +22,8 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import String
+
+import buscar_camara   # el mismo buscador que usa el video (esta en esta carpeta)
 
 
 class EstadoCamara(Node):
@@ -32,6 +35,8 @@ class EstadoCamara(Node):
         periodo_s = self.declare_parameter('periodo_s', 2.0).value
         self.pub = self.create_publisher(String, '/camara/estado', 10)
         self.respondia = None
+        self.fallas = 0
+        self.buscando = False
         self.create_timer(periodo_s, self.preguntar)
 
     def preguntar(self):
@@ -48,6 +53,23 @@ class EstadoCamara(Node):
                 self.get_logger().warning(f'La ESP32-CAM no responde ({estado["error"]})')
             self.respondia = estado['responde']
         self.pub.publish(String(data=json.dumps(estado)))
+        # Si no contesta varias veces seguidas puede haber cambiado de IP: buscarla de nuevo
+        # (en otro hilo, la barrida tarda varios segundos)
+        self.fallas = 0 if estado['responde'] else self.fallas + 1
+        if self.fallas >= 3 and not self.buscando:
+            self.buscando = True
+            threading.Thread(target=self.rebuscar, daemon=True).start()
+
+    def rebuscar(self):
+        try:
+            ip = buscar_camara.buscar()
+            if ip:
+                url = f'http://{ip}:81/status'
+                if url != self.url:
+                    self.get_logger().info(f'La camara ahora esta en {ip}')
+                    self.url = url
+        finally:
+            self.buscando = False
 
 
 def main():

@@ -182,7 +182,7 @@
 <main>
   <!-- ===================== Camara ===================== -->
   <div class="card z-camara"><h2>Cámara <span class="espacio"></span>
-      <span class="nota" style="text-transform:none;letter-spacing:0">servo <b id="cam-ang">90°</b> · <kbd>E</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
+      <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>E</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
     <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
     <div class="renglon" id="vision">Visión: —</div>
     <div class="renglon" id="hotspot">Hotspot: —</div>
@@ -555,11 +555,33 @@ function mostrarVision(dets) {
 // ===================== Camara =====================
 function camaraGrande(si) { $("cam-caja").classList.toggle("grande", si); }
 $("cam-caja").onclick = () => camaraGrande(!$("cam-caja").classList.contains("grande"));
-let camaraOk = false;
-function conectarCamara() { $("cam").src = CAM_URL + "?t=" + Date.now(); }
-$("cam").onload = () => { $("cam-sin").style.display = "none"; camaraOk = true; };
-$("cam").onerror = () => { $("cam-sin").style.display = "grid"; camaraOk = false; setTimeout(conectarCamara, 3000); };
+let camaraOk = false, imgError = false, camaraFresca = false, camFps = 0;
+const CAM_ESTADO = CAM_URL.replace(/\/stream$/, "/estado");
+function conectarCamara() { imgError = false; $("cam").src = CAM_URL + "?t=" + Date.now(); }
+function pintarCamara() {
+  camaraOk = !imgError && camaraFresca;
+  $("cam-sin").style.display = camaraOk ? "none" : "grid";
+  $("cam-fps").textContent = camaraFresca ? `${camFps.toFixed(1)} fps` : "sin video";
+}
+$("cam").onload = pintarCamara;
+$("cam").onerror = () => { imgError = true; pintarCamara(); };
+// Un video MJPEG que se congela no da error: se mira cada segundo en camara_panel hace cuanto
+// llego la ultima foto. Si hay fotos nuevas y el <img> esta muerto o congelado, se reconecta.
+let camaraEstabaFresca = false, camFallas = 0;
+async function vigilarCamara() {
+  try {
+    const r = await fetch(CAM_ESTADO, { cache: "no-store", signal: AbortSignal.timeout(2000) });
+    const e = await r.json();
+    camaraFresca = e.edad_s !== null && e.edad_s < 3;
+    camFps = e.fps || 0;
+    camFallas = 0;
+  } catch { camaraFresca = false; camFps = 0; camFallas++; }
+  if (camaraFresca && (imgError || !camaraEstabaFresca)) conectarCamara();
+  camaraEstabaFresca = camaraFresca;
+  pintarCamara();
+}
 conectarCamara();
+setInterval(vigilarCamara, 1000);
 
 // ===================== Luces de la barra =====================
 function luz(texto, estado, ayuda) { return `<span class="luz ${estado}" title="${ayuda || ""}">● ${texto}</span>`; }
@@ -579,7 +601,7 @@ function pintarLuces() {
     luz("ESP32", vivo(T.estadoMot, VIVO_MS.esp) ? "ok" : "mal", "estado_motores"),
     luz("Ultrasonidos", vivo(T.distancias, VIVO_MS.distancias) ? "ok" : "mal", "distancias"),
     hotspot,
-    luz("Cámara", camaraOk ? "ok" : "mal", CAM_URL),
+    luz("Cámara", camaraOk ? (camFps >= 5 ? "ok" : "medio") : "mal", `${CAM_URL} · ${camFps.toFixed(1)} fps`),
     luz("Visión", vivo(T.deteccion, VIVO_MS.vision) ? "ok" : "apagado", "/vision/detections"),
     luz("IMU", luzImu(), T.imuEstado),
     luz("Joystick", vivo(T.joy, VIVO_MS.joy) ? "ok" : "apagado", T.joy),
