@@ -44,6 +44,13 @@
 #
 # La orientacion para tomar_salida es la del aviso del lugar, no la de ese momento:
 # /mover publica la salida antes de girar, pero asi no depende del orden.
+#
+# Anclar (parametro anclar, prendido): /odom acumula error (en Gazebo ~50 cm en una
+# vuelta). Cuando reconoce un lugar ya anotado, sin dudas (un solo parecido), corrige la
+# posicion del mover: le suma lo que se corrio el aviso respecto del lugar guardado.
+#   corrimiento = lugar guardado - aviso;  posicion nueva = posicion de ahora + corrimiento
+# Se suma a la posicion de ahora (odom_laberinto) y no se pone la del lugar, porque el
+# robot pudo moverse un poco desde que el detector aviso. La orientacion no se toca.
 
 import json
 import math
@@ -87,7 +94,10 @@ class NodoMapeo(Node):
     def __init__(self):
         super().__init__('mapeo')
         margen_m = self.declare_parameter('margen_m', 0.30).value
-        self.libreta = Libreta(margen_m)
+        margen_camino_m = self.declare_parameter('margen_camino_m', 1.0).value
+        self.anclar = self.declare_parameter('anclar', True).value
+        self.pose_ahora = None    # la ultima de odom_laberinto (para anclar)
+        self.libreta = Libreta(margen_m, margen_camino_m=margen_camino_m)
         self.orientacion = None   # la del ultimo aviso
         self.activo = False       # solo trabaja en automatico (la llave arranca en MANUAL)
         self.hora_inicio = None   # cuando arranco la ronda en automatico (para la largada)
@@ -108,6 +118,7 @@ class NodoMapeo(Node):
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Empty, '/decision/explorar', self.al_pedir_explorar, 10)
         self.create_subscription(Empty, '/decision/retomar', self.al_retomar, 10)
+        self.create_subscription(Odometry, 'odom_laberinto', self.al_moverse, 10)
         self.pub_libreta = self.create_publisher(String, 'mapeo/libreta', guardado)
         self.mover = ActionClient(self, Mover, '/mover')
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
@@ -127,9 +138,22 @@ class NodoMapeo(Node):
         hoja, es_nuevo = self.libreta.anotar(
             aviso.tipo, aviso.x, aviso.y, aviso.orientacion, list(aviso.salidas), self.ahora())
         salidas = ', '.join(f'{s.direccion} {s.estado}' for s in hoja.salidas)
+        if self.libreta.aviso:
+            self.get_logger().warning('Libreta: ' + self.libreta.aviso)
+            self.libreta.aviso = ''
+        if self.libreta.sigue_en_el_mismo:
+            self.get_logger().info(
+                f'Sigo en el {hoja.numero}: el detector lo volvio a avisar al salir. '
+                f'No lo anoto de nuevo ni anclo [{salidas}]')
+            self.publicar()
+            if self.volviendo is not None:
+                self.dar_paso(hoja, aviso.orientacion)
+            return
         self.get_logger().info(
             f'{"Lugar NUEVO" if es_nuevo else "Ya estuve en el"} {hoja.numero}: '
             f'{hoja.tipo} ({hoja.x:.2f}, {hoja.y:.2f}) [{salidas}]')
+        if not es_nuevo:
+            self.anclar_en(hoja, aviso)
         self.publicar()
         if self.volviendo is not None:
             self.dar_paso(hoja, aviso.orientacion)
@@ -331,6 +355,26 @@ class NodoMapeo(Node):
             fin = Volver.Result.BLOQUEADA
         if self.fin_volver is not None and not self.fin_volver.done():
             self.fin_volver.set_result(fin)
+
+    def al_moverse(self, odom):
+        self.pose_ahora = odom.pose.pose
+
+    def anclar_en(self, hoja, aviso):
+        """Corrige la posicion del mover con la del lugar reconocido (ver arriba)."""
+        if not self.anclar or self.pose_ahora is None:
+            return
+        if not self.libreta.reconocido_sin_dudas:
+            self.get_logger().info(f'No anclo en el {hoja.numero}: no es seguro '
+                                   '(lo vi con otra forma, o hay mas de un parecido)')
+            return
+        dx, dy = hoja.x - aviso.x, hoja.y - aviso.y
+        mensaje = Odometry()
+        mensaje.pose.pose.position.x = self.pose_ahora.position.x + dx
+        mensaje.pose.pose.position.y = self.pose_ahora.position.y + dy
+        mensaje.pose.pose.orientation = self.pose_ahora.orientation
+        self.pub_posicion.publish(mensaje)
+        self.get_logger().info(
+            f'Anclo en el {hoja.numero}: corrijo la posicion {dx * 100:+.0f}, {dy * 100:+.0f} cm')
 
     def poner_posicion_en_la_largada(self):
         """La posicion de laberinto vuelve a (0, 0) mirando al norte, como al arrancar.

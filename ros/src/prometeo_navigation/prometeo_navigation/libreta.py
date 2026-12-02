@@ -150,10 +150,22 @@ class Libreta:
     norte", asi el primer lugar queda unido a la largada como cualquier otro tramo.
     """
 
-    def __init__(self, margen_m=0.30):
+    def __init__(self, margen_m=0.30, segundos_mismo_lugar=8.0, margen_camino_m=1.0):
         # Cuanto se puede equivocar /odom: dos avisos a menos de esto pueden ser el
         # mismo lugar. Se ajusta probando (el robot real patina al girar).
         self.margen_m = margen_m
+        # Si el detector avisa el MISMO lugar que se esta dejando antes de esto, el robot
+        # sigue en el cruce (lo vio de nuevo al salir): no es haber llegado (ver anotar).
+        self.segundos_mismo_lugar = segundos_mismo_lugar
+        self.sigue_en_el_mismo = False
+        # Si sale por una salida que ya sabe a donde lleva, el lugar al que llega es ese,
+        # aunque la posicion este corrida hasta esto (ver anotar).
+        self.margen_camino_m = margen_camino_m
+        self.aviso = ''             # algo raro para el log de mapeo (mapeo lo vacia)
+        # Cuando estuvo por ultima vez en cada lugar (numero -> orden de llegada). Lo usa
+        # Exploracion para ir primero al lugar con pendientes visitado mas recientemente.
+        self.visitas = 0
+        self.ultima_visita = {}
         # La largada: no esta en self.lugares, porque esos son los que avisa el
         # detector y los que se buscan por posicion (buscar). Si estuviera, una curva
         # cerca del arranque se podria confundir con la largada.
@@ -162,6 +174,7 @@ class Libreta:
         self.actual = None          # la hoja del lugar donde esta el robot
         self.saliendo_por = None    # la Salida que tomo y todavia no llego a otro lugar
         self.hora_salida = None     # cuando la tomo (para medir el tramo)
+        self.reconocido_sin_dudas = False   # el ultimo anotar() tenia un solo parecido
         self.arrancar()
 
     def todas_las_hojas(self):
@@ -198,7 +211,37 @@ class Libreta:
         direcciones = [direccion_de_salida(orientacion, s) for s in salidas]
         de_donde_vino = direccion_de_salida(orientacion, Mover.Goal.VUELTA)
 
-        hoja = self.buscar(x, y, set(direcciones) | {de_donde_vino})
+        todas = set(direcciones) | {de_donde_vino}
+        # 1. Por el camino: salio por una salida que ya recorrio y sabe a que lugar lleva.
+        #    Llego ahi, aunque /odom se haya corrido mas que margen_m (hasta margen_camino_m)
+        #    o el detector lo vea con una salida de mas o de menos.
+        hoja = self._por_el_camino(x, y, todas, de_donde_vino)
+        if hoja is not None:
+            self.reconocido_sin_dudas = {s.direccion for s in hoja.salidas} == todas
+            self._sumar_salidas(hoja, todas)
+            parecidos = [hoja]
+        else:
+            # 2. Por la posicion y la forma
+            parecidos = self.parecidos(x, y, todas)
+            hoja = self._mas_cercano(parecidos, x, y)
+            # Para anclar la posicion: solo si lo reconocio sin dudas (misma forma y un
+            # unico parecido). Uno compatible (ver abajo) no ancla.
+            self.reconocido_sin_dudas = len(parecidos) == 1
+        if hoja is None:
+            hoja = self._mas_cercano(self.compatibles(x, y, todas, de_donde_vino), x, y)
+            if hoja is not None:
+                self._sumar_salidas(hoja, todas)
+        # El detector volvio a avisar el lugar que recien deja (todavia esta en el
+        # cruce): no llego a ningun lado. No se une (la salida no quedo recorrida, sigue
+        # pendiente) y no se ancla. Si no, la salida quedaba "probada, lleva a si mismo"
+        # sin haberla recorrido nunca. Rodear una isla y volver tarda mucho mas.
+        self.sigue_en_el_mismo = (
+            hoja is not None and hoja is self.actual and self.saliendo_por is not None
+            and ahora_s is not None and self.hora_salida is not None
+            and ahora_s - self.hora_salida < self.segundos_mismo_lugar)
+        if self.sigue_en_el_mismo:
+            self.reconocido_sin_dudas = False
+            return hoja, False
         es_nuevo = hoja is None
         if es_nuevo:
             atras = Salida(de_donde_vino, PROBADA)
@@ -207,6 +250,8 @@ class Libreta:
             self.lugares.append(hoja)
         self._unir(hoja, de_donde_vino, ahora_s)
         self.actual = hoja
+        self.visitas += 1
+        self.ultima_visita[hoja.numero] = self.visitas
         return hoja, es_nuevo
 
     def tomar_salida(self, orientacion, salida, ahora_s=None):
@@ -239,13 +284,21 @@ class Libreta:
         if ahora_s is not None and self.hora_salida is not None:
             segundos = ahora_s - self.hora_salida
         self.saliendo_por.estado = PROBADA     # ahora si: la recorrio entera
-        self.saliendo_por.lleva_a = hoja.numero
-        self.saliendo_por.segundos = segundos
+        # Nunca se pisa un camino que ya se conocia: si se pierde, la libreta queda
+        # partida y no sabe volver a la largada.
+        if self.saliendo_por.lleva_a is None:
+            self.saliendo_por.lleva_a = hoja.numero
+            self.saliendo_por.segundos = segundos
+        elif self.saliendo_por.lleva_a != hoja.numero:
+            self.aviso = (f'la salida {self.saliendo_por.direccion} del {anterior.numero} ya '
+                          f'llevaba al {self.saliendo_por.lleva_a}: no la cambio por el '
+                          f'{hoja.numero}')
         for camino in hoja.salidas:
             if camino.direccion == de_donde_vino:
                 camino.estado = PROBADA
-                camino.lleva_a = anterior.numero
-                camino.segundos = segundos      # el mismo tramo, al reves
+                if camino.lleva_a is None:
+                    camino.lleva_a = anterior.numero
+                    camino.segundos = segundos      # el mismo tramo, al reves
         self.saliendo_por = None
 
     def buscar(self, x, y, direcciones):
@@ -257,10 +310,69 @@ class Libreta:
           confunde con otro lugar cercano que tiene otra forma.
         Si hay varios, el mas cercano.
         """
-        candidatos = [
-            hoja for hoja in self.lugares
-            if math.hypot(hoja.x - x, hoja.y - y) <= self.margen_m
-            and {s.direccion for s in hoja.salidas} == direcciones]
+        return self._mas_cercano(self.parecidos(x, y, direcciones), x, y)
+
+    def _por_el_camino(self, x, y, direcciones, de_donde_vino):
+        """El lugar al que lleva la salida que esta recorriendo, si ya lo sabe y encaja.
+
+        Encaja = tiene la salida por donde llego, la forma es la misma o con una salida
+        de mas o de menos, y esta a menos de margen_camino_m. Si no encaja, anota un aviso
+        y devuelve None (se busca como siempre).
+        """
+        camino = self.saliendo_por
+        if camino is None or camino.lleva_a is None or camino.lleva_a == LARGADA:
+            return None
+        destino = next((h for h in self.lugares if h.numero == camino.lleva_a), None)
+        if destino is None:
+            return None
+        suyas = {s.direccion for s in destino.salidas}
+        encaja = (de_donde_vino in suyas
+                  and (suyas <= direcciones or direcciones <= suyas)
+                  and math.hypot(destino.x - x, destino.y - y) <= self.margen_camino_m)
+        if not encaja:
+            self.aviso = (f'esta salida llevaba al {destino.numero}, pero lo que veo no encaja '
+                          f'(salidas {sorted(direcciones)} contra {sorted(suyas)}, a '
+                          f'{math.hypot(destino.x - x, destino.y - y):.2f} m)')
+            return None
+        return destino
+
+    def parecidos(self, x, y, direcciones):
+        """Todos los lugares anotados que coinciden en posicion (con el margen) y forma."""
+        return [hoja for hoja in self.lugares
+                if math.hypot(hoja.x - x, hoja.y - y) <= self.margen_m
+                and {s.direccion for s in hoja.salidas} == direcciones]
+
+    def compatibles(self, x, y, direcciones, de_donde_vino):
+        """Lugares en la misma posicion con una salida de mas o de menos.
+
+        El detector a veces no ve una salida (una bifurcacion que sale curva, segun
+        de donde llega). Si en el margen hay un lugar cuyas salidas contienen a las
+        del aviso, o al reves, es el mismo lugar visto distinto. Tiene que tener la
+        salida por donde llego (por ahi se une). Los callejones (una sola salida) no
+        cuentan: estarian contenidos en cualquier lugar cercano.
+        """
+        if len(direcciones) < 2:
+            return []
+        resultado = []
+        for hoja in self.lugares:
+            suyas = {s.direccion for s in hoja.salidas}
+            if (len(suyas) >= 2 and de_donde_vino in suyas
+                    and (suyas <= direcciones or direcciones <= suyas)
+                    and math.hypot(hoja.x - x, hoja.y - y) <= self.margen_m):
+                resultado.append(hoja)
+        return resultado
+
+    @staticmethod
+    def _sumar_salidas(hoja, direcciones):
+        """Agrega las salidas que esta vez vio y antes no, todavia sin probar."""
+        suyas = {s.direccion for s in hoja.salidas}
+        for direccion in sorted(direcciones - suyas):
+            hoja.salidas.append(Salida(direccion))
+        if len(hoja.salidas) >= 3 and hoja.tipo == 'curva':
+            hoja.tipo = 'bifurcacion'
+
+    @staticmethod
+    def _mas_cercano(candidatos, x, y):
         if not candidatos:
             return None
         return min(candidatos, key=lambda hoja: math.hypot(hoja.x - x, hoja.y - y))

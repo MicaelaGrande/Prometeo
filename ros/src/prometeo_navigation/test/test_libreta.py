@@ -174,6 +174,61 @@ def test_si_hay_dos_parecidos_elige_el_mas_cercano():
     assert hoja.numero == 2
 
 
+def test_reconocido_con_un_solo_parecido_es_sin_dudas():
+    libreta = Libreta(margen_m=0.30)
+    libreta.anotar('curva', 0.0, 0.0, 0.0, [AvisoLugar.IZQUIERDA])
+    _, es_nuevo = libreta.anotar('curva', 0.2, 0.0, 0.0, [AvisoLugar.IZQUIERDA])
+    assert not es_nuevo and libreta.reconocido_sin_dudas
+
+
+def test_con_dos_parecidos_no_es_sin_dudas():
+    # para anclar la posicion: si hay dos candidatos no se sabe cual es
+    libreta = Libreta(margen_m=0.30)
+    lejos, _ = libreta.anotar('curva', 0.0, 0.0, 0.0, [AvisoLugar.IZQUIERDA])
+    libreta.lugares.append(Lugar(2, 0.4, 0.0, 'curva', list(lejos.salidas)))
+    _, es_nuevo = libreta.anotar('curva', 0.2, 0.0, 0.0, [AvisoLugar.IZQUIERDA])
+    assert not es_nuevo and not libreta.reconocido_sin_dudas
+
+
+def test_bifurcacion_vista_como_curva_es_el_mismo_lugar():
+    # La primera vez una T {oeste, este, sur}; la segunda, llegando desde el este
+    # (mirando al oeste), el detector no ve adelante y avisa curva a la izquierda (sur).
+    libreta = Libreta(margen_m=0.30)
+    primera, _ = libreta.anotar('bifurcacion', 1.0, 1.0, 0.0,
+                                [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    otra_vez, es_nuevo = libreta.anotar('curva', 1.1, 1.0, math.pi / 2, [AvisoLugar.IZQUIERDA])
+    assert not es_nuevo and otra_vez is primera
+    assert not libreta.reconocido_sin_dudas          # forma distinta: no ancla
+    assert {s.direccion for s in primera.salidas} == {OESTE, ESTE, SUR}
+
+
+def test_curva_vista_despues_como_bifurcacion_suma_la_salida():
+    libreta = Libreta(margen_m=0.30)
+    curva, _ = libreta.anotar('curva', 1.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA])   # oeste, sur
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 1.05, 1.0, 0.0,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])
+    assert not es_nuevo and hoja is curva
+    assert hoja.tipo == 'bifurcacion'
+    nueva = [s for s in hoja.salidas if s.direccion == NORTE]
+    assert len(nueva) == 1 and nueva[0].estado == PENDIENTE
+
+
+def test_callejon_cerca_de_un_lugar_no_se_confunde():
+    libreta = Libreta(margen_m=0.30)
+    libreta.anotar('bifurcacion', 1.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    _, es_nuevo = libreta.anotar('callejon', 1.1, 1.0, 0.0, [])
+    assert es_nuevo
+
+
+def test_compatible_sin_la_salida_por_donde_llego_es_otro():
+    # el lugar guardado no tiene salida al sur: no pudo haber llegado desde ahi
+    libreta = Libreta(margen_m=0.30)
+    libreta.lugares.append(Lugar(1, 1.0, 1.0, 'curva', [Salida(NORTE), Salida(ESTE)]))
+    _, es_nuevo = libreta.anotar('bifurcacion', 1.0, 1.0, 0.0,
+                                 [AvisoLugar.ADELANTE, AvisoLugar.DERECHA])   # vino del sur
+    assert es_nuevo
+
+
 # ===== Tomar una salida y unir los lugares =====
 
 def test_tomar_salida_no_la_marca_probada_hasta_llegar():
@@ -216,6 +271,54 @@ def test_tomar_una_salida_que_no_existe_no_hace_nada():
     libreta = Libreta()
     libreta.anotar('curva', 0.0, 0.0, 0.0, [AvisoLugar.IZQUIERDA])
     assert libreta.tomar_salida(0.0, AvisoLugar.DERECHA) is None
+
+
+def test_avisar_el_mismo_lugar_al_salir_no_lo_une_consigo_mismo():
+    # Sale de la T por el oeste y a los 3 s el detector la vuelve a avisar (sigue en el
+    # cruce, ahora mirando al oeste): la salida oeste NO queda probada hacia si misma.
+    libreta = Libreta()
+    t, _ = libreta.anotar('bifurcacion', 1.0, 1.0, 0.0,
+                          [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA], ahora_s=10.0)
+    libreta.tomar_salida(0.0, AvisoLugar.IZQUIERDA, ahora_s=12.0)           # oeste
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 1.0, 1.15, math.pi / 2,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE], ahora_s=15.0)
+    assert hoja is t and not es_nuevo
+    assert libreta.sigue_en_el_mismo and not libreta.reconocido_sin_dudas
+    oeste = [s for s in t.salidas if s.direccion == OESTE][0]
+    assert oeste.estado == PENDIENTE and oeste.lleva_a is None
+    assert libreta.saliendo_por is oeste                     # sigue saliendo por ahi
+
+
+def test_por_un_camino_conocido_llega_al_lugar_que_ya_sabe():
+    # Como la curva 2 de Gazebo: va de 2 a 3, vuelve de 3 por el mismo camino y /odom
+    # se corrio 60 cm (mas que el margen) y encima el detector la ve con una salida de mas.
+    libreta = Libreta(margen_m=0.30)
+    dos, _ = libreta.anotar('curva', 0.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA])      # 2: oeste
+    libreta.tomar_salida(0.0, AvisoLugar.IZQUIERDA)                             # al oeste
+    tres, _ = libreta.anotar('bifurcacion', -1.0, 1.0, math.pi / 2,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])          # 3
+    libreta.tomar_salida(math.pi / 2, Mover.Goal.VUELTA)                                # vuelve al este
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 0.6, 1.0, -math.pi / 2,
+                                    [AvisoLugar.DERECHA, AvisoLugar.ADELANTE])    # mal visto
+    assert hoja is dos and not es_nuevo
+    assert not libreta.reconocido_sin_dudas                  # forma distinta: no ancla
+    este = [s for s in tres.salidas if s.direccion == ESTE][0]
+    assert este.lleva_a == dos.numero                         # el camino sigue entero
+
+
+def test_nunca_pisa_un_camino_que_ya_conocia():
+    libreta = Libreta(margen_m=0.30)
+    dos, _ = libreta.anotar('curva', 0.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA])
+    libreta.tomar_salida(0.0, AvisoLugar.IZQUIERDA)
+    tres, _ = libreta.anotar('bifurcacion', -1.0, 1.0, math.pi / 2,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    libreta.tomar_salida(math.pi / 2, Mover.Goal.VUELTA)
+    # llega a algo que no encaja con el 2 (muy lejos): lo anota, pero el camino al 2 queda
+    otro, es_nuevo = libreta.anotar('curva', 3.0, 1.0, -math.pi / 2, [AvisoLugar.DERECHA])
+    assert es_nuevo
+    este = [s for s in tres.salidas if s.direccion == ESTE][0]
+    assert este.lleva_a == dos.numero
+    assert libreta.aviso
 
 
 def test_rodear_una_isla_marca_probado_el_camino_de_vuelta():
