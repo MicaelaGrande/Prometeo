@@ -94,6 +94,12 @@
                    margin-top: 8px; padding: 8px 10px; background: #10141c; border: 1px solid var(--line); border-radius: 8px; }
   .decision-caja > small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
   .decision-caja .grande-d { font: 800 18px ui-monospace, monospace; }
+  .decisiones { font: 12px ui-monospace, monospace; height: 190px; overflow-y: auto; margin-top: 6px;
+                 padding: 4px 8px; background: #10141c; border: 1px solid var(--line); border-radius: 8px; }
+  .decisiones div { white-space: pre-wrap; padding: 1px 0; border-bottom: 1px solid #ffffff08; }
+  .decisiones .hora { color: var(--muted); }
+  .decisiones .quien { display: inline-block; min-width: 76px; font-weight: 800; }
+  .decisiones .warn { color: #ffd98a; } .decisiones .error { color: #ffb0b0; font-weight: 700; }
   .bolita { display: inline-block; padding: 1px 9px; border-radius: 999px; border: 1px solid; font-size: 12px; margin-right: 4px; }
   .titular { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
   .titular .que { font-size: 17px; font-weight: 800; }
@@ -235,6 +241,9 @@
       <small>Colores</small><span id="d-colores">—</span>
       <small>Último lugar</small><span id="d-lugar" class="nota">todavía ninguno</span>
     </div>
+    <div class="fila" style="margin-top:8px"><span class="nota">Decisiones (lo que escriben detector, mapeo, decisión y mover; lo último arriba)</span>
+      <span class="espacio"></span><button class="boton-chico" id="b-limpiar-dec">Limpiar</button></div>
+    <div class="decisiones" id="decisiones"></div>
     <div class="ayuda">
       <p><b>Qué es esto:</b> el robot visto desde arriba, dentro del pasillo que ven los ultrasonidos. Arriba es adelante del robot.</p>
       <p><b>Cuando gira:</b> gira el dibujo del robot (con la IMU, o estimado con la orden si no hay IMU). Al terminar el giro se vuelve a enderezar y el pasillo nuevo aparece alrededor.</p>
@@ -356,7 +365,7 @@ const T = {
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
   deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
-  relanzador: P + "/relanzador/estado",
+  relanzador: P + "/relanzador/estado", rosout: "/rosout",
   imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
 };
 const TIPOS = {
@@ -369,7 +378,7 @@ const TIPOS = {
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
   [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
-  [T.estadoMover]: "std_msgs/msg/String",
+  [T.estadoMover]: "std_msgs/msg/String", [T.rosout]: "rcl_interfaces/msg/Log",
 };
 const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
@@ -402,6 +411,31 @@ $("b-descargar").onclick = () => {
   a.download = `registro_prometeo_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
   a.click(); URL.revokeObjectURL(a.href);
 };
+
+// ===================== Decisiones (de /rosout) =====================
+// Los nodos ya escriben en su registro por que hacen cada cosa; aca se muestran
+// solo los de la autonomia. El nombre puede venir con namespace ("ns.mover").
+const QUIEN = {
+  detector_lugares: ["DETECTOR", "#c9a0ff"], mapeo: ["MAPEO", "#7dffb0"],
+  decision: ["DECISIÓN", "#ffb86b"], mover: ["MOVER", "#9cc0ff"],
+};
+const SIN_REPETIR = /sin encoders/;   // avisos que se repiten: solo el primero
+const yaVistos = new Set();
+function anotarDecision(log) {
+  const nodo = (log.name || "").split(".").pop();
+  const q = QUIEN[nodo];
+  if (!q) return;
+  const texto = log.msg || "";
+  if (SIN_REPETIR.test(texto)) { if (yaVistos.has(nodo + texto)) return; yaVistos.add(nodo + texto); }
+  registro.push(`${new Date().toISOString()}  [${q[0]}] ${texto}`);
+  const d = document.createElement("div");
+  if (log.level >= 40) d.className = "error"; else if (log.level >= 30) d.className = "warn";
+  d.innerHTML = `<span class="hora">${new Date().toLocaleTimeString()}</span> <span class="quien" style="color:${q[1]}">${q[0]}</span> `;
+  d.append(texto);
+  const caja = $("decisiones"); caja.prepend(d);
+  while (caja.children.length > 400) caja.lastChild.remove();
+}
+$("b-limpiar-dec").onclick = () => { $("decisiones").replaceChildren(); yaVistos.clear(); };
 
 // ===================== rosbridge =====================
 let ws = null, reintento = 1000;
@@ -479,6 +513,7 @@ function recibir(topic, msg) {
       if (msg.data !== R.relanzador) anotar(`Autonomía: ${NOMBRE_RELANZADOR[msg.data] || msg.data}`,
                                             msg.data === "SE_CERRO_SOLA" ? "freno" : "");
       R.relanzador = msg.data; break;
+    case T.rosout: anotarDecision(msg); break;
     case T.monitor: if (!congelado) { try { recibirMonitor(JSON.parse(msg.data)); } catch (e) {} } break;
   }
 }

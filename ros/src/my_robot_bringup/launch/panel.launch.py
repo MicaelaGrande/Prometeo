@@ -85,7 +85,7 @@ def generate_launch_description():
         " '/camara/cmd', '/imu/angulo', '/imu/estado', '/imu/calibrar', '/imu/poner_cero',"
         " '/relanzador/estado']]"
         " + ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',"
-        " '/decision/estado', '/camara/estado', '/monitor/topicos']) + ']'",
+        " '/decision/estado', '/camara/estado', '/monitor/topicos', '/rosout']) + ']'",
     ])
 
     rosbridge = Node(
