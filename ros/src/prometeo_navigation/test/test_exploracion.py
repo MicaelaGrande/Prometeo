@@ -91,6 +91,40 @@ def test_isla_no_repite_la_vuelta_y_vuelve_al_camino_pendiente():
     assert eleccion in (Mover.Goal.VUELTA, AvisoLugar.IZQUIERDA)   # oeste o norte
 
 
+def test_termina_la_zona_antes_de_volver_a_una_bifurcacion_vieja():
+    # Como en Gazebo: V (vieja, cerca) tiene un pendiente; despues rodea una isla y en
+    # el camino deja un pendiente en R (reciente). Al volver a la entrada E, aunque V
+    # este a menos lugares, va hacia R.
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA])  # V
+    libreta.tomar_salida(NORTE, AvisoLugar.ADELANTE)                         # V oeste pendiente
+    libreta.anotar('bifurcacion', 0.0, 1.0, NORTE,
+                   [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])              # E: oeste y norte
+    libreta.tomar_salida(NORTE, AvisoLugar.IZQUIERDA)                        # al oeste
+    libreta.anotar('curva', -1.0, 1.0, OESTE, [AvisoLugar.DERECHA])          # B: al norte
+    libreta.tomar_salida(OESTE, AvisoLugar.DERECHA)
+    libreta.anotar('bifurcacion', -1.0, 2.0, NORTE,
+                   [AvisoLugar.ADELANTE, AvisoLugar.DERECHA])                # R: norte y este
+    libreta.tomar_salida(NORTE, AvisoLugar.DERECHA)                          # al este (norte queda)
+    libreta.anotar('curva', 0.0, 2.0, ESTE, [AvisoLugar.DERECHA])            # C: al sur
+    libreta.tomar_salida(ESTE, AvisoLugar.DERECHA)
+    e, es_nuevo = libreta.anotar('bifurcacion', 0.0, 1.05, SUR,
+                                 [AvisoLugar.DERECHA, AvisoLugar.ADELANTE])  # E desde el norte
+    assert not es_nuevo and e.numero == 2
+    # V esta a 1 lugar (por el sur); R a 2 (por el oeste via B, o por el norte via C).
+    # Elige R: oeste (mirando al sur es la derecha) o norte (media vuelta). Nunca el sur.
+    assert elegir_salida(libreta, SUR) in (AvisoLugar.DERECHA, Mover.Goal.VUELTA)
+
+
+def test_sin_pendientes_se_vuelve_aunque_haya_otra_salida():
+    # Curva con todo probado: no sigue de largo, da media vuelta (decidido por Micaela)
+    libreta = Libreta()
+    libreta.anotar('curva', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA])
+    for s in libreta.actual.salidas:
+        s.estado = 'probada'
+    assert elegir_salida(libreta, NORTE) == Mover.Goal.VUELTA
+
+
 def test_sin_nada_pendiente_en_toda_la_libreta_da_media_vuelta():
     libreta = Libreta()
     libreta.anotar('curva', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA])

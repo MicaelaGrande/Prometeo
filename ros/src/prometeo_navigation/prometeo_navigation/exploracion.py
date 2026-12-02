@@ -4,9 +4,14 @@
 # Son solo cuentas sobre la libreta, sin ROS: se prueban sin robot.
 # La logica es la de Documentacion/ARQUITECTURA.md, seccion 6:
 #   1. Si en este lugar hay una salida que todavia no se probo, tomar esa.
-#   2. Si no (callejon, o ya probo todo), volver hacia el lugar mas cercano que
-#      tenga una salida sin probar, por los caminos ya conocidos.
-#   3. Si no queda ninguna en toda la libreta, dar media vuelta.
+#   2. Si no (callejon, o ya probo todo), volver hacia el lugar con una salida sin
+#      probar que VISITO MAS RECIENTEMENTE, por los caminos ya conocidos. Asi termina la
+#      zona que estaba explorando antes de volver hacia la largada (decidido por
+#      Micaela, 02/12/2026: antes iba al mas cercano en lugares y, al terminar de rodear
+#      la isla, volvia por donde habia venido a una bifurcacion vieja). Empate: el mas
+#      cercano.
+#   3. Si no queda ninguna en toda la libreta, dar media vuelta (volverse por donde
+#      vino; en una isla, por ejemplo, es la unica forma de volver).
 # Asi, al rodear una isla y volver a un lugar conocido, no repite la vuelta.
 
 from collections import deque
@@ -27,13 +32,16 @@ def tiene_pendientes(hoja):
 
 
 def primer_paso_hacia_pendiente(libreta, desde):
-    """Por que direccion salir de 'desde' para llegar al lugar mas cercano con pendientes.
+    """Por que direccion salir de 'desde' para llegar al lugar con pendientes elegido.
 
     Recorre la libreta por los caminos ya conocidos (las salidas con lleva_a), de a un
-    lugar por vez y empezando por los mas cercanos: es una busqueda en anchura (BFS),
-    asi el primero que encuentra es el que esta a menos lugares de distancia.
-    Devuelve el punto cardinal, o None si no hay ningun lugar con pendientes.
+    lugar por vez y empezando por los mas cercanos: es una busqueda en anchura (BFS).
+    De los lugares con pendientes a los que se puede llegar, elige el visitado mas
+    recientemente (libreta.ultima_visita); si empatan, el primero que encontro (el que
+    esta a menos lugares). Devuelve el punto cardinal, o None si no hay ninguno.
     """
+    ultima = getattr(libreta, 'ultima_visita', {})
+    mejor = None    # (visita, primer_paso)
     por_numero = {hoja.numero: hoja for hoja in libreta.lugares}
     visitados = {desde.numero}
     # Cada elemento: (hoja, direccion del primer paso desde 'desde')
@@ -46,12 +54,14 @@ def primer_paso_hacia_pendiente(libreta, desde):
     while cola:
         hoja, primer_paso = cola.popleft()
         if tiene_pendientes(hoja):
-            return primer_paso
+            visita = ultima.get(hoja.numero, 0)
+            if mejor is None or visita > mejor[0]:
+                mejor = (visita, primer_paso)
         for camino in hoja.salidas:
             if camino.lleva_a is not None and camino.lleva_a not in visitados:
                 visitados.add(camino.lleva_a)
                 cola.append((por_numero[camino.lleva_a], primer_paso))
-    return None
+    return mejor[1] if mejor is not None else None
 
 
 def elegir_salida(libreta, orientacion):
