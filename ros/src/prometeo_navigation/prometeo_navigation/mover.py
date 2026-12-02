@@ -140,7 +140,9 @@ class NodoMover(Node):
         grupo = ReentrantCallbackGroup()
         self.create_timer(1.0 / v['frecuencia_hz'], self.vuelta, callback_group=grupo)
         self.create_timer(v['periodo_estado_s'], self.publicar_estado, callback_group=grupo)
-        ActionServer(self, Mover, 'mover', execute_callback=self.atender,
+        # '/mover' con barra: Decision y Mapeo lo piden asi, y sin ella en el robot (namespace
+        # /prometeo) quedaba en /prometeo/mover y nadie lo encontraba
+        ActionServer(self, Mover, '/mover', execute_callback=self.atender,
                      goal_callback=lambda _pedido: GoalResponse.ACCEPT,
                      cancel_callback=lambda _pedido: CancelResponse.ACCEPT,
                      callback_group=grupo)
