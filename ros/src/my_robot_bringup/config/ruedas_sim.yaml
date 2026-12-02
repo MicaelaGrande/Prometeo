@@ -1,0 +1,10 @@
+# Parametros de los encoders simulados (nodo ruedas_sim, lo lanza gazebo.launch.py).
+# Imitan a la ESP32 (main.c, timer_ruedas_callback). Si se cambian alla, cambiarlos aca.
+
+ruedas_sim:
+  ros__parameters:
+    periodo_s: 0.1            # PERIOD_MS de drivers/encoders/encoder.h (en segundos)
+    separacion_m: 0.21        # wheel_separation_efectiva (common_properties.xacro), la que usa
+                              #  el DiffDrive de Gazebo. Igual a separacion_efectiva_cm de robot.yaml
+    radio_rueda_m: 0.0325     # wheel_radius (common_properties.xacro): diametro 6,5 cm
+    edad_max_odom_s: 0.3      # /odom mas viejo que esto (Gazebo en pausa): no publica

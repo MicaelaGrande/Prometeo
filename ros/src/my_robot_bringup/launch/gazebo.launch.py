@@ -106,6 +106,17 @@ def generate_launch_description():
         output='screen',
     )
 
+    # Reemplaza a los encoders de la ESP32: convierte /odom de Gazebo en /velocidad_ruedas
+    ruedas_sim = Node(
+        package='my_robot_bringup',
+        executable='ruedas_sim.py',
+        parameters=[
+            PathJoinSubstitution([bringup_pkg_path, 'config', 'ruedas_sim.yaml']),
+            {'use_sim_time': True},
+        ],
+        output='screen',
+    )
+
     # PROVISORIO: imita el centrado y el freno de la ESP32 (ver provisorio_bajo_nivel_sim).
     # Sin este nodo, Gazebo no recibe ordenes: bridge.yaml escucha /cmd_vel_corregido.
     centrado_simulado = Node(
@@ -129,6 +140,7 @@ def generate_launch_description():
             hcsr04_sim,
             distancias_a_range,
             imu_sim,
+            ruedas_sim,
             centrado_simulado,  # PROVISORIO
             ros_control,
         ]
