@@ -1,0 +1,329 @@
+# Avanzar por el pasillo entre un lugar y otro (parte 3 del mover nuevo, 2026-12-01).
+#
+# Solo logica, sin ROS: se prueba sin robot (test/test_avanzar.py). Como Giro y
+# Acomodar: el nodo crea un Avanzar y le pasa lo que mide en cada vuelta; contesta
+# la orden para las ruedas (avance m/s, giro rad/s) y deja eventos para el nodo.
+#
+# Lo que hace:
+#   - Avanza a velocidad_avance y frena de a poco si se acerca a una pared (desde un
+#     ancho de pasillo de distancia: proporcional a lo aprendido).
+#   - Aprende el ancho del pasillo (AnchoAprendido): dos paredes, lecturas estables.
+#   - Si el firmware NO esta centrando (le falta una pared o un costado mide mas que
+#     pared_max_firmware_cm), centra el mover con los ultrasonidos (SeguidorDePared):
+#     sigue la pared que queda, o el medio si las dos estan lejos. Con dos paredes
+#     cerca no toca nada: centra el firmware y no se pisan. (La IMU no se usa en recta.)
+#   - Cuanto avanzo (Distancia): encoders, con el frente como testigo si hay pared
+#     adelante; sin encoders, tiempo x velocidad. Avisa si no coinciden.
+#   - Llega a distancia_parar sin que el detector aviso un lugar: frena y pide al
+#     detector que mire alrededor (evento MIRAR_ALREDEDOR).
+#   - Atascado (Atascado): retrocede, se endereza y se recentra (un Acomodar sin
+#     objetivo) y reintenta. Despues de max_intentos_atascado, avisa un CALLEJON:
+#     ese camino no se puede recorrer.
+#   - Sin ultrasonidos: frena y espera a que vuelvan (no avanza sin ver).
+# Distancias en cm, velocidades en m/s, angulos en rad, tiempos en s.
+
+import math
+from collections import deque
+from dataclasses import dataclass
+
+from prometeo_navigation.acomodar import Acomodar, mediana
+from prometeo_navigation.maniobras import ancho_pasillo
+
+# Etapas
+AVANZANDO = 'avanzando'
+LIBERANDO = 'liberando'        # atascado: retrocede
+ACOMODANDO = 'acomodando'      # atascado: se endereza y se recentra
+ESPERANDO = 'esperando'        # freno: espera que el nodo le de otra orden
+SIN_SENSORES = 'sin_sensores'
+
+# Eventos para el nodo
+MIRAR_ALREDEDOR = 'mirar_alrededor'
+CALLEJON = 'callejon'
+
+
+@dataclass
+class ParametrosAvance:
+    velocidad: float                # m/s por el pasillo
+    velocidad_min: float            # m/s al frenar cerca de una pared
+    distancia_parar_cm: float
+    frenar_sin_ancho_cm: float      # desde donde frena si todavia no aprendio un ancho
+    pared_max_firmware_cm: float    # TIENE QUE COINCIDIR con CENTRADO_PARED_MAX_MM del firmware
+    ganancia_seguir: float          # rad/s por cm de error al seguir la pared
+    ganancia_seguir_d: float        # rad/s por cm/s: frena la correccion si ya se esta acercando
+    giro_max_seguir: float          # rad/s
+    lecturas_ancho: int
+    variacion_ancho_cm: float       # las ultimas lecturas no varian mas que esto: estable
+    frente_testigo_max_cm: float    # el frente sirve de testigo si mide menos que esto
+    tramo_testigo_cm: float         # se compara encoders contra frente cada tanto
+    tolerancia_testigo: float       # fraccion: mas diferencia que esto = no coinciden
+    ventana_atascado_s: float
+    movimiento_minimo_cm: float     # menos que esto en la ventana = no se movio
+    despegue_cm: float              # atascado: retrocede esto
+    max_intentos_atascado: int
+
+
+class AnchoAprendido:
+    """El ancho del pasillo: la mediana de las ultimas lecturas, solo si son estables."""
+
+    def __init__(self, lecturas, variacion_max_cm, geo):
+        self._ventana = deque(maxlen=lecturas)
+        self._variacion = variacion_max_cm
+        self._geo = geo
+        self.valor = None              # el ultimo aprendido (se conserva para siempre)
+
+    def medir(self, izquierda, derecha):
+        ancho = ancho_pasillo(izquierda, derecha, self._geo)
+        if ancho is None:
+            self._ventana.clear()      # falta una pared: empieza de nuevo
+            return
+        self._ventana.append(ancho)
+        if (len(self._ventana) == self._ventana.maxlen
+                and max(self._ventana) - min(self._ventana) <= self._variacion):
+            self.valor = mediana(self._ventana)
+
+
+def velocidad_de_avance(frente, ancho, p):
+    """Cuanto avanzar: normal lejos, cada vez mas lento desde un ancho de pasillo de
+    la pared de adelante, y 0 en distancia_parar. None (sin dato) = 0."""
+    if frente is None or frente <= p.distancia_parar_cm:
+        return 0.0
+    frenar_desde = ancho if ancho is not None else p.frenar_sin_ancho_cm
+    if frente >= frenar_desde:
+        return p.velocidad
+    fraccion = (frente - p.distancia_parar_cm) / (frenar_desde - p.distancia_parar_cm)
+    return max(p.velocidad_min, p.velocidad * fraccion)
+
+
+def hay_pared(lectura):
+    return lectura is not None and not math.isinf(lectura)
+
+
+def firmware_centrando(izquierda, derecha, p):
+    """El firmware solo centra con las dos paredes a menos de pared_max_firmware_cm."""
+    return all(hay_pared(c) and c <= p.pared_max_firmware_cm for c in (izquierda, derecha))
+
+
+class SeguidorDePared:
+    """Centra con los ultrasonidos cuando el firmware no lo hace.
+
+    Una pared: se mantiene a objetivo_costado de ella. Dos paredes lejos: al medio.
+    Ninguna: no corrige (no hay con que). Proporcional + derivativo: la derivada
+    (cuanto cambia el error por segundo) frena la correccion si ya se esta
+    acercando, para no zigzaguear. Devuelve giro rad/s (+ izquierda).
+    """
+
+    def __init__(self, p):
+        self.p = p
+        self._anterior = None          # (lado, error, ahora)
+
+    def giro(self, izquierda, derecha, objetivo_costado, ahora):
+        if firmware_centrando(izquierda, derecha, self.p):
+            self._anterior = None
+            return 0.0
+        hay_izq, hay_der = hay_pared(izquierda), hay_pared(derecha)
+        if hay_izq and hay_der:
+            lado, error = 'medio', (izquierda - derecha) / 2      # + = esta corrido a la derecha
+        elif hay_izq:
+            lado, error = 'izq', izquierda - objetivo_costado     # + = lejos: ir a la izquierda
+        elif hay_der:
+            lado, error = 'der', -(derecha - objetivo_costado)    # lejos de la derecha: ir a la derecha
+        else:
+            self._anterior = None
+            return 0.0
+        derivada = 0.0
+        if self._anterior is not None and self._anterior[0] == lado and ahora > self._anterior[2]:
+            derivada = (error - self._anterior[1]) / (ahora - self._anterior[2])
+        self._anterior = (lado, error, ahora)
+        giro = self.p.ganancia_seguir * error + self.p.ganancia_seguir_d * derivada
+        return max(-self.p.giro_max_seguir, min(self.p.giro_max_seguir, giro))
+
+
+class Distancia:
+    """Cuanto avanzo de verdad: encoders, con el frente como testigo.
+
+    En cada paso devuelve los cm a sumar. Con pared adelante (a menos de
+    frente_testigo_max_cm), cada tramo_testigo_cm compara lo que dijeron los
+    encoders con lo que se acerco el frente; si no coinciden, corrige con el frente
+    y deja un aviso. Sin encoders: lo mandado (tiempo x velocidad).
+    Avisa solo cuando CAMBIA (dejan de llegar / vuelven), no en cada vuelta: si no,
+    el panel se llena con 20 avisos iguales por segundo.
+    """
+
+    def __init__(self, p):
+        self.p = p
+        self.aviso = ''
+        self._tramo = None             # (frente al empezar, encoders sumados)
+        self._sin_encoders = False     # True = ya aviso que no llegan
+
+    def paso(self, encoders_cm, mandado_cm, frente):
+        if encoders_cm is None:
+            if not self._sin_encoders:
+                self.aviso = 'sin encoders: distancia por tiempo x velocidad'
+                self._sin_encoders = True
+            self._tramo = None
+            return mandado_cm
+        if self._sin_encoders:
+            self.aviso = 'volvieron los encoders'
+            self._sin_encoders = False
+        if not hay_pared(frente) or frente > self.p.frente_testigo_max_cm:
+            self._tramo = None
+            return encoders_cm
+        if self._tramo is None:
+            self._tramo = (frente, 0.0)
+            return encoders_cm
+        frente_inicio, sumado = self._tramo
+        sumado += encoders_cm
+        acercado = frente_inicio - frente
+        if max(sumado, acercado) < self.p.tramo_testigo_cm:
+            self._tramo = (frente_inicio, sumado)
+            return encoders_cm
+        self._tramo = (frente, 0.0)
+        if abs(sumado - acercado) > self.p.tolerancia_testigo * max(abs(sumado), abs(acercado)):
+            self.aviso = 'encoders desconfiables: %.0f cm contra %.0f del frente' % (
+                sumado, acercado)
+            return encoders_cm + (acercado - sumado)     # corrige el tramo con el frente
+        return encoders_cm
+
+
+class Atascado:
+    """Manda avanzar y no avanza. El frente es el testigo: si baja, se mueve (aunque
+    los encoders digan 0: estan fallando). Sin pared adelante solo quedan los encoders.
+    """
+
+    def __init__(self, p):
+        self.p = p
+        self._desde = None             # (ahora, frente, encoders acumulados)
+        self._encoders = 0.0
+
+    def reiniciar(self):
+        self._desde = None
+        self._encoders = 0.0
+
+    def paso(self, mandando_avanzar, encoders_cm, frente, ahora):
+        """True si esta atascado (en la ultima ventana_atascado_s no avanzo)."""
+        if not mandando_avanzar:
+            self.reiniciar()
+            return False
+        self._encoders += encoders_cm or 0.0
+        if self._desde is None:
+            self._desde = (ahora, frente, self._encoders)
+            return False
+        inicio, frente_inicio, encoders_inicio = self._desde
+        if ahora - inicio < self.p.ventana_atascado_s:
+            return False
+        minimo = self.p.movimiento_minimo_cm
+        if hay_pared(frente) and hay_pared(frente_inicio):
+            se_movio = frente_inicio - frente >= minimo
+        else:
+            se_movio = encoders_cm is None or self._encoders - encoders_inicio >= minimo
+        self._desde = (ahora, frente, self._encoders)
+        return not se_movio
+
+
+class Avanzar:
+    """Avanza hasta que el nodo le de otra orden. Se usa llamando a paso().
+
+    eventos: lista que el nodo vacia (MIRAR_ALREDEDOR, CALLEJON).
+    avisos: textos para el panel (el nodo los publica y vacia).
+    """
+
+    def __init__(self, p, geo, parametros_acomodo, parametros_giro, ancho, cardinal,
+                 objetivo_costado, ahora, ve_si_se_mueve=True):
+        self.p = p
+        self.geo = geo
+        self.pa = parametros_acomodo
+        self.pg = parametros_giro
+        self.ancho = ancho                         # un AnchoAprendido (compartido con el mover)
+        self.cardinal = cardinal
+        self.objetivo_costado = objetivo_costado   # a que distancia seguir una sola pared
+        self.ve_si_se_mueve = ve_si_se_mueve
+        self.seguidor = SeguidorDePared(p)
+        self.distancia = Distancia(p)
+        self.atascado = Atascado(p)
+        self.etapa = AVANZANDO
+        self.intentos = 0
+        self.eventos = []
+        self.avisos = []
+        self.avanzado_cm = 0.0                     # lo que suma a la libreta (nodo)
+        self._orden = (0.0, 0.0)
+        self._acomodo = None
+
+    def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt):
+        """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
+        anterior (None si no llegan). dt: segundos desde el paso anterior."""
+        mandado_cm = self._orden[0] * dt * 100
+        delta = self.distancia.paso(encoders_cm, mandado_cm, frente)
+        self.avanzado_cm += delta
+        if self.distancia.aviso:
+            self.avisos.append(self.distancia.aviso)
+            self.distancia.aviso = ''
+        self._orden = self._decidir(angulo, frente, izquierda, derecha, encoders_cm, ahora)
+        return self._orden
+
+    def _decidir(self, angulo, frente, izquierda, derecha, encoders_cm, ahora):
+        if self.etapa == ESPERANDO:
+            return 0.0, 0.0
+        if frente is None and izquierda is None and derecha is None:
+            if self.etapa != SIN_SENSORES:
+                self.avisos.append('sin ultrasonidos: freno y espero')
+            self.etapa = SIN_SENSORES
+            return 0.0, 0.0
+        if self.etapa == SIN_SENSORES:
+            self.etapa = AVANZANDO
+            self.atascado.reiniciar()
+        if self.etapa == LIBERANDO:
+            return self._liberando()
+        if self.etapa == ACOMODANDO:
+            return self._acomodando(angulo, frente, izquierda, derecha, ahora)
+        return self._avanzando(frente, izquierda, derecha, encoders_cm, ahora)
+
+    def _avanzando(self, frente, izquierda, derecha, encoders_cm, ahora):
+        self.ancho.medir(izquierda, derecha)
+        if hay_pared(frente) and frente <= self.p.distancia_parar_cm:
+            self.etapa = ESPERANDO
+            self.eventos.append(MIRAR_ALREDEDOR)
+            self.avisos.append('llegue a una pared sin aviso de lugar: pido mirar alrededor')
+            return 0.0, 0.0
+        avance = velocidad_de_avance(frente, self.ancho.valor, self.p)
+        if self.ve_si_se_mueve and self.atascado.paso(avance > 0, encoders_cm, frente, ahora):
+            return self._empezar_a_liberarse()
+        if self.intentos and self.avanzado_cm - self._avanzado_al_liberar > 2 * self.p.despegue_cm:
+            self.intentos = 0                      # ya paso por donde se trababa
+        giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
+        return avance, giro
+
+    def _empezar_a_liberarse(self):
+        self.intentos += 1
+        if self.intentos > self.p.max_intentos_atascado:
+            self.etapa = ESPERANDO
+            self.eventos.append(CALLEJON)
+            self.avisos.append('atascado sin remedio: lo trato como callejon')
+            return 0.0, 0.0
+        self.avisos.append('atascado: retrocedo y reintento (%d)' % self.intentos)
+        self.etapa = LIBERANDO
+        self._liberar_desde = self.avanzado_cm
+        self.atascado.reiniciar()
+        return 0.0, 0.0
+
+    def _liberando(self):
+        if self._liberar_desde - self.avanzado_cm >= self.p.despegue_cm:
+            self.etapa = ACOMODANDO
+            self._acomodo = None
+            return 0.0, 0.0
+        return -self.p.velocidad_min, 0.0
+
+    def _acomodando(self, angulo, frente, izquierda, derecha, ahora):
+        if self._acomodo is None:   # sin objetivo: solo se endereza, verifica y se recentra
+            self._acomodo = Acomodar(self.pa, self.geo, self.pg, self.cardinal, ahora,
+                                     ve_si_se_mueve=self.ve_si_se_mueve)
+            self._acomodo_cm = self.avanzado_cm
+        orden = self._acomodo.paso(angulo, frente, izquierda, derecha,
+                                   self.avanzado_cm - self._acomodo_cm, ahora)
+        if not self._acomodo.termino():
+            return orden
+        if self._acomodo.aviso:
+            self.avisos.append(self._acomodo.aviso)
+        self.etapa = AVANZANDO
+        self._avanzado_al_liberar = self.avanzado_cm
+        self.atascado.reiniciar()
+        return 0.0, 0.0

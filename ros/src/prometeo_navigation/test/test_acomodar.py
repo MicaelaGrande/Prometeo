@@ -1,0 +1,235 @@
+# Pruebas de acomodarse en el punto de giro (acomodar.py). Sin robot y sin simulador:
+# un "pasillo de mentira" calcula lo que medirian los ultrasonidos.
+# Correr con: source install/setup.bash && python3 -m pytest src/prometeo_navigation/test
+
+import math
+
+from prometeo_navigation.acomodar import (
+    BUSCANDO_BORDE, IZQUIERDA, RECENTRANDO, TERMINADO, Acomodar, ParametrosAcomodo,
+    avance_desde_el_otro_borde, corrimiento_necesario, costado_necesario,
+    frente_minimo_para_girar, maniobra_para_correrse, objetivo_esquina, objetivo_puerta,
+    tramo_desde_el_borde)
+from prometeo_navigation.giro import ParametrosGiro
+from prometeo_navigation.maniobras import Geometria
+
+G = math.radians
+DT = 0.05
+GEO = Geometria(frente_adelante=14.25, costado_al_costado=7.0, costado_adelante=10.25)
+RADIO = math.hypot(27.0 / 2, 16.0 / 2)    # robot.yaml: 27 x 16 -> ~15,7
+
+
+def parametros(**cambios):
+    valores = dict(
+        tolerancia_cm=1.0, velocidad_max=0.04, velocidad_min_inicial=0.02,
+        paso_velocidad=0.005, ganancia=0.01, lecturas_mediana=5, espera_quieto_s=0.3,
+        sin_moverse_s=0.5, tiempo_max_s=30.0, distancia_parar_cm=3.0, costado_minimo_cm=4.0,
+        radio_giro_cm=RADIO, margen_giro_cm=2.0, angulo_recentrar=G(30), max_recentrados=2,
+        umbral_abierto_sin_ancho_cm=40.0)
+    valores.update(cambios)
+    return ParametrosAcomodo(**valores)
+
+
+PG = ParametrosGiro(
+    tolerancia=G(5), tolerancia_aceptable=G(15), espera_quieto_s=0.3, max_correcciones=3,
+    factor_suave=0.5, ganancia=2.0, giro_min=0.35, giro_max=0.9, margen_media_vuelta=G(20),
+    sin_moverse=G(2), sin_moverse_s=0.5, despegue_cm=3.0, velocidad_despegue=0.05,
+    tiempo_max_despegue_s=2.0, max_despegues=2, sacudida=G(12), max_sacudidas=2,
+    tiempo_max_s=15.0)
+
+
+class Pasillo:
+    """Pasillo de 40 a lo largo de x (paredes en y = +-20), pared adelante en
+    pared_x (None = sin pared, sin eco) y una puerta a la izquierda entre puerta_x."""
+
+    def __init__(self, x=0.0, y=0.0, rumbo=0.0, pared_x=None, puerta_x=None,
+                 velocidad_minima=0.0):
+        self.x, self.y, self.rumbo = x, y, rumbo
+        self.pared_x = pared_x
+        self.puerta_x = puerta_x
+        self.velocidad_minima = velocidad_minima   # debajo de esto las ruedas no lo mueven
+        self.avanzado_cm = 0.0
+
+    def frente(self):
+        if self.pared_x is None:
+            return math.inf
+        return self.pared_x - self.x - GEO.frente_adelante
+
+    def izquierda(self):
+        sensor_x = self.x + GEO.costado_adelante
+        if self.puerta_x and self.puerta_x[0] <= sensor_x <= self.puerta_x[1]:
+            return math.inf
+        return 20.0 - self.y - GEO.costado_al_costado
+
+    def derecha(self):
+        return 20.0 + self.y - GEO.costado_al_costado
+
+    def mover(self, avance, giro):
+        if abs(avance) < self.velocidad_minima:
+            avance = 0.0
+        cm = avance * DT * 100
+        self.avanzado_cm += cm
+        self.x += cm * math.cos(self.rumbo)
+        self.y += cm * math.sin(self.rumbo)
+        self.rumbo += giro * DT
+
+
+def correr(acomodo, pasillo, segundos=60.0):
+    t = 0.0
+    etapas = []
+    while not acomodo.termino() and t < segundos:
+        etapas.append(acomodo.etapa)
+        orden = acomodo.paso(pasillo.rumbo, pasillo.frente(), pasillo.izquierda(),
+                             pasillo.derecha(), pasillo.avanzado_cm, t)
+        pasillo.mover(*orden)
+        t += DT
+    return etapas
+
+
+def acomodo(**kw):
+    return Acomodar(parametros(**kw.pop('p', {})), GEO, PG, 0.0, 0.0, **kw)
+
+
+# ===== Cuentas =====
+
+def test_esquina_con_ancho_al_medio_del_pasillo_nuevo():
+    assert math.isclose(objetivo_esquina(40, parametros(), GEO), 5.75)
+
+
+def test_esquina_nunca_mas_cerca_de_lo_que_deja_girar():
+    minimo = frente_minimo_para_girar(parametros(), GEO)    # ~3,4
+    assert math.isclose(objetivo_esquina(30, parametros(), GEO), minimo)
+    assert math.isclose(objetivo_esquina(None, parametros(), GEO), minimo)
+
+
+def test_puerta_con_eco():
+    assert math.isclose(objetivo_puerta(80, 40, GEO), 49.75)
+    assert objetivo_puerta(-1, 40, GEO) is None
+
+
+def test_tramos_de_la_puerta_sin_eco():
+    assert math.isclose(tramo_desde_el_borde(40, GEO), 9.75)
+    assert math.isclose(avance_desde_el_otro_borde(30, GEO), 25.25)
+
+
+def test_costado_necesario_para_girar():
+    assert math.isclose(costado_necesario(parametros(), GEO), RADIO + 2 - 7)   # ~10,7
+
+
+def test_centrado_no_hace_falta_correrse():
+    assert corrimiento_necesario(13, 13, parametros(), GEO) == 0.0
+
+
+def test_pegado_a_la_izquierda_se_corre_al_medio():
+    assert math.isclose(corrimiento_necesario(6, 20, parametros(), GEO), -7)
+
+
+def test_una_sola_pared_se_aleja_lo_justo():
+    falta = costado_necesario(parametros(), GEO) - 6
+    assert math.isclose(corrimiento_necesario(6, math.inf, parametros(), GEO), -falta)
+
+
+def test_maniobra_para_correrse_a_la_izquierda():
+    giro, retroceso = maniobra_para_correrse(4, G(30))
+    assert giro < 0 and math.isclose(retroceso, 8)   # gira a la derecha y retrocede 8
+
+
+# ===== Con pared adelante =====
+
+def test_esquina_llega_al_frente_objetivo():
+    pasillo = Pasillo(pared_x=60.0)
+    a = acomodo(objetivo_frente=5.75)
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and a.aviso == ''
+    assert abs(pasillo.frente() - 5.75) <= 1.0
+
+
+def test_si_se_paso_retrocede():
+    pasillo = Pasillo(pared_x=17.25)     # frente en 3
+    a = acomodo(objetivo_frente=5.75)
+    correr(a, pasillo)
+    assert pasillo.avanzado_cm < 0 and abs(pasillo.frente() - 5.75) <= 1.0
+
+
+def test_llego_torcido_primero_se_endereza():
+    pasillo = Pasillo(rumbo=G(10), pared_x=60.0)
+    a = acomodo(objetivo_frente=5.75)
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and abs(pasillo.rumbo) <= G(5)
+
+
+def test_nunca_se_acerca_mas_que_distancia_parar():
+    pasillo = Pasillo(pared_x=60.0)
+    a = acomodo(objetivo_frente=1.0)      # un objetivo absurdo
+    correr(a, pasillo)
+    assert pasillo.frente() >= 3.0 - 1.0
+
+
+def test_aprende_la_velocidad_minima():
+    pasillo = Pasillo(pared_x=60.0, velocidad_minima=0.03)   # a 0,02 no se mueve
+    a = acomodo(objetivo_frente=5.75)
+    correr(a, pasillo)
+    assert a.velocidad_min >= 0.03 and abs(pasillo.frente() - 5.75) <= 1.0
+
+
+# ===== Puerta sin eco adelante (marca del costado + encoders) =====
+
+def test_puerta_sin_eco_queda_en_el_medio():
+    # puerta a la izquierda entre x=0 y x=40 (medio en 20); el detector la aviso
+    # cuando el sensor ya habia pasado el borde (sensor en 43)
+    pasillo = Pasillo(x=43 - GEO.costado_adelante, puerta_x=(0.0, 40.0))
+    a = acomodo(lado_puerta=IZQUIERDA, ancho=40.0)
+    etapas = correr(a, pasillo)
+    assert BUSCANDO_BORDE in etapas
+    assert a.etapa == TERMINADO and abs(pasillo.x - 20) <= 1.5
+
+
+def test_puerta_mas_angosta_que_el_tramo_mide_el_ancho_real():
+    # puerta de 8 (mas angosta que el tramo de 9,75): se cierra antes, mide 8
+    # y avanza lo justo (medio en 4)
+    pasillo = Pasillo(x=11 - GEO.costado_adelante, puerta_x=(0.0, 8.0))
+    a = acomodo(lado_puerta=IZQUIERDA, ancho=40.0)
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and abs(pasillo.x - 4) <= 1.5
+
+
+def test_sin_ancho_aprendido_va_de_borde_a_borde():
+    pasillo = Pasillo(x=43 - GEO.costado_adelante, puerta_x=(0.0, 40.0))
+    a = acomodo(lado_puerta=IZQUIERDA, ancho=None)
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and abs(pasillo.x - 20) <= 1.5
+
+
+# ===== Pegado a un costado =====
+
+def test_pegado_a_la_pared_se_recentra():
+    pasillo = Pasillo(y=10.0, pared_x=25.0)     # izquierda mide 3: pegado
+    a = acomodo(objetivo_frente=5.75)
+    etapas = correr(a, pasillo)
+    assert RECENTRANDO in etapas
+    assert a.etapa == TERMINADO and a.aviso == ''
+    assert pasillo.izquierda() >= costado_necesario(parametros(), GEO) - 1
+    assert abs(pasillo.rumbo) <= G(5)
+    assert abs(pasillo.frente() - 5.75) <= 1.0
+
+
+def test_si_no_logra_recentrarse_acepta_y_avisa():
+    pasillo = Pasillo(y=10.0, pared_x=60.0)
+    a = acomodo(objetivo_frente=5.75, p={'max_recentrados': 0})
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and 'pared' in a.aviso
+
+
+def test_se_acaba_el_tiempo_acepta_y_avisa():
+    pasillo = Pasillo(pared_x=60.0, velocidad_minima=1.0)   # no se mueve nunca
+    a = acomodo(objetivo_frente=5.75, p={'tiempo_max_s': 5.0})
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and 'tiempo' in a.aviso
+
+
+# ===== ADELANTE =====
+
+def test_adelante_solo_se_endereza_y_verifica():
+    pasillo = Pasillo(rumbo=G(8))
+    a = acomodo()
+    correr(a, pasillo)
+    assert a.etapa == TERMINADO and pasillo.avanzado_cm == 0.0 and abs(pasillo.rumbo) <= G(5)

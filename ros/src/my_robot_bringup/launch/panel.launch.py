@@ -1,27 +1,66 @@
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from ament_index_python.packages import get_package_share_directory
+from pathlib import Path
+import os
+
+
+def iniciar_hibrido(context):
+    """Solo se evalua en modo hibrido: OpenCV no depende de YOLO."""
+    if (LaunchConfiguration('vision_mode').perform(context) != 'hybrid'
+            or LaunchConfiguration('camara').perform(context).lower() != 'true'
+            or LaunchConfiguration('vision').perform(context).lower() != 'true'):
+        return []
+    python = Path(LaunchConfiguration('python_yolo').perform(context)).expanduser()
+    if not python.is_file() or not os.access(python, os.X_OK):
+        raise RuntimeError(f'Python de YOLO no encontrado: {python}. Configura python_yolo; ver README de prometeo_yolo.')
+    try:
+        modelo = Path(get_package_share_directory('prometeo_yolo')) / 'models' / 'best.pt'
+    except Exception as exc:
+        raise RuntimeError('No se encontro prometeo_yolo: compila y carga su workspace; ver README.') from exc
+    if not modelo.is_file():
+        raise RuntimeError(f'Modelo YOLO no encontrado: {modelo}')
+    ns = LaunchConfiguration('ns').perform(context).strip('/')
+    return [ExecuteProcess(
+        cmd=[str(python), '-m', 'prometeo_yolo.hybrid_node', '--ros-args',
+             '--params-file', LaunchConfiguration('vision_params'),
+             '-p', f'model_path:={modelo}',
+             '-r', '__node:=hybrid_node', '-r', f'__ns:=/{ns}',
+             '-r', '/vision/detections:=/hybrid/detections',
+             '-r', '/vision/annotated:=/hybrid/annotated',
+             '-r', '/vision/markers:=/hybrid/markers',
+             '-r', '/vision/cubes/red:=/hybrid/cubes/red',
+             '-r', '/vision/cubes/blue:=/hybrid/cubes/blue',
+             '-r', '/vision/cubes/green:=/hybrid/cubes/green'],
+        output='screen')]
 
 
 def generate_launch_description():
-    """Panel de navegacion (T11) + selector de modo. Funciona SIN INTERNET.
+    """Panel de navegacion (T11) + la autonomia. Funciona SIN INTERNET.
+
+    Con este solo comando alcanza: el nodo relanzador_autonomia abre autonomia.launch.py
+    (detector, mover, mapeo, Decision y la llave) y la vuelve a abrir con el boton
+    Reiniciar, asi cada recorrido arranca de cero. No lanzar autonomia.launch.py aparte:
+    quedarian todos los nodos repetidos.
 
     Robot real (firmware de navegacion_bajo, topics en /prometeo):
         ros2 launch my_robot_bringup panel.launch.py
+        ros2 launch my_robot_bringup panel.launch.py sin_brazo:=false   (con la garra)
     Gazebo (topics sin namespace), con gazebo.launch.py ... joystick:=false:
-        ros2 launch my_robot_bringup panel.launch.py ns:=''
+        ros2 launch my_robot_bringup panel.launch.py ns:=/
 
     Abrir http://localhost:8082 (o http://<ip-de-esta-compu>:8082 desde otra compu).
     Puertos: 8082 pagina, 9092 rosbridge, 8083 camara. No choca con test_motores
     (8081/9091) ni con el dashboard (8080/9090).
 
-    Asistencia de la Cat. B (asistencia:=true, solo robot real): freno por obstaculo y
-    centrado entre el selector y la ESP32, con config/asistencia_robot_real.yaml. En Gazebo
-    no hace falta: gazebo.launch.py ya la corre (nodo provisorio).
+    El selector de modo (la llave) esta en autonomia.launch.py, no aca, porque tiene que
+    volver a MANUAL cada vez que se relanza el recorrido. El freno por obstaculo y
+    el centrado los hace la ESP32 (firmware/micro_ros/main/seguridad.c y centrado.c).
 
     Arranca tambien el joystick Xbox (joystick:=false para no) y la camara (camara:=false
     para no). La camara se busca sola en la red (buscar_camara.py: prueba camara_ip si se
@@ -34,25 +73,31 @@ def generate_launch_description():
     web_dir = PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'web'])
     ns = LaunchConfiguration('ns')
     # "/prometeo" o "" segun el namespace, para armar los nombres de los topics
-    prefijo = PythonExpression(["'/' + '", ns, "' if '", ns, "' else ''"])
+    # ns:=/ (o '' desde otro launch) = sin namespace, como en Gazebo
+    prefijo = PythonExpression(["('/' + '", ns, "'.strip('/')) if '", ns, "'.strip('/') else ''"])
 
     arguments = [
         DeclareLaunchArgument('ns', default_value='prometeo',
-                              description="namespace del robot: 'prometeo' (real) o '' (Gazebo)"),
+                              description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('web_port', default_value='8082', description='puerto de la pagina'),
         DeclareLaunchArgument('ws_port', default_value='9092', description='puerto de rosbridge'),
-        DeclareLaunchArgument('con_selector', default_value='true',
-                              description='arrancar tambien el selector de modo'),
-        DeclareLaunchArgument('asistencia', default_value='false',
-                              description='freno por obstaculo y centrado en la compu (robot real)'),
+        DeclareLaunchArgument('sin_brazo', default_value='true',
+                              description='true: Decision hace de cuenta que agarro el cubo '
+                                          '(se lo pasa a autonomia.launch.py)'),
         DeclareLaunchArgument('joystick', default_value='true',
                               description='arrancar el joystick Xbox'),
         DeclareLaunchArgument('camara', default_value='true',
                               description='buscar la ESP32-CAM y mostrarla en el panel'),
         DeclareLaunchArgument('camara_ip', default_value='',
                               description='IP de la ESP32-CAM, si se sabe (si no, se busca)'),
-        DeclareLaunchArgument('camara_mac', default_value='d4:e9:f4:8a:b6:68',
+        DeclareLaunchArgument('camara_mac', default_value='d4:e9:f4:8a:b6:69',
                               description="MAC de nuestra ESP32-CAM ('' = cualquier camara)"),
+        DeclareLaunchArgument('vision_mode', default_value='opencv', choices=['opencv', 'hybrid'],
+                              description='Detector del panel; hybrid mantiene detecciones aisladas'),
+        DeclareLaunchArgument('python_yolo', default_value=os.path.expanduser('~/.venvs/prometeo_yolo/bin/python3'),
+                              description='Python del entorno virtual YOLO'),
+        DeclareLaunchArgument('vision_params', default_value=PathJoinSubstitution([
+            FindPackageShare('my_robot_bringup'), 'config', 'vision.yaml'])),
         DeclareLaunchArgument('vision', default_value='true',
                               description='arrancar el nodo de vision (dibuja lo que detecta)'),
         DeclareLaunchArgument(
@@ -62,16 +107,20 @@ def generate_launch_description():
             description='calibracion de la ESP32-CAM (copia de firmware/esp32_cam/calibracion)'),
         DeclareLaunchArgument('cam_port', default_value='8083',
                               description='puerto del video para el panel'),
+        DeclareLaunchArgument('camara_estado_url', default_value='http://192.168.4.1:81/status',
+                              description='pagina de estado de la ESP32-CAM (hotspot)'),
     ]
 
     topics = PythonExpression([
         "'[' + ','.join(['", prefijo, "' + t for t in ['/modo', '/modo_actual', '/cmd_vel_manual',"
-        " '/orden_enviada', '/estado_selector', '/pedido_operador', '/seguridad_habilitada',"
-        " '/distancias', '/odom', '/navegacion/aviso', '/mapeo/libreta',"
+        " '/orden_enviada', '/estado_selector', '/seguridad_habilitada', '/reiniciar',"
+        " '/distancias', '/odom', '/navegacion/aviso', '/navegacion/estado_mover', '/mapeo/libreta',"
         " '/estado_motores', '/velocidad', '/velocidad_ruedas', '/freno_emergencia',"
-        " '/brazo/cmd', '/joy', '/freno_asistencia', '/motores/liberar',"
-        " '/camara/cmd']]"
-        " + ['/vision/detections']) + ']'",
+        " '/brazo/cmd', '/joy', '/motores/liberar',"
+        " '/camara/cmd', '/imu/angulo', '/imu/estado', '/imu/calibrar', '/imu/poner_cero',"
+        " '/relanzador/estado']]"
+        " + ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',"
+        " '/decision/estado', '/camara/estado', '/monitor/topicos']) + ']'",
     ])
 
     rosbridge = Node(
@@ -87,43 +136,10 @@ def generate_launch_description():
         output='screen',
     )
 
-    # Sin asistencia, el selector le manda directo a la ESP32 (cmd_vel). Con asistencia, la
-    # manda a cmd_vel_seleccionado y la asistencia es la que publica cmd_vel.
-    con_selector = LaunchConfiguration('con_selector')
-    asistencia_si = LaunchConfiguration('asistencia')
-    selector = [
-        Node(package='prometeo_navigation', executable='selector_modo', namespace=ns,
-             output='screen',
-             condition=IfCondition(PythonExpression(
-                 ["'", con_selector, "' == 'true' and '", asistencia_si, "' != 'true'"]))),
-        Node(package='prometeo_navigation', executable='selector_modo', namespace=ns,
-             output='screen', remappings=[('cmd_vel', 'cmd_vel_seleccionado')],
-             condition=IfCondition(PythonExpression(
-                 ["'", con_selector, "' == 'true' and '", asistencia_si, "' == 'true'"]))),
-    ]
-
-    # Asistencia (Cat. B): el mismo programa y la misma cuenta que en Gazebo, conectado al
-    # robot real con remapeos (no se toca su codigo).
-    con_asistencia = IfCondition(asistencia_si)
-    asistencia = [
-        # /prometeo/distancias -> /ultrasonido/izq, /der, /frente (Range, en metros)
-        Node(package='prometeo_sensores', executable='distancias_a_range',
-             remappings=[('/distancias', [prefijo, '/distancias'])],
-             condition=con_asistencia),
-        Node(package='provisorio_bajo_nivel_sim', executable='centrado_simulado',
-             name='asistencia',
-             parameters=[PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'config',
-                                               'asistencia_robot_real.yaml'])],
-             remappings=[
-                 ('/cmd_vel', [prefijo, '/cmd_vel_seleccionado']),
-                 ('/cmd_vel_corregido', [prefijo, '/cmd_vel']),
-                 # su propio aviso, para no pisar el freno_emergencia de la ESP32
-                 ('/freno_emergencia', [prefijo, '/freno_asistencia']),
-                 # el mismo boton del panel prende y apaga los dos frenos
-                 ('/seguridad_habilitada', [prefijo, '/seguridad_habilitada']),
-             ],
-             output='screen', condition=con_asistencia),
-    ]
+    # /prometeo/distancias -> /ultrasonido/izq, /der, /frente (Range, en metros).
+    # Vision usa /ultrasonido/frente para medir la distancia a la pared (config/vision.yaml).
+    distancias = Node(package='prometeo_sensores', executable='distancias_a_range',
+                      remappings=[('/distancias', [prefijo, '/distancias'])])
 
     # Joystick: game_controller_node lee el control (numeracion estandar), teleop_twist_joy
     # lo convierte en movimiento por cmd_vel_joy (pasa por el selector) y joystick_modo
@@ -161,15 +177,36 @@ def generate_launch_description():
             output='screen',
             condition=IfCondition(PythonExpression([
                 "'", LaunchConfiguration('camara'), "' == 'true' and '",
-                LaunchConfiguration('vision'), "' == 'true'"])),
+                LaunchConfiguration('vision'), "' == 'true' and '",
+                LaunchConfiguration('vision_mode'), "' == 'opencv'"])),
         ),
         # Le pasa la imagen al panel (prefiere la de vision, con los recuadros)
         Node(
             package='my_robot_bringup', executable='camara_panel.py', name='camara_panel',
-            parameters=[{'puerto': ParameterValue(LaunchConfiguration('cam_port'), value_type=int)}],
+            parameters=[{'puerto': ParameterValue(LaunchConfiguration('cam_port'), value_type=int),
+                         'topic_vision': PythonExpression(["'/hybrid/combined' if '",
+                             LaunchConfiguration('vision_mode'), "' == 'hybrid' else '/vision/annotated'"])}],
             output='screen', condition=con_camara,
         ),
     ]
+
+    # Monitor: mira todos los topics y le manda un resumen al panel (/monitor/topicos)
+    monitor = Node(package='my_robot_bringup', executable='monitor_topicos.py',
+                   name='monitor_topicos', output='screen')
+    # Estado del hotspot de la ESP32-CAM: si responde y cuantos estan conectados (/camara/estado)
+    estado_camara = Node(
+        package='my_robot_bringup', executable='estado_camara.py', name='estado_camara',
+        parameters=[{'url': LaunchConfiguration('camara_estado_url')}],
+        output='screen', condition=con_camara)
+
+    # Abre autonomia.launch.py (detector, mover, mapeo, Decision y la llave) y la vuelve
+    # a abrir con el boton Reiniciar (/reiniciar): asi cada recorrido arranca de cero.
+    relanzador = Node(
+        package='my_robot_bringup', executable='relanzador_autonomia.py',
+        name='relanzador_autonomia', namespace=ns,
+        parameters=[{'ns': ns,
+                     'sin_brazo': ParameterValue(LaunchConfiguration('sin_brazo'), value_type=bool)}],
+        output='screen')
 
     # Servidor de la pagina. La raiz redirige al panel con el namespace y el puerto.
     servidor = (
@@ -193,5 +230,5 @@ def generate_launch_description():
     aviso = LogInfo(msg=['Panel: http://localhost:', LaunchConfiguration('web_port'),
                          '/  (namespace "', ns, '")'])
 
-    return LaunchDescription(arguments + [rosbridge, web, aviso] + selector + asistencia
-                             + camara + joystick)
+    return LaunchDescription(arguments + [rosbridge, web, aviso, monitor, relanzador,
+                                          estado_camara, distancias, OpaqueFunction(function=iniciar_hibrido)] + camara + joystick)

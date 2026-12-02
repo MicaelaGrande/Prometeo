@@ -58,6 +58,22 @@
     <xacro:macro
         name="sensors"
     >
+    <!-- IMU simulada (la MPU6050 del robot). Gazebo la mide perfecta; imu_sim
+         (my_robot_bringup/scripts) la convierte en lo mismo que publica la ESP32. -->
+    <link name="imu_link"/>
+    <joint name="imu_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="imu_link"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="imu_link">
+      <sensor name="imu" type="imu">
+        <always_on>true</always_on>
+        <update_rate>200</update_rate>
+        <topic>/imu/datos</topic>
+      </sensor>
+    </gazebo>
+
     <gazebo reference="camera_link">
       <sensor name="camera" type="camera">
         <always_on>true</always_on>

@@ -1,0 +1,113 @@
+# Tiempos de la partida: un solo lugar para cambiarlos.
+#
+# No son medidas del robot (esas estan en robot.yaml): son cuanto se espera a que
+# pase algo durante la corrida. Lo carga autonomia.launch.py como parameters.
+#
+# "/**" quiere decir "para cualquier nodo": cada nodo lee solo los que usa.
+
+/**:
+  ros__parameters:
+
+    # --- Garra a mano --------------------------------------------------------
+    # Cuanto espera Decision a que el operador apriete Listo o No pude en el panel,
+    # al agarrar el cubo y al soltarlo en el contenedor. Si no aprieta nada en este
+    # tiempo, cuenta como No pude.
+    tiempo_max_brazo_s: 20.0
+
+    # Cuanto espera Decision a que /mover conteste un ACERCARSE. Si no contesta en
+    # este tiempo, cuenta como falsa alarma y sigue por el pasillo.
+    # Lo usa: nodo_decision.py. (Idea a hablar con Natasha: reemplazarlo por un
+    # "latido" del mover, asi no corta un acercamiento que estaba por lograrse.)
+    tiempo_max_acercando_s: 40.0
+
+
+    # --- El nodo mover (lo usa: mover.py) ----------------------------------------
+    frecuencia_hz: 20.0              # vueltas del reloj por segundo
+    edad_max_sensores_s: 0.5         # un dato mas viejo que esto no se usa (cuenta como que no llega)
+    periodo_latido_s: 0.5            # cada cuanto avisa "sigo vivo" (feedback de /mover)
+    periodo_estado_s: 0.5            # cada cuanto le cuenta al panel en que paso esta (navegacion/estado_mover)
+    desvio_max_cardinal_grados: 20.0 # al terminar un giro, la IMU mas lejos que esto de un cardinal: avisa
+
+    # --- Giro (lo usa: mover.py, con giro.py) ----------------------------------
+    # Manda la IMU; encoders y tiempo solo si la IMU no esta LISTA.
+    tolerancia_giro_grados: 5.0      # el giro cuenta como bien hecho dentro de +-esto
+    tolerancia_aceptable_grados: 15.0  # si no logra +-5 pero quedo dentro de esto, lo acepta y avisa "giro impreciso"
+    espera_quieto_s: 0.3             # frena y espera esto antes de mirar la IMU
+    max_correcciones: 3              # correcciones antes de pasar a modo suave (y despues, a BLOQUEADA)
+    factor_suave: 0.5                # modo suave: ganancia y velocidad maxima por esto
+    ganancia_giro: 2.0               # rad/s por radian que falta girar
+    giro_min: 0.35                   # rad/s: menos que esto no mueve las ruedas
+    giro_max: 0.9                    # rad/s
+    margen_media_vuelta_grados: 20.0 # media vuelta: mantiene el sentido elegido mientras falte mas de 180 - esto
+    sin_moverse_grados: 2.0          # si manda girar y cambia menos que esto...
+    sin_moverse_s: 0.5               # ...en este tiempo, esta trabado
+    despegue_cm: 3.0                 # trabado: retrocede esto y reintenta (viene de ahi: hay lugar)
+    velocidad_despegue: 0.05         # m/s hacia atras
+    tiempo_max_despegue_s: 2.0       # si en este tiempo no logra retroceder, sigue la escalera
+    max_despegues: 2
+    sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
+    max_sacudidas: 2
+    tiempo_max_giro_s: 15.0          # presupuesto total de un giro: despues, BLOQUEADA
+
+    # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
+    # El radio de giro NO va aca: lo calcula el mover con robot_largo_cm y robot_ancho_cm.
+    tolerancia_acomodo_cm: 1.0       # a lo largo del pasillo, +- esto alcanza
+    velocidad_acomodo: 0.04          # m/s maxima (lento: el centrado del firmware queda apagado)
+    velocidad_acomodo_min: 0.02      # m/s PROVISORIA: se aprende (sube si no se mueve)
+    paso_velocidad_acomodo: 0.005    # m/s que sube cada vez que no se mueve
+    ganancia_acomodo: 0.01           # m/s por cm que falta
+    lecturas_mediana: 5              # el frente se mira con la mediana de esto (ruido)
+    sin_moverse_acomodo_s: 0.5       # manda moverse y nada cambia en esto: sube la velocidad
+    tiempo_max_acomodo_s: 30.0       # despues acepta donde quedo y avisa
+    distancia_parar_cm: 3.0          # el frente nunca mas cerca que esto
+    costado_minimo_cm: 4.0           # un costado mas cerca que esto: frena
+    margen_giro_cm: 2.0              # lugar extra sobre el radio de giro
+    angulo_recentrar_grados: 30.0    # pegado a un costado: retrocede inclinado esto
+    max_recentrados: 2
+    umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
+
+    # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
+    velocidad_avance: 0.12           # m/s por el pasillo
+    velocidad_avance_min: 0.04       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
+    frenar_sin_ancho_cm: 40.0        # sin ancho aprendido, empieza a frenar con el frente a esto
+                                     #  (con ancho aprendido frena desde un ancho de pasillo)
+    pared_max_firmware_cm: 50.0      # OJO: TIENE QUE COINCIDIR con CENTRADO_PARED_MAX_MM del firmware
+                                     #  (Kconfig). Mas lejos que esto el firmware deja de centrar y
+                                     #  centra el mover siguiendo la pared con los ultrasonidos
+    ganancia_seguir: 0.02            # rad/s por cm de error al seguir una pared
+    ganancia_seguir_d: 0.05          # rad/s por cm/s: frena la correccion si ya se esta acercando
+    giro_max_seguir: 0.3             # rad/s
+    lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...
+    variacion_ancho_cm: 2.0          # ...que no varien mas que esto
+    frente_testigo_max_cm: 200.0     # el frente sirve de testigo de los encoders si mide menos
+    tramo_testigo_cm: 20.0           # cada cuanto compara encoders contra el frente
+    tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables
+    ventana_atascado_s: 1.0          # manda avanzar y en este tiempo...
+    movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
+    despegue_avance_cm: 5.0          # atascado: retrocede esto, se endereza y reintenta
+    max_intentos_atascado: 3         # despues lo trata como callejon
+
+    # --- Acercarse al cubo (lo usa: mover.py, con acercar.py). Opcion B -----------
+    # Se acerca con el cubo centrado, frena, gira parado para dejarlo en la linea de
+    # la garra y avanza derecho a ciegas. Sin tiempo total: cada etapa tiene su limite.
+    velocidad_acercarse: 0.08        # m/s siguiendo el cubo
+    velocidad_acercarse_min: 0.03    # m/s
+    velocidad_a_ciegas: 0.04         # m/s: MENOS que el umbral del centrado del firmware (50 mm/s)
+    ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
+    giro_max_acercarse: 0.6          # rad/s
+    angulo_max_avanzando_grados: 30.0  # cubo mas de costado que esto: gira sin avanzar
+    frenar_desde_cm: 15.0            # antes de la distancia para alinear, frena desde esto
+    distancia_para_alinear_cm: 30.0  # PROVISORIO: frena aca (desde el centro) para el giro chiquito.
+                                     #  Mas lejos que la zona ciega (~21 cm con el cilindro de 10)
+    confianza_cubo: 0.6
+    lecturas_cubo: 3                 # mediana de las ultimas posiciones del cubo (ruido de vision)
+    tiempo_sin_ver_s: 1.0            # sin ver el cubo esto: lo perdio
+    max_alineaciones: 3              # giros chiquitos para quedar en la linea de la garra
+    max_a_ciegas_cm: 15.0            # si al perderlo falta mas que esto, lo busca (decidido 01/12)
+    giro_busqueda_grados: 15.0       # al buscar, gira esto hacia donde lo vio por ultima vez
+    retroceso_busqueda_cm: 10.0      # al buscar, retrocede esto por el pasillo (ya enderezado)
+    velocidad_retroceso: 0.04        # m/s
+    max_busquedas: 2
+    radio_cilindro_cm: 2.0           # PROVISORIO (Gazebo): medir el cilindro real
+    margen_cilindro_cm: 1.0          # el cubo nunca mas cerca que frente del robot + cilindro + esto
+    tolerancia_testigo_cm: 3.0       # el frente "ve el cilindro" si mide lo esperado +- esto

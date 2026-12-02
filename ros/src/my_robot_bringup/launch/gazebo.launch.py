@@ -95,6 +95,17 @@ def generate_launch_description():
         output='screen',
     )
 
+    # Reemplaza a la IMU de la ESP32: convierte la IMU de Gazebo en /imu/angulo e /imu/estado
+    imu_sim = Node(
+        package='my_robot_bringup',
+        executable='imu_sim.py',
+        parameters=[
+            PathJoinSubstitution([bringup_pkg_path, 'config', 'imu_sim.yaml']),
+            {'use_sim_time': True},
+        ],
+        output='screen',
+    )
+
     # PROVISORIO: imita el centrado y el freno de la ESP32 (ver provisorio_bajo_nivel_sim).
     # Sin este nodo, Gazebo no recibe ordenes: bridge.yaml escucha /cmd_vel_corregido.
     centrado_simulado = Node(
@@ -117,6 +128,7 @@ def generate_launch_description():
             gazebo_nodes,
             hcsr04_sim,
             distancias_a_range,
+            imu_sim,
             centrado_simulado,  # PROVISORIO
             ros_control,
         ]

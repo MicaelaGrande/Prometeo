@@ -131,3 +131,20 @@ Las mediciones corresponden a pruebas experimentales realizadas durante el desar
 V1 experimental destinada a pruebas por parte del equipo.
 
 El sistema original de OpenCV se conserva. El nodo híbrido utiliza tópicos independientes para evitar interferencias con la navegación existente.
+## Prueba en el panel de navegación
+
+El panel conserva OpenCV por defecto. Para probar YOLO con el Camera Bridge del
+panel, cargar ROS y los workspaces compilados de esta rama y ejecutar:
+
+```bash
+export ROS_DOMAIN_ID=33
+ros2 launch my_robot_bringup panel.launch.py vision_mode:=hybrid \
+  python_yolo:="$HOME/.venvs/prometeo_yolo/bin/python3"
+```
+
+La ruta `python_yolo` debe apuntar a un entorno que tenga las dependencias del
+paquete y acceso a ROS 2. La cámara, la calibración y los paquetes ROS deben
+estar configurados antes de iniciar. La imagen combinada aparece en el panel;
+las detecciones permanecen en `/hybrid/detections` y no alimentan navegación
+ni decisión. El launch independiente sigue disponible para pruebas con RQT.
+Si se deshabilita `camara` o `vision`, no se inicia el detector híbrido.

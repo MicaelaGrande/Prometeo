@@ -65,3 +65,10 @@
   ros_type_name: "sensor_msgs/msg/LaserScan"
   gz_type_name: "gz.msgs.LaserScan"
   direction: GZ_TO_ROS
+
+# ===== IMU (imu_sim la convierte en /imu/angulo, como la ESP32) =====
+- ros_topic_name: "/imu/datos"
+  gz_topic_name: "/imu/datos"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS

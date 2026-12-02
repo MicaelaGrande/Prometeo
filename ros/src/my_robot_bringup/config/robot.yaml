@@ -1,0 +1,62 @@
+# Medidas FIJAS del robot Prometeo: un solo lugar para todos los nodos.
+#
+# Aca van SOLO las medidas del robot. Las de la pista (ancho del pasillo, ancho de
+# la salida, punto de giro) NO van aca: el robot las aprende mientras recorre,
+# porque en la competencia la pista no respeto las medidas del reglamento.
+#
+# Lo lee el mover (autonomia.launch.py lo carga como parameters). Cada nodo declara
+# solo los que usa.
+#
+# "/**" quiere decir "para cualquier nodo": asi el mismo archivo sirve para todos.
+#
+# Unidades: centimetros, igual que el resto de navegacion (lugares.py, mover.py).
+#
+# Origen de cada medida:
+#   [medido]  medido en el robot real (2026-11-23)
+#   [xacro]   copiado del modelo de Gazebo (robot_description/urdf), SIN medir todavia
+#   [provisorio] a ojo, falta medir (buscar "[provisorio]" para encontrarlos)
+#
+# "Centro" = el centro de giro del robot (4 ruedas, gira derrapando: el medio del
+# rectangulo que forman las ruedas). PENDIENTE: confirmar que las medidas [medido]
+# se tomaron desde ese punto (prueba: girarlo en el lugar y ver que punto queda quieto).
+
+/**:
+  ros__parameters:
+
+    # --- Cuerpo --------------------------------------------------------------
+    robot_largo_cm: 27.0                 # [xacro] de punta a punta
+    robot_ancho_cm: 16.0                 # [xacro] con ruedas
+
+    # --- Ultrasonido de adelante ---------------------------------------------
+    # Del centro a la cara del sensor, hacia adelante.
+    sensor_frente_adelante_cm: 14.25     # [medido] entre 14 y 14,5
+
+    # --- Ultrasonidos de los costados ----------------------------------------
+    # Montados de costado y en vertical (un ojito arriba del otro).
+    # Los dos estan en la misma posicion, uno de cada lado (espejados).
+    sensor_costado_al_costado_cm: 7.0    # [medido] de sensor a sensor hay 14 cm: la mitad. Las caras
+                                         #  quedan mas o menos en el medio del ancho de las ruedas
+    sensor_costado_adelante_cm: 10.25    # [medido] entre 10 y 10,5: cuanto estan adelante del centro
+
+    # --- Garra (en reposo, al lado de la camara) -------------------------------
+    # Donde tiene que quedar el CUBO, desde el centro, para que la garra lo agarre.
+    # La garra esta a la izquierda de la camara (dibujo del 2026-11-30).
+    garra_al_costado_cm: 5.0             # [medido, aprox] cuanto a la izquierda del centro
+                                         #  (5 cm al lado del lente de la camara, que esta en el centro)
+    garra_adelante_cm: 18.0              # [provisorio] cuanto adelante del centro tiene que quedar el
+                                         #  cubo: hasta donde se estira el brazo (en reposo la garra
+                                         #  esta a ~8,7 adelante, adentro del robot). Preguntar al equipo del brazo
+    garra_tolerancia_cm: 1.5             # [provisorio] cuanto se puede errar y que agarre
+
+    # --- HC-SR04 ---------------------------------------------------------------
+    sensor_sin_eco_cm: 400.0             # [hoja de datos] mas lejos de esto el HC-SR04 no devuelve eco
+
+    # --- Ruedas (4, sin direccion: gira derrapando) ------------------------------
+    rueda_diametro_cm: 6.5               # [xacro] dice "diametro real", falta confirmar
+    ruedas_separacion_cm: 13.5           # [xacro] izquierda a derecha, centro a centro
+                                         #  (OJO: el Kconfig del firmware dice 135 mm pero su
+                                         #   comentario dice 0.1605 m: hay que medirla)
+    ruedas_entre_ejes_cm: 12.5           # [xacro] eje de adelante a eje de atras
+    separacion_efectiva_cm: 21.0         # [calibrar] para medir el giro con los encoders (sin IMU):
+                                         #  gira derrapando, asi que NO es la separacion real.
+                                         #  21 sale de Gazebo; con el robot real hay que calibrarla

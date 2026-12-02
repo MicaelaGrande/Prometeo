@@ -1,0 +1,375 @@
+# Acomodarse en el punto de giro (parte 2 del mover nuevo, 2026-12-01).
+#
+# Solo logica, sin ROS: se prueba sin robot (test/test_acomodar.py). Antes de girar,
+# el robot pone su CENTRO donde puede girar sin rozar y queda en el medio del
+# pasillo nuevo. Como Giro: el nodo crea un Acomodar y le pasa lo que mide en cada
+# vuelta; contesta la orden para las ruedas (avance m/s, giro rad/s).
+#
+# REGLA (Micaela, 01/12): no suponer que la trayectoria salio bien. En cada paso se
+# VERIFICA con los sensores donde quedo de verdad.
+#
+# Etapas:
+#   1. ENDEREZANDO: si llego torcido, se endereza al cardinal con la IMU (un Giro con
+#      giro 0). Asi avanza/retrocede paralelo a las paredes y no se va contra un costado.
+#   2. A lo largo del pasillo, una de dos:
+#      - YENDO: hay eco adelante -> hasta que el frente (mediana de varias lecturas,
+#        por el ruido) mida el objetivo. Esquina/callejon: frente_para_girar(ancho);
+#        puerta con F0/F1: frente_en_el_medio_de_la_puerta.
+#      - Puerta SIN eco adelante (encoders + ultrasonido del costado):
+#        BUSCANDO_BORDE: retrocede hasta que el costado de la puerta se abre: el sensor
+#          esta en el borde de adelante de la puerta (una marca de la pista, segura).
+#        TRAMO: retrocede lo que falta para el medio (ancho/2 - costado_adelante) con
+#          los encoders, chequeando que la puerta siga abierta. Si se cierra antes, el
+#          sensor llego al otro borde: ya sabe el ancho real de la puerta.
+#        AJUSTE: avanza lo justo para quedar en el medio con ese ancho real.
+#        Sin ancho aprendido hace eso de entrada (de borde a borde).
+#      Mientras se mueve vigila los costados: si uno mide menos que costado_minimo,
+#      frena (va despacio, el centrado del firmware esta apagado).
+#   3. VERIFICANDO: para girar en el lugar, el centro tiene que estar a mas que el
+#      radio de giro (+ margen) de CADA pared. Si un costado esta muy cerca:
+#   4. RECENTRANDO, como estacionando (no se puede mover de costado): gira
+#      angulo_recentrar hacia un lado, retrocede, se endereza, y vuelve a acomodarse.
+#   5. TERMINADO. Si algo no sale (tiempo, intentos), acepta donde quedo y deja un
+#      aviso para el panel: girar unos cm corrido no es grave, y el giro tiene su
+#      propia escalera. Aca nunca hay BLOQUEADA.
+# La velocidad minima a la que se mueve se APRENDE: arranca baja y, si manda moverse
+# y no se mueve (sin pared cerca), la sube de a poco hasta velocidad_max.
+# Distancias en cm, velocidades en m/s, angulos en rad, tiempos en s.
+
+import math
+from collections import deque
+from dataclasses import dataclass
+
+from prometeo_navigation.giro import Giro
+from prometeo_navigation.maniobras import (
+    frente_en_el_medio_de_la_puerta, frente_para_girar, normalizar_angulo)
+
+# Etapas
+ENDEREZANDO = 'enderezando'
+YENDO = 'yendo'
+MIRANDO = 'mirando'
+BUSCANDO_BORDE = 'buscando_borde'
+TRAMO = 'tramo'
+AJUSTE = 'ajuste'
+VERIFICANDO = 'verificando'
+RECENTRANDO = 'recentrando'
+TERMINADO = 'terminado'
+
+# Lado de la puerta
+IZQUIERDA = 'izquierda'
+DERECHA = 'derecha'
+
+
+@dataclass
+class ParametrosAcomodo:
+    """Los valores de partida.yaml (y de robot.yaml), ya en las unidades de aca."""
+    tolerancia_cm: float          # a lo largo del pasillo, +- esto alcanza
+    velocidad_max: float          # m/s
+    velocidad_min_inicial: float  # m/s, provisoria: se aprende
+    paso_velocidad: float         # m/s que sube si no se mueve
+    ganancia: float               # m/s por cm que falta
+    lecturas_mediana: int
+    espera_quieto_s: float
+    sin_moverse_s: float          # manda moverse y no cambia nada en este tiempo
+    tiempo_max_s: float           # despues acepta donde quedo y avisa
+    distancia_parar_cm: float     # el frente nunca mas cerca que esto
+    costado_minimo_cm: float      # un costado mas cerca que esto: frena
+    radio_giro_cm: float          # del centro a la esquina mas lejana del robot (robot.yaml)
+    margen_giro_cm: float
+    angulo_recentrar: float       # rad
+    max_recentrados: int
+    umbral_abierto_sin_ancho_cm: float   # costado "abierto" si no hay ancho aprendido
+
+
+# --- Cuentas ----------------------------------------------------------------------
+
+def frente_minimo_para_girar(p, geo):
+    """El frente mas cerca que esto no deja girar sin chocar la pared de adelante."""
+    return p.radio_giro_cm + p.margen_giro_cm - geo.frente_adelante
+
+
+def costado_necesario(p, geo):
+    """Lo minimo que tiene que medir un costado para girar sin rozar esa pared."""
+    return p.radio_giro_cm + p.margen_giro_cm - geo.costado_al_costado
+
+
+def objetivo_esquina(ancho, p, geo):
+    """Frente objetivo con pared adelante: el medio del pasillo nuevo, pero nunca
+    mas cerca de lo que deja girar. Sin ancho aprendido: lo minimo para girar."""
+    minimo = frente_minimo_para_girar(p, geo)
+    if ancho is None:
+        return minimo
+    return max(frente_para_girar(ancho, geo), minimo)
+
+
+def objetivo_puerta(frente_inicial, frente_final, geo):
+    """Frente objetivo en una puerta con eco adelante, o None si no hay F0/F1."""
+    return frente_en_el_medio_de_la_puerta(frente_inicial, frente_final, geo)
+
+
+def tramo_desde_el_borde(ancho, geo):
+    """Cuanto retroceder desde que el sensor ve el borde de adelante de la puerta
+    hasta que el CENTRO queda en el medio (suponiendo que la puerta mide 'ancho').
+    Puede dar negativo (puerta angosta): entonces hay que avanzar."""
+    return ancho / 2 - geo.costado_adelante
+
+
+def avance_desde_el_otro_borde(ancho_real, geo):
+    """El sensor llego al borde de atras de la puerta (midio el ancho real): cuanto
+    avanzar para que el CENTRO quede en el medio."""
+    return ancho_real / 2 + geo.costado_adelante
+
+
+def corrimiento_necesario(izquierda, derecha, p, geo):
+    """Cuanto correrse de costado (cm, + izquierda) para tener lugar para girar.
+
+    Con dos paredes: al medio. Con una: lo justo para alejarse. 0 si ya hay lugar.
+    inf / None = no hay pared de ese lado.
+    """
+    necesario = costado_necesario(p, geo)
+    hay_izq = izquierda is not None and not math.isinf(izquierda)
+    hay_der = derecha is not None and not math.isinf(derecha)
+    falta_izq = hay_izq and izquierda < necesario
+    falta_der = hay_der and derecha < necesario
+    if not falta_izq and not falta_der:
+        return 0.0
+    if hay_izq and hay_der:
+        return (izquierda - derecha) / 2      # al medio del pasillo
+    if falta_izq:
+        return -(necesario - izquierda)       # alejarse de la izquierda: a la derecha
+    return necesario - derecha                # alejarse de la derecha: a la izquierda
+
+
+def maniobra_para_correrse(corrimiento, angulo):
+    """(giro rad, retroceso cm) para correrse de costado retrocediendo inclinado.
+
+    Retrocediendo con el robot girado a la DERECHA, la cola va a la izquierda: el
+    robot se corre a la izquierda sin(angulo) cm por cada cm que retrocede.
+    """
+    giro = -math.copysign(angulo, corrimiento)
+    return giro, abs(corrimiento) / math.sin(angulo)
+
+
+def mediana(valores):
+    ordenados = sorted(valores)
+    n = len(ordenados)
+    if n == 0:
+        return None
+    medio = n // 2
+    return ordenados[medio] if n % 2 else (ordenados[medio - 1] + ordenados[medio]) / 2
+
+
+# --- La clase ------------------------------------------------------------------------
+
+class Acomodar:
+    """Lleva el centro del robot al punto de giro. Se usa llamando a paso().
+
+    Con objetivo_frente: va hasta que el frente mida eso (hay eco adelante).
+    Sin objetivo_frente y con lado_puerta: usa la marca del costado de la puerta.
+    Sin ninguno de los dos (ADELANTE): solo se endereza y verifica el lugar.
+    cardinal: hacia donde enderezarse (rad). parametros_giro: para los Giro de
+    enderezarse y recentrarse.
+    """
+
+    def __init__(self, p, geo, parametros_giro, cardinal, ahora, objetivo_frente=None,
+                 lado_puerta=None, ancho=None, ve_si_se_mueve=True):
+        self.p = p
+        self.geo = geo
+        self.pg = parametros_giro
+        self.cardinal = cardinal
+        self.objetivo_frente = objetivo_frente
+        self.lado_puerta = lado_puerta
+        self.ancho = ancho
+        self.ve_si_se_mueve = ve_si_se_mueve
+        self.inicio = ahora
+        self.velocidad_min = p.velocidad_min_inicial
+        self.recentrados = 0
+        self.aviso = ''
+        self._frentes = deque(maxlen=p.lecturas_mediana)
+        self._giro = None
+        self._despues_del_giro = None
+        self._empezar_enderezar(ahora)
+
+    def termino(self):
+        return self.etapa == TERMINADO
+
+    # --- lo que usa el nodo -----------------------------------------------------
+
+    def paso(self, angulo, frente, izquierda, derecha, avanzado_cm, ahora):
+        """(avance m/s, giro rad/s). frente/izquierda/derecha en cm (inf sin eco,
+        None si fallo el sensor); avanzado_cm desde que empezo (negativo = atras)."""
+        if self.termino():
+            return 0.0, 0.0
+        if frente is not None:
+            self._frentes.append(frente)
+        if ahora - self.inicio > self.p.tiempo_max_s:
+            return self._terminar('se acabo el tiempo de acomodarse: giro donde quede')
+        if self._giro is not None:
+            return self._girando(angulo, avanzado_cm, ahora)
+        etapa = {YENDO: self._yendo, MIRANDO: self._mirando,
+                 BUSCANDO_BORDE: self._buscando_borde, TRAMO: self._tramo,
+                 AJUSTE: self._ajuste, VERIFICANDO: self._verificando,
+                 RECENTRANDO: self._retrocediendo_inclinado}[self.etapa]
+        return etapa(frente, izquierda, derecha, avanzado_cm, ahora)
+
+    # --- etapas ---------------------------------------------------------------------
+
+    def _empezar_enderezar(self, ahora):
+        self._girar_a(self.cardinal, ahora, despues=self._empezar_a_lo_largo, etapa=ENDEREZANDO)
+
+    def _empezar_a_lo_largo(self, avanzado_cm, ahora):
+        if self.objetivo_frente is not None:
+            self._pasar(YENDO, avanzado_cm, ahora)
+        elif self.lado_puerta is not None:
+            self._pasar(BUSCANDO_BORDE, avanzado_cm, ahora)
+        else:
+            self._pasar(VERIFICANDO, avanzado_cm, ahora)
+
+    def _yendo(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        actual = mediana(self._frentes)
+        if actual is None:
+            return 0.0, 0.0
+        error = actual - self.objetivo_frente        # + = falta avanzar
+        if abs(error) <= self.p.tolerancia_cm:
+            self._frentes.clear()
+            return self._pasar(MIRANDO, avanzado_cm, ahora)
+        if self._muy_cerca_de_un_costado(izquierda, derecha):
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        if error > 0 and actual <= self.p.distancia_parar_cm:
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)   # no se acerca mas
+        self._aprender_velocidad(actual, avanzado_cm, ahora)
+        velocidad = min(max(self.p.ganancia * abs(error), self.velocidad_min),
+                        self.p.velocidad_max)
+        return math.copysign(velocidad, error), 0.0
+
+    def _mirando(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        if (ahora - self._desde < self.p.espera_quieto_s
+                or len(self._frentes) < self.p.lecturas_mediana):
+            return 0.0, 0.0
+        if abs(mediana(self._frentes) - self.objetivo_frente) <= self.p.tolerancia_cm:
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        return self._pasar(YENDO, avanzado_cm, ahora)
+
+    def _buscando_borde(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        if self._puerta_abierta(izquierda, derecha):
+            self._borde_cm = avanzado_cm             # el sensor esta en el borde de adelante
+            return self._pasar(TRAMO, avanzado_cm, ahora)
+        if self._muy_cerca_de_un_costado(izquierda, derecha):
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        self._aprender_velocidad(None, avanzado_cm, ahora)
+        return -self.velocidad_min, 0.0
+
+    def _tramo(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        retrocedido = self._borde_cm - avanzado_cm
+        if not self._puerta_abierta(izquierda, derecha):
+            # Se cerro: el sensor llego al otro borde. Ya sabe el ancho real.
+            self._ajuste_cm = avance_desde_el_otro_borde(retrocedido, self.geo)
+            return self._pasar(AJUSTE, avanzado_cm, ahora)
+        if self.ancho is not None and retrocedido >= tramo_desde_el_borde(self.ancho, self.geo):
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        if self._muy_cerca_de_un_costado(izquierda, derecha):
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        return -self.velocidad_min, 0.0
+
+    def _ajuste(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        falta = self._ajuste_cm - (avanzado_cm - self._desde_cm)
+        if abs(falta) <= self.p.tolerancia_cm:
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        if self._muy_cerca_de_un_costado(izquierda, derecha):
+            return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+        return math.copysign(self.velocidad_min, falta), 0.0
+
+    def _verificando(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        if ahora - self._desde < self.p.espera_quieto_s:
+            return 0.0, 0.0
+        corrimiento = corrimiento_necesario(izquierda, derecha, self.p, self.geo)
+        if corrimiento == 0.0:
+            self.etapa = TERMINADO
+            return 0.0, 0.0
+        if self.recentrados >= self.p.max_recentrados:
+            return self._terminar('quede cerca de una pared: giro igual')
+        self.recentrados += 1
+        giro, self._retroceso_cm = maniobra_para_correrse(corrimiento, self.p.angulo_recentrar)
+        self._girar_a(normalizar_angulo(self.cardinal + giro), ahora,
+                      despues=self._empezar_retroceso, etapa=RECENTRANDO)
+        return 0.0, 0.0
+
+    def _empezar_retroceso(self, avanzado_cm, ahora):
+        self._pasar(RECENTRANDO, avanzado_cm, ahora)
+
+    def _retrocediendo_inclinado(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        if self._desde_cm - avanzado_cm >= self._retroceso_cm:
+            self._girar_a(self.cardinal, ahora, despues=self._despues_de_recentrar,
+                          etapa=RECENTRANDO)
+            return 0.0, 0.0
+        return -self.velocidad_min, 0.0
+
+    def _despues_de_recentrar(self, avanzado_cm, ahora):
+        # Retroceder lo corrio para atras: se vuelve a acomodar a lo largo
+        if self.objetivo_frente is not None:
+            self._pasar(YENDO, avanzado_cm, ahora)
+        elif self.lado_puerta is not None:
+            self._ajuste_cm = self._retroceso_cm * math.cos(self.p.angulo_recentrar)
+            self._pasar(AJUSTE, avanzado_cm, ahora)
+        else:
+            self._pasar(VERIFICANDO, avanzado_cm, ahora)
+
+    # --- ayudas --------------------------------------------------------------------------
+
+    def _girar_a(self, objetivo, ahora, despues, etapa):
+        self.etapa = etapa
+        self._giro = Giro(objetivo, 0, self.pg, ahora, self.ve_si_se_mueve)
+        self._despues_del_giro = despues
+
+    def _girando(self, angulo, avanzado_cm, ahora):
+        orden = self._giro.paso(angulo, avanzado_cm, ahora)
+        if not self._giro.termino():
+            return orden
+        if self._giro.aviso or self._giro.motivo:
+            self.aviso = 'al acomodarme: ' + (self._giro.aviso or self._giro.motivo)
+        self._giro = None
+        self._despues_del_giro(avanzado_cm, ahora)
+        return 0.0, 0.0
+
+    def _pasar(self, etapa, avanzado_cm, ahora):
+        self.etapa = etapa
+        self._desde = ahora
+        self._desde_cm = avanzado_cm
+        self._ref = None
+        return 0.0, 0.0
+
+    def _terminar(self, aviso):
+        self.etapa = TERMINADO
+        self.aviso = aviso
+        return 0.0, 0.0
+
+    def _puerta_abierta(self, izquierda, derecha):
+        lectura = izquierda if self.lado_puerta == IZQUIERDA else derecha
+        if lectura is None:
+            return False
+        umbral = self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
+        return lectura > umbral
+
+    def _muy_cerca_de_un_costado(self, izquierda, derecha):
+        return any(c is not None and c < self.p.costado_minimo_cm for c in (izquierda, derecha))
+
+    def _aprender_velocidad(self, frente, avanzado_cm, ahora):
+        """Si manda moverse y no cambia nada en sin_moverse_s, sube la velocidad
+        minima un paso (hasta velocidad_max). Solo si se puede saber si se mueve."""
+        if not self.ve_si_se_mueve:
+            return
+        medida = (frente, avanzado_cm)
+        if self._ref is None or self._cambio(medida):
+            self._ref, self._ref_t = medida, ahora
+            return
+        if ahora - self._ref_t >= self.p.sin_moverse_s:
+            self.velocidad_min = min(self.velocidad_min + self.p.paso_velocidad,
+                                     self.p.velocidad_max)
+            self._ref, self._ref_t = medida, ahora
+
+    def _cambio(self, medida):
+        frente, avanzado = medida
+        frente_ref, avanzado_ref = self._ref
+        cambio_frente = (frente is not None and frente_ref is not None
+                         and abs(frente - frente_ref) >= self.p.tolerancia_cm)
+        return cambio_frente or abs(avanzado - avanzado_ref) >= self.p.tolerancia_cm

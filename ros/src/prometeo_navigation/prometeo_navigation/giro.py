@@ -1,0 +1,275 @@
+# El giro del mover, con la escalera de rescate (parte 1 del mover nuevo, 2026-12-01).
+#
+# Solo logica, sin ROS: se prueba sin robot (test/test_giro.py). El nodo crea un Giro
+# cada vez que tiene que girar y, en cada vuelta de su reloj, le pasa lo que mide;
+# el Giro contesta la orden para las ruedas (avance m/s, giro rad/s).
+#
+# Quien mide el angulo (elegir_fuente): MANDA LA IMU. Los encoders y el tiempo son
+# la ultima opcion, solo si la IMU no esta LISTA; el nodo avisa en el panel cuando
+# no se usa la IMU. Al Giro no le importa de donde viene el angulo.
+#
+# La escalera (en la competencia nadie puede tocar el robot: se salva solo):
+#   1. GIRANDO -> en +-tolerancia frena y pasa a MIRANDO (quieto). Si da bien,
+#      TERMINADO; si no, corrige (gira lo que falta, para cualquier lado).
+#   2. Si oscila (el error cambia de signo dos veces) o se le acaban las
+#      correcciones: modo SUAVE (menos ganancia y menos velocidad maxima).
+#      Si en modo suave tampoco llega: BLOQUEADO.
+#   3. Si no se mueve (manda girar y el angulo no cambia): DESPEGANDO, retrocede
+#      unos cm (no hay sensor atras, pero viene de ahi: hay lugar). Intentos cortos:
+#      NUNCA mas fuerza, contra una pared se queman los motores.
+#   4. Si sigue trabado: SACUDIENDO, gira un poco para el lado contrario.
+#   5. Si se acaban los despegues, las sacudidas o el tiempo: BLOQUEADO + motivo.
+#      PERO si quedo cerca (error <= tolerancia_aceptable, 15 grados), lo acepta:
+#      TERMINADO con un aviso de "giro impreciso" para el panel. El proximo giro
+#      apunta al cardinal y el centrado del firmware lo endereza al avanzar, asi no
+#      abandona un camino bueno por unos grados (decidido 01/12).
+#
+# Inercia (adaptativo): al frenar, el robot sigue girando un poco. Cada vez que mira
+# quieto, el Giro mide cuanto siguio (anticipo) y en el proximo intento frena ese
+# tanto ANTES. Si lo que falta ya es menor que el anticipo, da un solo empujon corto.
+# Angulos en radianes (+ izquierda); distancias en cm; tiempos en segundos.
+
+import math
+from dataclasses import dataclass
+
+from prometeo_navigation.maniobras import (
+    error_de_giro, giro_terminado, normalizar_angulo, velocidad_de_giro)
+
+# De donde sale el angulo, en orden de preferencia
+FUENTE_IMU = 'imu'
+FUENTE_ENCODERS = 'encoders'
+FUENTE_TIEMPO = 'tiempo'
+
+# Etapas
+GIRANDO = 'girando'
+MIRANDO = 'mirando'
+DESPEGANDO = 'despegando'
+SACUDIENDO = 'sacudiendo'
+TERMINADO = 'terminado'
+BLOQUEADO = 'bloqueado'
+
+# Motivos de BLOQUEADO (van al aviso del panel)
+NO_SE_MUEVE = 'no se mueve'
+NO_LLEGA = 'no llega a la tolerancia'
+SIN_TIEMPO = 'se acabo el tiempo del giro'
+
+
+def elegir_fuente(imu_lista, encoders_frescos):
+    """La IMU manda. Encoders solo sin IMU; el tiempo, como ultima opcion."""
+    if imu_lista:
+        return FUENTE_IMU
+    if encoders_frescos:
+        return FUENTE_ENCODERS
+    return FUENTE_TIEMPO
+
+
+def puede_ver_si_se_mueve(fuente):
+    """Con el tiempo el angulo 'avanza' igual aunque este trabado: no sirve para saberlo.
+
+    OJO con los encoders: si las ruedas patinan contra una pared cuentan como que
+    se mueve. Por eso manda la IMU.
+    """
+    return fuente != FUENTE_TIEMPO
+
+
+@dataclass
+class ParametrosGiro:
+    """Los valores de partida.yaml, ya en radianes (el nodo los convierte)."""
+    tolerancia: float               # rad (5 grados)
+    tolerancia_aceptable: float     # rad (15): si no logra la tolerancia, acepta hasta esto y avisa
+    espera_quieto_s: float          # quieto antes de mirar
+    max_correcciones: int
+    factor_suave: float             # cuanto bajan ganancia y velocidad maxima si oscila
+    ganancia: float                 # rad/s por rad que falta
+    giro_min: float                 # rad/s: menos no mueve las ruedas (no baja en suave)
+    giro_max: float                 # rad/s
+    margen_media_vuelta: float      # rad
+    sin_moverse: float              # rad: si cambia menos que esto...
+    sin_moverse_s: float            # ...en este tiempo, esta trabado
+    despegue_cm: float
+    velocidad_despegue: float       # m/s hacia atras
+    tiempo_max_despegue_s: float    # si no logra retroceder en este tiempo, sigue la escalera
+    max_despegues: int
+    sacudida: float                 # rad, para el lado contrario
+    max_sacudidas: int
+    tiempo_max_s: float             # presupuesto total del giro
+
+
+class Giro:
+    """Un giro hasta el rumbo objetivo. Se usa llamando a paso() en cada vuelta."""
+
+    def __init__(self, objetivo, sentido, parametros, ahora, ve_si_se_mueve=True,
+                 anticipo=0.0):
+        self.objetivo = objetivo          # rad, de maniobras.rumbo_objetivo
+        self.sentido = sentido            # +1 / -1 en la media vuelta, 0 si no importa
+        self.p = parametros
+        self.ve_si_se_mueve = ve_si_se_mueve
+        self.inicio = ahora
+        self.etapa = GIRANDO
+        self.motivo = ''                  # por que se bloqueo
+        self.aviso = ''                   # para el panel si termino impreciso
+        self.correcciones = 0
+        self.suave = False
+        self.despegues = 0
+        self.sacudidas = 0
+        self._signos = []                 # signo del error en cada MIRANDO
+        self._desde = ahora               # cuando empezo la etapa actual
+        self._ultimo_error = 0.0
+        # rad que sigue girando al frenar. Se aprende en cada giro; el mover pasa lo
+        # aprendido en los giros anteriores para que un giro chiquito ya lo sepa.
+        self.anticipo = anticipo
+        self._angulo_al_frenar = None
+        self._ultima_velocidad = 0.0
+        self._empujon_dado = False
+        self._vigilar(None, ahora)
+
+    # --- lo que usa el nodo ---------------------------------------------------
+
+    def termino(self):
+        return self.etapa in (TERMINADO, BLOQUEADO)
+
+    def paso(self, angulo, avanzado_cm, ahora):
+        """(avance m/s, giro rad/s) para este momento.
+
+        angulo: rumbo actual (rad). avanzado_cm: lo avanzado desde que empezo el
+        giro (negativo = retrocedio); solo se usa para despegarse.
+        """
+        if self.termino():
+            return 0.0, 0.0
+        if ahora - self.inicio > self.p.tiempo_max_s:
+            return self._bloquear(SIN_TIEMPO, angulo)
+        if self.etapa == GIRANDO:
+            return self._girando(angulo, avanzado_cm, ahora)
+        if self.etapa == MIRANDO:
+            return self._mirando(angulo, ahora)
+        if self.etapa == DESPEGANDO:
+            return self._despegando(angulo, avanzado_cm, ahora)
+        return self._sacudiendo(angulo, avanzado_cm, ahora)
+
+    # --- etapas ---------------------------------------------------------------
+
+    def _girando(self, angulo, avanzado_cm, ahora):
+        error = error_de_giro(self.objetivo, angulo, self.sentido, self.p.margen_media_vuelta)
+        self._ultimo_error = error
+        if giro_terminado(error, self.p.tolerancia):
+            return self._frenar_y_mirar(angulo, ahora)
+        if abs(error) <= self.anticipo:
+            # Si frena ahora, la inercia lo lleva hasta el objetivo
+            if self._empujon_dado or self._ultima_velocidad != 0.0:
+                return self._frenar_y_mirar(angulo, ahora)
+            # Arranca parado y falta menos que el anticipo: un solo empujon corto
+            self._empujon_dado = True
+            self._ultima_velocidad = math.copysign(self.p.giro_min, error)
+            return 0.0, self._ultima_velocidad
+        if self._trabado(angulo, ahora):
+            return self._subir_escalon(angulo, avanzado_cm, ahora)
+        self._ultima_velocidad = self._velocidad(error)
+        return 0.0, self._ultima_velocidad
+
+    def _mirando(self, angulo, ahora):
+        if ahora - self._desde < self.p.espera_quieto_s:
+            return 0.0, 0.0
+        self._aprender_inercia(angulo)
+        error = error_de_giro(self.objetivo, angulo, self.sentido, self.p.margen_media_vuelta)
+        if giro_terminado(error, self.p.tolerancia):
+            self.etapa = TERMINADO
+            return 0.0, 0.0
+        # Hay que corregir
+        self._signos.append(math.copysign(1, error))
+        self.correcciones += 1
+        if not self.suave and (self._oscila() or self.correcciones > self.p.max_correcciones):
+            self.suave = True
+            self.correcciones = 0
+        elif self.correcciones > self.p.max_correcciones:
+            return self._bloquear(NO_LLEGA, angulo)
+        return self._pasar(GIRANDO, ahora, angulo)
+
+    def _despegando(self, angulo, avanzado_cm, ahora):
+        if self._despegue_desde - avanzado_cm >= self.p.despegue_cm:
+            return self._pasar(GIRANDO, ahora, angulo)
+        if ahora - self._desde > self.p.tiempo_max_despegue_s:
+            return self._subir_escalon(angulo, avanzado_cm, ahora)   # ni para atras va
+        return -self.p.velocidad_despegue, 0.0
+
+    def _sacudiendo(self, angulo, avanzado_cm, ahora):
+        error = normalizar_angulo(self._sacudida_objetivo - angulo)
+        if giro_terminado(error, self.p.tolerancia):
+            return self._pasar(GIRANDO, ahora, angulo)
+        if self._trabado(angulo, ahora):
+            return self._subir_escalon(angulo, avanzado_cm, ahora)
+        return 0.0, self._velocidad(error)
+
+    # --- ayudas -----------------------------------------------------------------
+
+    def _frenar_y_mirar(self, angulo, ahora):
+        if self._ultima_velocidad != 0.0:
+            self._angulo_al_frenar = angulo
+            self._sentido_al_frenar = math.copysign(1, self._ultima_velocidad)
+        return self._pasar(MIRANDO, ahora)
+
+    def _aprender_inercia(self, angulo):
+        """Cuanto siguio girando desde que freno (en el sentido en que iba)."""
+        if self._angulo_al_frenar is None:
+            return
+        siguio = normalizar_angulo(angulo - self._angulo_al_frenar) * self._sentido_al_frenar
+        self.anticipo = max(0.0, siguio)
+        self._angulo_al_frenar = None
+
+    def _velocidad(self, error):
+        factor = self.p.factor_suave if self.suave else 1.0
+        return velocidad_de_giro(error, self.p.ganancia * factor, self.p.giro_min,
+                                 max(self.p.giro_min, self.p.giro_max * factor),
+                                 self.p.tolerancia)
+
+    def _vigilar(self, angulo, ahora):
+        """Empieza a mirar si se mueve desde este angulo."""
+        self._ref_angulo = angulo
+        self._ref_t = ahora
+
+    def _trabado(self, angulo, ahora):
+        """True si manda girar y el angulo no cambia hace sin_moverse_s."""
+        if not self.ve_si_se_mueve:
+            return False
+        if self._ref_angulo is None or abs(normalizar_angulo(
+                angulo - self._ref_angulo)) >= self.p.sin_moverse:
+            self._vigilar(angulo, ahora)
+            return False
+        return ahora - self._ref_t >= self.p.sin_moverse_s
+
+    def _oscila(self):
+        """El error cambio de signo dos veces: se pasa de un lado y del otro."""
+        cambios = sum(1 for a, b in zip(self._signos, self._signos[1:]) if a != b)
+        return cambios >= 2
+
+    def _subir_escalon(self, angulo, avanzado_cm, ahora):
+        """Trabado: despegarse, despues sacudirse, despues BLOQUEADO."""
+        if self.despegues < self.p.max_despegues:
+            self.despegues += 1
+            self._despegue_desde = avanzado_cm
+            return self._pasar(DESPEGANDO, ahora)
+        if self.sacudidas < self.p.max_sacudidas:
+            self.sacudidas += 1
+            lado = math.copysign(1, self._ultimo_error) if self._ultimo_error else 1
+            self._sacudida_objetivo = normalizar_angulo(angulo - lado * self.p.sacudida)
+            return self._pasar(SACUDIENDO, ahora, angulo)
+        return self._bloquear(NO_SE_MUEVE, angulo)
+
+    def _pasar(self, etapa, ahora, angulo=None):
+        self.etapa = etapa
+        self._desde = ahora
+        self._ultima_velocidad = 0.0
+        self._empujon_dado = False
+        self._vigilar(angulo, ahora)
+        return 0.0, 0.0     # cada cambio de etapa arranca frenado
+
+    def _bloquear(self, motivo, angulo):
+        """BLOQUEADO, salvo que haya quedado cerca: ahi lo acepta y avisa."""
+        error = error_de_giro(self.objetivo, angulo, 0, self.p.margen_media_vuelta)
+        if abs(error) <= self.p.tolerancia_aceptable:
+            self.etapa = TERMINADO
+            self.aviso = 'giro impreciso: quedo a %.0f grados (%s)' % (
+                math.degrees(abs(error)), motivo)
+            return 0.0, 0.0
+        self.etapa = BLOQUEADO
+        self.motivo = motivo
+        return 0.0, 0.0

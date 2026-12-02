@@ -18,8 +18,11 @@ export ROS_DOMAIN_ID=33          # el mismo que el firmware
 | Terminal | Comando | Para qué |
 |---|---|---|
 | 1 | `source ~/Documentos/Robotica/micro_ws/install/local_setup.bash` y `ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888` | Puente con la ESP32 |
-| 2 | `ros2 launch my_robot_bringup panel.launch.py` | Selector, panel, joystick, cámara y visión |
-| 3 | `ros2 launch my_robot_bringup autonomia.launch.py` | Detector, mover, mapeo y Decisión (automático) |
+| 2 | `ros2 launch my_robot_bringup panel.launch.py` | Panel, joystick, cámara, visión y la autonomía (detector, mover, mapeo, Decisión y la llave) |
+
+`panel.launch.py` arranca `relanzador_autonomia`, que abre `autonomia.launch.py` y la vuelve a
+abrir con el botón **Reiniciar** (cada recorrido arranca de cero). No lanzar `autonomia.launch.py`
+aparte: quedarían los nodos repetidos. Con la garra: `panel.launch.py sin_brazo:=false`.
 
 Panel en el navegador: **http://localhost:8082**. El robot no se mueve solo hasta poner el panel en automático.
 
@@ -33,9 +36,9 @@ Revisar datos: `ros2 node list`, `ros2 topic echo /prometeo/estado_selector`,
 `ros2 topic echo /prometeo/distancias --qos-reliability best_effort`.
 
 Gazebo (sin robot): `cd ros && ./sim.sh` (o `./sim.sh laberinto`, `./sim.sh --mundos`).
-Con el panel: `panel.launch.py ns:=''` y `autonomia.launch.py ns:=''`.
+Con el panel: `panel.launch.py ns:=/` (ya abre la autonomía).
 
-Firmware: `cd micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`.
+Firmware: `cd firmware/micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`.
 
 ---
 
@@ -54,7 +57,7 @@ Firmware: `cd micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`
 └─────────────────────────────┼───────────────────────────────────────┘
                      WiFi · micro-ROS agent (~/Documentos/Robotica/micro_ws)
 ┌─────────────────────────────┼───────────────────────────────────────┐
-│  ESP32 (micro_ros/)         ▼                                       │
+│  ESP32 (firmware/micro_ros/)▼                                       │
 │  cmd_vel → freno → centrado → motores (PID por rueda, térmica)      │
 │  3 ultrasonidos → /distancias      brazo + garra + cámara (servos)  │
 └─────────────────────────────────────────────────────────────────────┘
@@ -71,9 +74,12 @@ Firmware: `cd micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`
 
 ```
 Prometeo/
-├── micro_ros/                 Firmware de la ESP32 (ESP-IDF 5.5 + micro-ROS)
-│   ├── main/                  main.c, sensores, seguridad (freno), centrado
-│   └── drivers/               motores, hcsr04 (ultrasonidos), encoders, mg90s (servos), Kconfig
+├── firmware/
+│   ├── micro_ros/             Firmware del cuerpo (ESP32, ESP-IDF 5.5 + micro-ROS)
+│   │   ├── main/              main.c, sensores, seguridad (freno), centrado
+│   │   └── drivers/           motores, hcsr04 (ultrasonidos), encoders, mg90s (servos), Kconfig
+│   ├── esp32_cam/             Firmware de la ESP32-CAM: hotspot Wi-Fi + video MJPEG en /stream
+│   └── scripts/               reset_ambos.sh, set_net_config.sh, check_pins.py
 ├── ros/
 │   ├── sim.sh                 Levanta Gazebo con todo para probar
 │   └── src/                   Paquetes de ROS 2 (tabla abajo)
@@ -95,7 +101,7 @@ Prometeo/
 
 ---
 
-## 3. El cuerpo: firmware de la ESP32 (`micro_ros/`)
+## 3. El cuerpo: firmware de la ESP32 (`firmware/micro_ros/`)
 
 ### Camino de una orden de movimiento (`main/main.c`, `cmd_vel_callback`)
 1. Llega `cmd_vel` (avance m/s, giro rad/s).
@@ -141,6 +147,24 @@ Prometeo/
 
 ---
 
+### La cámara: firmware de la ESP32-CAM (`firmware/esp32_cam/`)
+- Crea el hotspot Wi-Fi (`prometeo`, `192.168.4.1`) y el servidor HTTP **antes** de tocar el sensor: el hotspot no
+  depende de la cámara. Si el hotspot o el servidor no arrancan, la placa se reinicia sola a los 3 s (salvo una
+  contraseña inválida en menuconfig: reiniciar no lo arregla, queda el LED en 3 destellos).
+- La cámara arranca en una tarea aparte y solo se da por lista cuando entrega un **JPEG completo** (se piden hasta
+  8 cuadros; con poca tensión el sensor a veces inicia pero entrega cuadros rotos). Si no responde se reintenta sola
+  (espera creciente de 1 a 10 s). Una vez lista:
+  - se la reinicia sola tras **3 capturas fallidas seguidas**;
+  - si nadie mira el video, se pide un cuadro de prueba cada 10 s para notar igual que dejó de funcionar.
+  - `/stream` (puerto 80, MJPEG) contesta 503 hasta que la cámara esté lista.
+- **LED rojo** (una tanda cada 2 s): 1 destello = todo bien · 2 = hotspot arriba y cámara sin responder · 3 = sin
+  hotspot · apagado = el firmware no corre (sin alimentación o reiniciando).
+- **Estado sin cable serie**: `curl http://192.168.4.1:81/status` (puerto 81, así contesta aunque alguien esté viendo el
+  video). Devuelve JSON con `uptime_s`, `ultimo_reinicio` (`BROWNOUT` = la placa se reinició por baja tensión),
+  `camara` (`ok`/`error`), `camara_inicios_fallidos`, `camara_fallos_seguidos`, `clientes_wifi` y `heap_libre`.
+- La potencia del Wi-Fi está reducida a 10 dBm para bajar los picos de corriente (menuconfig → "Prometeo Wi-Fi
+  (hotspot de la camara)" → `PROMETEO_WIFI_TX_POWER_DBM`, 2–20). Si el cuerpo o la PC están lejos, subirla.
+
 ## 4. Piso 1: quién manda (`panel.launch.py`)
 
 ### `selector_modo` (`prometeo_navigation/selector_modo.py`)
@@ -163,8 +187,8 @@ sensores, mapa de la libreta, visión, brazo, registro. Botones clave: **Abandon
 ### Otros nodos de `panel.launch.py`
 - `joystick_modo` + `joy` + `teleop_twist_joy`: manejo con joystick.
 - `vision_node` (`huggin_vision`) y `camara_panel.py`.
-- Con `asistencia:=true` (apagado por defecto): `distancias_a_range` y `centrado_simulado`,
-  un centrado y freno hechos en la compu. Ahora que la ESP32 centra sola, no conviene prender los dos.
+- `distancias_a_range`: pasa `/prometeo/distancias` a `/ultrasonido/izq, der, frente` (visión
+  usa el de adelante). La asistencia en la compu se sacó el 25/11: la ESP32 frena y centra sola.
 
 ---
 
@@ -283,4 +307,3 @@ Las cuentas (`lugares.py`, `maniobras.py`, `libreta.py`, `exploracion.py`, `vuel
 - Mover se acerca al cubo más cercano de **cualquier** color (PROVISORIO: el goal no lleva color).
 - El largo de la flecha llega pero navegación todavía no lo usa.
 - El centrado del firmware puede pelear con el acercamiento al cubo (los dos corrigen el giro).
-- `/ultrasonido/frente` (para el largo real de la flecha) solo se publica con `asistencia:=true`.
