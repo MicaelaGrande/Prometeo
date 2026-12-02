@@ -240,6 +240,48 @@ def test_esquina_avisa_curva_al_llegar_a_la_mitad_de_f0():
     assert detector.etapa == AVISADO
 
 
+def test_pared_lejos_espera_la_puerta_y_es_bifurcacion():
+    # F0 = 80 con fraccion 0.65: antes se rendia a 52 cm, sin haber pasado la abertura,
+    # y avisaba curva. Con el tope de 20 cm sigue y ve cerrarse el costado.
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65, frente_esquina_max_cm=20.0)
+    llevar_a_midiendo(detector, izquierda=45, f0=80)
+    assert detector.actualizar(45, 20, frente_cm=52) is None     # antes: curva aca
+    assert detector.actualizar(45, 20, frente_cm=46) is None
+    assert detector.actualizar(20, 20, frente_cm=44) is None     # vuelve la pared
+    assert detector.actualizar(20, 20, frente_cm=42) is None
+    lugar = detector.actualizar(20, 20, frente_cm=40)
+    assert lugar == (Lugar.BIFURCACION, [Lugar.IZQUIERDA, Lugar.ADELANTE])
+
+
+def test_pared_lejos_sin_puerta_es_curva_a_los_20():
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65, frente_esquina_max_cm=20.0)
+    llevar_a_midiendo(detector, izquierda=45, f0=80)
+    assert detector.actualizar(45, 20, frente_cm=21) is None
+    assert detector.actualizar(45, 20, frente_cm=20) == (Lugar.CURVA, [Lugar.IZQUIERDA])
+
+
+def test_esquina_comun_no_cambia_con_el_tope():
+    # F0 = 28: 28 * 0.65 = 18,2, menos que el tope: avisa igual que antes
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65, frente_esquina_max_cm=20.0)
+    llevar_a_midiendo(detector, izquierda=45, f0=28)
+    assert detector.actualizar(45, 20, frente_cm=19) is None
+    assert detector.actualizar(45, 20, frente_cm=18) == (Lugar.CURVA, [Lugar.IZQUIERDA])
+
+
+def test_costado_que_parpadea_no_es_puerta():
+    # Curva 2 de Gazebo: la derecha se abre (F0 = 45,6) y se "cierra" a los 1,4 cm.
+    # No hay puertas de 1 cm: sigue midiendo y termina en la esquina (curva).
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65,
+                                 frente_esquina_max_cm=20.0, ancho_puerta_min_cm=15.0)
+    llevar_a_midiendo(detector, izquierda=20, derecha=45, f0=46)
+    assert detector.actualizar(20, 20, frente_cm=45.5) is None
+    assert detector.actualizar(20, 20, frente_cm=45) is None
+    assert detector.actualizar(20, 20, frente_cm=44.6) is None   # antes: bifurcacion aca
+    for frente in (40, 35, 30, 25):
+        assert detector.actualizar(20, 45, frente_cm=frente) is None
+    assert detector.actualizar(20, 45, frente_cm=20) == (Lugar.CURVA, [Lugar.DERECHA])
+
+
 def test_esquina_a_la_derecha():
     detector = nuevo_detector()
     llevar_a_midiendo(detector, izquierda=20, derecha=45, f0=80)

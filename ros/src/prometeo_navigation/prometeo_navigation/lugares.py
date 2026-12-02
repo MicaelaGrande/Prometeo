@@ -162,11 +162,21 @@ class DetectorDeLugares:
     """
 
     def __init__(self, salto_cm, lecturas_necesarias, distancia_frente_cm,
-                 ancho_pasillo_cm=40.0, fraccion_esquina=0.5):
+                 ancho_pasillo_cm=40.0, fraccion_esquina=0.5, frente_esquina_max_cm=math.inf,
+                 ancho_puerta_min_cm=0.0):
         self.salto_cm = salto_cm
         # Esquina: el frente llego a F0 * fraccion_esquina. Mas cerca de 1 = la
         # reconoce antes (el robot frena con mas distancia a la pared).
         self.fraccion_esquina = fraccion_esquina
+        # Y nunca mas lejos que esto. Con la pared de adelante lejos (F0 ~80) adelante
+        # sigue el pasillo: es una bifurcacion, y hay que darle tiempo a que el costado
+        # se vuelva a cerrar (la puerta). Con F0 * fraccion (52) se rendia antes de
+        # pasar la abertura y avisaba una curva: el mismo lugar salia curva o
+        # bifurcacion segun la vuelta, y el robot doblaba contra la pared.
+        self.frente_esquina_max_cm = frente_esquina_max_cm
+        # Una puerta mas angosta que esto (F0 - F1) no existe: es un costado que parpadeo
+        # (abierto y cerrado en 1 o 2 cm). Se ignora el cierre y sigue midiendo.
+        self.ancho_puerta_min_cm = ancho_puerta_min_cm
         self.lecturas_necesarias = lecturas_necesarias
         self.distancia_frente_cm = distancia_frente_cm
         self.ancho_pasillo_cm = ancho_pasillo_cm  # solo para MIRANDO_ALREDEDOR
@@ -276,6 +286,13 @@ class DetectorDeLugares:
                 derecha_cm, self.promedio_derecha, self.cierre_derecha):
             self.puerta_confirmada = True
 
+        if (self.puerta_confirmada and frente_cm is not None and math.isfinite(frente_cm)
+                and self.frente_inicial_cm - frente_cm < self.ancho_puerta_min_cm):
+            # Se cerro demasiado pronto: no es una puerta, fue una lectura que parpadeo.
+            self.puerta_confirmada = False
+            self.cierre_izquierda = Confirmador(self.lecturas_necesarias)
+            self.cierre_derecha = Confirmador(self.lecturas_necesarias)
+
         if self.puerta_confirmada:
             # F1 tiene que ser un numero, como F0: sin dato o sin eco, espera aca.
             if frente_cm is not None and math.isfinite(frente_cm):
@@ -286,7 +303,8 @@ class DetectorDeLugares:
 
         # Esquina: el frente llego a F0 * fraccion_esquina. Sin dato (None) espera, y sin
         # eco (inf) nunca es menor: adelante esta libre, no es una esquina.
-        if frente_cm is not None and frente_cm <= self.frente_inicial_cm * self.fraccion_esquina:
+        esquina_cm = min(self.frente_inicial_cm * self.fraccion_esquina, self.frente_esquina_max_cm)
+        if frente_cm is not None and frente_cm <= esquina_cm:
             self.etapa = AVISADO
             return armar_lugar(self.izquierda_abierta, False, self.derecha_abierta)
         return None

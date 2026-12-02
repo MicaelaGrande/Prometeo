@@ -64,10 +64,18 @@ class NodoDetectorLugares(Node):
             # mas velocidad al avanzar, no alcanzaba a frenar y chocaba. Subirlo reconoce la
             # esquina antes; bajarlo la reconoce mas cerca de la pared.
             ('fraccion_esquina', 0.65),
+            # ...pero nunca mas lejos de la pared que esto: con F0 grande (pared lejos,
+            # adelante sigue el pasillo) espera a ver cerrarse el costado (la puerta).
+            # Con F0 ~28 (esquina comun) 28 * 0.65 = 18 < 20: no cambia nada.
+            ('frente_esquina_max_cm', 20.0),
+            # Puerta: el costado tiene que quedar abierto al menos esto (F0 - F1). Menos es
+            # un parpadeo del sensor (en la curva 2 de Gazebo: 1,4 cm -> salio bifurcacion).
+            ('ancho_puerta_min_cm', 15.0),
         ]}
         self.detector = DetectorDeLugares(
             p['salto_cm'], p['lecturas_necesarias'], p['distancia_frente_cm'],
-            p['ancho_pasillo_cm'], p['fraccion_esquina'])
+            p['ancho_pasillo_cm'], p['fraccion_esquina'], p['frente_esquina_max_cm'],
+            p['ancho_puerta_min_cm'])
         # Solo avisa en automatico. Arranca apagado: la llave arranca en MANUAL.
         self.activo = False
         self.odom = None   # la ultima posicion (None = todavia no llego /odom)
