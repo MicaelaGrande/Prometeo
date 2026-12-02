@@ -1,0 +1,4 @@
+# Dependencias del nodo yolo_recognition (vision_mode:=yolo). Las instala install_yolo.sh
+# en un entorno aparte; el nodo OpenCV (object_recognition) no las necesita.
+# PyTorch para CPU se instala antes, desde su propio indice (ver install_yolo.sh).
+ultralytics==8.4.223

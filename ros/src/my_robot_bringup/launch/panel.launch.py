@@ -3,7 +3,8 @@ import os
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, SetEnvironmentVariable
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import (EnvironmentVariable, LaunchConfiguration,
+                                  PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -37,6 +38,9 @@ def generate_launch_description():
     esta compu buscando la que tiene la MAC camara_mac) y arranca
     camera_bridge. Botones del joystick en config/joystick_xbox.yaml.
 
+    Vision: vision_mode:=opencv (por defecto, solo colores) o vision_mode:=yolo (YOLO detecta
+    y OpenCV mide; el modelo en modelo_yolo, por defecto ~/prometeo_modelos/best.pt).
+
     Este rosbridge no tiene permiso sobre cmd_vel: el panel maneja por cmd_vel_manual,
     asi todo pasa por el selector. Lo que sale a la ESP32 lo ve en orden_enviada.
     """
@@ -65,6 +69,17 @@ def generate_launch_description():
                               description="MAC de nuestra ESP32-CAM ('' = cualquier camara)"),
         DeclareLaunchArgument('vision', default_value='true',
                               description='arrancar el nodo de vision (dibuja lo que detecta)'),
+        DeclareLaunchArgument('vision_mode', default_value='opencv',
+                              description="'opencv' (solo colores) o 'yolo' (YOLO detecta, "
+                                          "OpenCV mide)"),
+        DeclareLaunchArgument('modelo_yolo', default_value='~/prometeo_modelos/best.pt',
+                              description='modelo YOLO (.pt, .onnx o carpeta OpenVINO), '
+                                          'solo con vision_mode:=yolo'),
+        DeclareLaunchArgument('python_yolo',
+                              default_value=[EnvironmentVariable('HOME'),
+                                             '/prometeo_venv_yolo/bin/python3'],
+                              description='Python con YOLO instalado (lo crea '
+                                          'huggin_vision/install_yolo.sh)'),
         DeclareLaunchArgument(
             'calibracion',
             default_value=PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'config',
@@ -123,6 +138,15 @@ def generate_launch_description():
     ]
 
     con_camara = IfCondition(LaunchConfiguration('camara'))
+    vision_yaml = PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'config',
+                                        'vision.yaml'])
+
+    def con_vision(modo):
+        """Arranca si hay camara, vision:=true y vision_mode es modo."""
+        return IfCondition(PythonExpression([
+            "'", LaunchConfiguration('camara'), "' == 'true' and '",
+            LaunchConfiguration('vision'), "' == 'true' and '",
+            LaunchConfiguration('vision_mode'), "' == '", modo, "'"]))
     camara = [
         # Busca la ESP32-CAM en la red y arranca camera_bridge (-> /camera/image_raw)
         ExecuteProcess(
@@ -133,16 +157,21 @@ def generate_launch_description():
             output='screen', condition=con_camara,
         ),
         # Vision: detecta flechas, cubos y zonas y publica /vision/annotated con los recuadros
-        # (igual que vision_real.launch.py)
+        # (igual que vision_real.launch.py). vision_mode elige cual de los dos nodos arranca;
+        # los dos publican los mismos topics /vision/*
         Node(
             package='huggin_vision', executable='object_recognition', name='vision_node',
             namespace=ns,   # pan_topic (camara/cmd) queda en /prometeo/camara/cmd, como la ESP32
-            parameters=[PathJoinSubstitution([FindPackageShare('my_robot_bringup'), 'config',
-                                              'vision.yaml'])],
-            output='screen',
-            condition=IfCondition(PythonExpression([
-                "'", LaunchConfiguration('camara'), "' == 'true' and '",
-                LaunchConfiguration('vision'), "' == 'true'"])),
+            parameters=[vision_yaml],
+            output='screen', condition=con_vision('opencv'),
+        ),
+        Node(
+            package='huggin_vision', executable='yolo_recognition', name='vision_node',
+            namespace=ns,
+            # Corre con el Python del entorno de YOLO; el nodo OpenCV sigue con el del sistema
+            prefix=LaunchConfiguration('python_yolo'),
+            parameters=[vision_yaml, {'yolo.model_path': LaunchConfiguration('modelo_yolo')}],
+            output='screen', condition=con_vision('yolo'),
         ),
         # Le pasa la imagen al panel (prefiere la de vision, con los recuadros)
         Node(

@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'camera_stream = huggin_vision.camera_stream:main',
             'object_recognition = huggin_vision.object_recognition:main',
+            'yolo_recognition = huggin_vision.yolo_recognition:main',
         ],
     },
 )
