@@ -217,7 +217,10 @@ class Libreta:
         #    o el detector lo vea con una salida de mas o de menos.
         hoja = self._por_el_camino(x, y, todas, de_donde_vino)
         if hoja is not None:
-            self.reconocido_sin_dudas = {s.direccion for s in hoja.salidas} == todas
+            # Ancla la posicion solo si todo encaja (forma igual y cerca): si no, confia en
+            # el camino para saber donde esta, pero no corre /odom por un lugar dudoso
+            self.reconocido_sin_dudas = (self._camino_encaja
+                                         and {s.direccion for s in hoja.salidas} == todas)
             self._sumar_salidas(hoja, todas)
             parecidos = [hoja]
         else:
@@ -313,11 +316,13 @@ class Libreta:
         return self._mas_cercano(self.parecidos(x, y, direcciones), x, y)
 
     def _por_el_camino(self, x, y, direcciones, de_donde_vino):
-        """El lugar al que lleva la salida que esta recorriendo, si ya lo sabe y encaja.
+        """El lugar al que lleva la salida que esta recorriendo, si ya lo sabe.
 
-        Encaja = tiene la salida por donde llego, la forma es la misma o con una salida
-        de mas o de menos, y esta a menos de margen_camino_m. Si no encaja, anota un aviso
-        y devuelve None (se busca como siempre).
+        Confia en el camino (decidido 03/12, robot real: al volver de un callejon anotaba
+        una curva nueva en vez de la que ya conocia): si la salida ya fue recorrida y
+        lleva a un lugar, llego a ese lugar. Que no encaje la forma (una salida de mas o
+        de menos, o sin la salida por donde llego) o la distancia (mas que
+        margen_camino_m: /odom corrido) solo deja un aviso.
         """
         camino = self.saliendo_por
         if camino is None or camino.lleva_a is None or camino.lleva_a == LARGADA:
@@ -326,14 +331,15 @@ class Libreta:
         if destino is None:
             return None
         suyas = {s.direccion for s in destino.salidas}
+        distancia = math.hypot(destino.x - x, destino.y - y)
         encaja = (de_donde_vino in suyas
                   and (suyas <= direcciones or direcciones <= suyas)
-                  and math.hypot(destino.x - x, destino.y - y) <= self.margen_camino_m)
+                  and distancia <= self.margen_camino_m)
+        self._camino_encaja = encaja
         if not encaja:
-            self.aviso = (f'esta salida llevaba al {destino.numero}, pero lo que veo no encaja '
-                          f'(salidas {sorted(direcciones)} contra {sorted(suyas)}, a '
-                          f'{math.hypot(destino.x - x, destino.y - y):.2f} m)')
-            return None
+            self.aviso = (f'por el camino llegue al {destino.numero}, aunque lo que veo no '
+                          f'encaja (salidas {sorted(direcciones)} contra {sorted(suyas)}, a '
+                          f'{distancia:.2f} m): confio en el camino')
         return destino
 
     def parecidos(self, x, y, direcciones):

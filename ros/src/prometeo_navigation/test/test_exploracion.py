@@ -42,7 +42,7 @@ def test_no_elige_una_salida_ya_probada():
 def test_si_salio_y_volvio_sin_llegar_a_otro_lugar_la_salida_sigue_pendiente():
     # Por ejemplo: entro a buscar un cubo y volvio. No sabe que hay mas alla.
     libreta = Libreta()
-    libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    libreta.anotar('curva', 0.0, 0.0, NORTE, [AvisoLugar.DERECHA])
     libreta.tomar_salida(NORTE, AvisoLugar.DERECHA)
     libreta.saliendo_por = None                  # media vuelta en el tramo
     assert elegir_salida(libreta, NORTE) == AvisoLugar.DERECHA

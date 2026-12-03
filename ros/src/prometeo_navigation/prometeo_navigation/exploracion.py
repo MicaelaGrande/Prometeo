@@ -23,7 +23,8 @@ from prometeo_navigation.libreta import (
 
 # El orden en que prueba las salidas pendientes. Adelante primero: no hay que
 # acomodarse ni girar (lo mas rapido y con menos riesgo). La libreta despues hace que
-# pruebe las otras (decidido por Micaela, 01/12/2026).
+# pruebe las otras (decidido por Micaela, 01/12/2026; el 03/12 volvio a este orden
+# despues de probar izquierda antes que derecha).
 ORDEN_DE_PRUEBA = (AvisoLugar.ADELANTE, AvisoLugar.DERECHA, AvisoLugar.IZQUIERDA)
 
 

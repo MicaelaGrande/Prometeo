@@ -28,7 +28,7 @@ def generate_launch_description():
         name='rosbridge_test_motores',
         parameters=[{
             'port': ParameterValue(LaunchConfiguration('ws_port'), value_type=int),
-            'topics_glob': '[/prometeo/motores_test/estado,/prometeo/motores_test/cmd]',
+            'topics_glob': '[/prometeo/motores_test/estado,/prometeo/motores_test/cmd,/prometeo/motores_test/resultados]',
             'services_glob': '[/prometeo/__ninguno__]',
             'params_glob': '[/prometeo/__ninguno__]',
         }],
@@ -55,7 +55,15 @@ def generate_launch_description():
         output='screen',
     )
 
+    # Parte el JSON de estado en topics Float64 para PlotJuggler (ver scripts/motor_test_relay.py)
+    relay = Node(
+        package='my_robot_bringup',
+        executable='motor_test_relay.py',
+        name='motor_test_relay',
+        output='screen',
+    )
+
     aviso = LogInfo(msg=['Panel: http://localhost:', LaunchConfiguration('web_port'),
                          '/  (rosbridge en el puerto ', LaunchConfiguration('ws_port'), ')'])
 
-    return LaunchDescription(arguments + [rosbridge, web, aviso])
+    return LaunchDescription(arguments + [rosbridge, web, relay, aviso])

@@ -1,0 +1,204 @@
+menu "Prometeo - Centrado en el pasillo"
+
+    config PROMETEO_CENTRADO
+        bool "Centrar el robot en el pasillo (PID con los ultrasonidos laterales)"
+        default y
+        help
+            Al avanzar por /cmd_vel sin que nadie pida girar, suma una velocidad angular que
+            mantiene al robot en el medio del pasillo (izquierda = derecha). Si un costado no
+            ve pared (una salida) o no hay dato, no corrige. Si la compu tambien centra
+            (panel.launch.py asistencia:=true), apagar uno de los dos: se pisarian.
+
+    config PROMETEO_PASILLO_ANCHO_MM
+        int "Ancho del pasillo (mm)"
+        depends on PROMETEO_CENTRADO
+        range 200 1000
+        default 400
+        help
+            Se usa para normalizar el error: media distancia entre paredes = error 1.
+
+    config PROMETEO_CENTRADO_PARED_MAX_MM
+        int "Distancia maxima a una pared lateral (mm)"
+        depends on PROMETEO_CENTRADO
+        range 200 1000
+        default 500
+        help
+            Un costado que mide mas que esto (o no ve nada) es una salida: no se corrige.
+
+    config PROMETEO_CENTRADO_VEL_MIN_MM_S
+        int "Avance minimo para centrar (mm/s)"
+        depends on PROMETEO_CENTRADO
+        range 10 500
+        default 50
+        help
+            Con menos avance (parado, girando en el lugar) el centrado no actua.
+
+    config PROMETEO_CENTRADO_KP_X100
+        int "Ganancia proporcional (x100)"
+        depends on PROMETEO_CENTRADO
+        range 0 1000
+        default 100
+        help
+            100 = 1,0 rad/s con el robot pegado a una pared (error 1). Subir si tarda en
+            centrarse; si zigzaguea, bajar.
+
+    config PROMETEO_CENTRADO_KI_X100
+        int "Ganancia integral (x100)"
+        depends on PROMETEO_CENTRADO
+        range 0 1000
+        default 0
+        help
+            Corrige un desvio constante (un lado del robot que tira mas). 0 = sin I.
+
+    config PROMETEO_CENTRADO_KD_X100
+        int "Ganancia derivativa (x100)"
+        depends on PROMETEO_CENTRADO
+        range 0 1000
+        default 150
+        help
+            Amortigua el zigzag: sin D el robot oscila alrededor del medio. Si vibra, bajar.
+
+    config PROMETEO_CENTRADO_W_MAX_X100
+        int "Correccion maxima de giro (rad/s x100)"
+        depends on PROMETEO_CENTRADO
+        range 5 200
+        default 40
+        help
+            Tope de la velocidad angular que suma el centrado (40 = 0,4 rad/s).
+
+endmenu
+
+menu "Prometeo - Traccion"
+
+    config PROMETEO_WHEEL_SEPARATION_MM
+        int "Separacion entre ruedas izquierda y derecha (mm)"
+        range 50 500
+        default 135
+
+    config PROMETEO_VEL_MAX_MM_S
+        int "Velocidad maxima del robot (mm/s)"
+        range 100 2000
+        default 650
+        help
+            Tope de cada rueda. El lazo de rpm no pasa de LAZO_RPM_MAX (200 rpm):
+            con rueda de 65 mm son ~680 mm/s. Tambien la usa el freno de emergencia.
+
+    config PROMETEO_TURN_FACTOR_PCT
+        int "Ancho efectivo al girar (% de la separacion)"
+        range 50 300
+        default 100
+        help
+            Al girar las ruedas patinan: el robot gira menos de lo calculado. Subir si gira de menos.
+
+    config PROMETEO_TURN_BOOST_PCT
+        int "Refuerzo del giro (%)"
+        range 0 200
+        default 30
+        help
+            Se suma a la velocidad angular pedida (cuando no es casi 0) para vencer el patinaje.
+
+    config PROMETEO_TURN_MIN_DUTY_PCT
+        int "Velocidad minima al girar en el lugar (% de la velocidad maxima)"
+        range 0 100
+        default 70
+        help
+            Girando en el lugar el lado mas rapido no baja de este % de PROMETEO_VEL_MAX_MM_S
+            (el otro en proporcion): con poca velocidad las 4 ruedas patinan y no gira.
+
+endmenu
+
+menu "Prometeo - IMU (angulo)"
+
+    config PROMETEO_IMU_HABILITADA
+        bool "Usar la IMU (angulo del robot)"
+        default y
+        help
+            Si se apaga, el firmware no la busca y no hay angulo. Los pines y rangos del
+            chip estan en el menu "Prometeo - IMU MPU6050 (chip)".
+
+    config PROMETEO_IMU_FRECUENCIA_HZ
+        int "Lecturas por segundo"
+        depends on PROMETEO_IMU_HABILITADA
+        range 50 1000
+        default 200
+        help
+            Cada lectura suma el giro de ese rato: mas lecturas = angulo mas preciso en
+            giros rapidos. Tiene que ser mas del doble del filtro del chip (42 Hz).
+
+    config PROMETEO_IMU_MUESTRAS_CALIBRAR
+        int "Lecturas quietas para calibrar"
+        depends on PROMETEO_IMU_HABILITADA
+        range 50 2000
+        default 400
+        help
+            Se promedian con el robot quieto (motores en 0 y giroscopio sin variar).
+            Con 200 lecturas/s, 400 = 2 s.
+
+    config PROMETEO_IMU_TOLERANCIA_GRAVEDAD_PCT
+        int "Tolerancia de la gravedad al calibrar (%)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 50
+        default 10
+        help
+            Quieto, el acelerometro tiene que medir 1 g. Si se aleja mas que esto, la
+            calibracion no se usa y se reintenta (la IMU lee mal o hubo un golpe).
+
+    config PROMETEO_IMU_QUIETO_MAX_DPS_X10
+        int "Variacion maxima del giroscopio para contar como quieto (grados/s x10)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 200
+        default 30
+        help
+            Diferencia maxima entre lo mas alto y lo mas bajo que marca un eje mientras
+            junta lecturas quietas. Si se pasa, el robot se esta moviendo: tira lo juntado
+            y empieza de nuevo. 30 = 3,0 grados/s. Si quieto nunca logra calibrar, subir.
+
+    config PROMETEO_IMU_ERRORES_SEGUIDOS_MAX
+        int "Lecturas fallidas seguidas para dar la IMU por perdida"
+        depends on PROMETEO_IMU_HABILITADA
+        range 1 1000
+        default 20
+        help
+            Con 200 lecturas/s, 20 = 0,1 s sin datos. Desde ahi el angulo no es confiable.
+
+    comment "== Deriva (se mide en cada parada, no corrige nada) =="
+
+    config PROMETEO_IMU_PARADA_ESPERA_MS
+        int "Espera con los motores en 0 antes de medir (ms)"
+        depends on PROMETEO_IMU_HABILITADA
+        range 0 2000
+        default 200
+        help
+            Para que el robot deje de hamacarse despues de frenar. Tambien vale antes
+            de calibrar.
+
+    config PROMETEO_IMU_PARADA_MUESTRAS
+        int "Lecturas quietas para medir la deriva"
+        depends on PROMETEO_IMU_HABILITADA
+        range 20 2000
+        default 100
+        help
+            Con 200 lecturas/s, 100 = 0,5 s. Mas lecturas = deriva mas precisa, pero hace
+            falta una parada mas larga para medirla.
+
+    comment "== Publicacion por micro-ROS (la usa main.c) =="
+
+    config PROMETEO_IMU_PUBLICAR_GRADOS
+        int "Publicar imu/angulo cuando cambia (grados)"
+        range 1 45
+        default 1
+
+    config PROMETEO_IMU_PUBLICAR_MAX_MS
+        int "Publicar imu/angulo al menos cada (ms), aunque no cambie"
+        range 20 5000
+        default 200
+        help
+            Asi el panel sabe que la IMU sigue viva con el robot quieto (la da por
+            apagada si no llega nada en 1,5 s).
+
+    config PROMETEO_IMU_ESTADO_PERIODO_MS
+        int "Publicar imu/estado cada (ms)"
+        range 200 10000
+        default 1000
+
+endmenu

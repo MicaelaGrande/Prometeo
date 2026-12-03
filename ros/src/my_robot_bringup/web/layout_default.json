@@ -1,0 +1,62 @@
+{
+ "cols": {
+  "camara": "minmax(0, 0.4520fr) minmax(0, 0.5480fr)",
+  "salud": "minmax(0, 0.3640fr) minmax(0, 0.6360fr)",
+  "nav": "minmax(0, 0.3030fr) minmax(0, 0.3359fr) minmax(0, 0.3611fr)"
+ },
+ "order": {
+  "nav:0": [
+   "cam-card",
+   "nav-2"
+  ],
+  "nav:1": [
+   "cabina"
+  ],
+  "nav:2": [
+   "nav-1",
+   "nav-3"
+  ],
+  "nav:3": [],
+  "nav:4": []
+ },
+ "size": {
+  "cam-card": {
+   "w": null,
+   "h": null
+  },
+  "cabina": {
+   "w": null,
+   "h": "331.15px"
+  },
+  "nav-3": {
+   "w": null,
+   "h": "275.2px"
+  },
+  "nav-1": {
+   "w": null,
+   "h": "333.333px"
+  },
+  "nav-2": {
+   "w": null,
+   "h": "263.65px"
+  },
+  "camara-0": {
+   "w": null,
+   "h": "236.4px"
+  },
+  "camara-1": {
+   "w": null,
+   "h": "230.4px"
+  },
+  "salud-2": {
+   "w": null,
+   "h": "149.2px"
+  }
+ },
+ "cam": {
+  "nav": "nav:0"
+ },
+ "v": {
+  "nav3": 1
+ }
+}

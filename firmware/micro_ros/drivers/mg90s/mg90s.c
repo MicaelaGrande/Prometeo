@@ -46,6 +46,14 @@ static const config_servo_t cfg[CANT_SERVOS] = {
     // (GPIO12 = MTDI, el más delicado)
 };
 
+// -1 en el pin = servo no conectado: no se configura ni se le mandan pulsos
+#define PIN_NO_CONECTADO (-1)
+
+static bool conectado(int s)
+{
+    return cfg[s].pin != PIN_NO_CONECTADO;
+}
+
 // ===== ESTADO COMPARTIDO =====
 // Lo escriben las funciones públicas y lo lee/actualiza el callback de la rampa,
 // siempre dentro de la sección crítica.
@@ -124,7 +132,7 @@ static void rampa_cb(void *arg)
 
     // LEDC conserva el último duty, así que solo se escribe si cambió
     for (int s = 0; s < CANT_SERVOS; s++) {
-        if (duty[s] == duty_escrito[s]) continue;
+        if (!conectado(s) || duty[s] == duty_escrito[s]) continue;
         ledc_set_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)s, duty[s]);
         ledc_update_duty(LEDC_HIGH_SPEED_MODE, (ledc_channel_t)s);
         duty_escrito[s] = duty[s];
@@ -152,6 +160,9 @@ void servos_init(void)
         enganchado[s] = true;
         us_crudo[s] = 0;
         duty_escrito[s] = us_a_duty(angulo_a_us(s, home));
+        if (!conectado(s)) {
+            continue;   // sin pin: el estado existe (servos/estado lo muestra) pero no hay pulsos
+        }
 
         // El canal arranca ya con el duty de home: el primer pulso es el correcto (sin salto)
         ledc_channel_config_t canal = {
@@ -204,12 +215,21 @@ void servos_mover_sincronizado(const float grados[], uint32_t tiempo_ms)
     for (int s = 0; s < CANT_SERVOS; s++) meta[s] = limitar_angulo(s, grados[s]);
 
     portENTER_CRITICAL(&cerrojo);
+    // Misma duracion para todos. Si el servo que tiene que hacer mas camino no llega en
+    // tiempo_ms sin pasarse de su velocidad maxima, la duracion se alarga (para que todos
+    // sigan llegando a la vez).
+    float dur_s = tiempo_ms / 1000.0f;
+    for (int s = 0; s < CANT_SERVOS && tiempo_ms > 0; s++) {
+        float dist = meta[s] - actual[s];
+        if (dist < 0) dist = -dist;
+        float min_s = dist / cfg[s].vel;
+        if (min_s > dur_s) dur_s = min_s;
+    }
     for (int s = 0; s < CANT_SERVOS; s++) {
         float dist = meta[s] - actual[s];
         if (dist < 0) dist = -dist;
         objetivo[s] = meta[s];
-        // misma duración para todos: cada uno con su velocidad (0 = inmediato)
-        vel_gps[s] = (tiempo_ms == 0) ? 0 : dist / (tiempo_ms / 1000.0f);
+        vel_gps[s] = (tiempo_ms == 0) ? 0 : dist / dur_s;   // 0 = inmediato
         us_crudo[s] = 0;
     }
     portEXIT_CRITICAL(&cerrojo);

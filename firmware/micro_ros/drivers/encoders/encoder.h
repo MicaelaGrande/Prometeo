@@ -1,18 +1,24 @@
+// Encoders de las 4 ruedas con el contador de pulsos por hardware (PCNT).
+// Paso 1: solo RPM. El conteo lo hace el periferico: no hay interrupcion por pulso,
+// ni timer, ni tarea. El RPM se calcula al pedirlo, con los pulsos contados desde la
+// ultima vez.
 #pragma once
-#include "driver/gpio.h"
+#include "sdkconfig.h"
 
 // ===== PINES =====
-// Se eligen en menuconfig ("Prometeo - Pines GPIO" -> Encoders) y quedan en sdkconfig:
+// Se eligen en menuconfig ("Prometeo - Encoders") y quedan en sdkconfig:
 //   CONFIG_PROMETEO_ENCODER_DEL_IZQ_PIN, CONFIG_PROMETEO_ENCODER_DEL_DER_PIN,
 //   CONFIG_PROMETEO_ENCODER_TRAS_IZQ_PIN, CONFIG_PROMETEO_ENCODER_TRAS_DER_PIN
 
 // ===== DATOS DEL ENCODER =====
-#define PPR             20      // cantidad de ranuras del disco
-#define PERIOD_MS       100     // cada cuánto se calcula la velocidad
-#define TIMEOUT_PERIODO_US 3000000LL // sin pulsos por más de 3 s = rueda parada (mín. ~1 rpm)
-
-// ===== DATOS DE LA RUEDA =====
-#define DIAMETRO_RUEDA_M  0.065f   // 65 mm (hay que medir la rueda real)(no lo hice todavia xd)
+#define ENC_PPR             CONFIG_PROMETEO_ENC_PPR
+#define ENC_FLANCOS         CONFIG_PROMETEO_ENC_FLACOS
+#define ENC_CUENTAS_VUELTA  (ENC_PPR * ENC_FLANCOS)
+#define ENC_RPM_HZ          CONFIG_PROMETEO_ENC_RPM_HZ                 // frecuencia con que se actualizan las rpm (menuconfig)
+#define ENC_VENTANA_MIN_MS  (1000 / ENC_RPM_HZ)   // ventana de medicion (si se pide mas seguido, devuelve el ultimo valor)
+#define ENC_TIMEOUT_MS      3000    // sin cuentas por mas de esto = rueda parada (RPM 0)
+#define ENC_RPM_MAX_VALIDA  600.0f  // una ventana que da mas que esto es un error de lectura (la rueda no pasa de ~420 rpm): se descarta
+#define ENC_FILTRO_TAU_MS   CONFIG_PROMETEO_ENC_FILTRO_TAU_MS   // constante de tiempo del pasa-bajos (0 = sin filtro)
 
 // ===== RUEDAS =====
 typedef enum {
@@ -24,22 +30,14 @@ typedef enum {
 } encoder_id_t;
 
 // ===== FUNCIONES =====
-void  encoders_init(void);                  // configura pines, interrupciones y timer
+void  encoders_init(void);              // configura pines y las 4 unidades PCNT; empiezan a contar ya
 
-// Por rueda (siempre >= 0: un solo canal, no sabe para qué lado gira)
-float encoder_get_rpm(encoder_id_t e);      // vueltas por minuto
-float encoder_get_vel(encoder_id_t e);      // metros por segundo
-// RPM por tiempo entre pulsos: precisa a baja velocidad (la de arriba tiene
-// resolución de 30 rpm: 1 pulso en 100 ms). Se actualiza en cada pulso.
-float encoder_get_rpm_lenta(encoder_id_t e);
+// Vueltas por minuto de la rueda (siempre >= 0: un solo canal, no sabe para que lado gira),
+// FILTRADAS con un pasa-bajos de primer orden de constante ENC_FILTRO_TAU_MS: suaviza el escalon de
+// una cuenta por ventana, pero atrasa (llega al 63 % en tau). Con tau = 0 es igual a la cruda.
+// Llamar desde UNA sola tarea (no tiene candados: es lo que lo hace barato).
+float encoder_get_rpm(encoder_id_t e);
 
-// Pulsos contados desde el arranque (no se resetea; da la vuelta a los 2^32)
-uint32_t encoder_get_pulsos(encoder_id_t e);
-// GPIO de esa rueda (el de menuconfig)
-int      encoder_get_pin(encoder_id_t e);
-
-// Por lado: promedio de la rueda delantera y la trasera
-float encoder_get_rpm_der(void);
-float encoder_get_rpm_izq(void);
-float encoder_get_vel_der(void);
-float encoder_get_vel_izq(void);
+// Igual pero SIN filtrar (la medida de la ventana). Usar donde no se puede tolerar el atraso
+// (arranque, deteccion de rueda quieta, tests).
+float encoder_get_rpm_raw(encoder_id_t e);

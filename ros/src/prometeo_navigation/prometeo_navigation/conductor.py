@@ -20,7 +20,8 @@
 # Distancias en cm (la posicion en metros, como /odom), angulos en rad.
 
 import math
-from dataclasses import dataclass
+import traceback
+from dataclasses import dataclass, replace
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
@@ -54,6 +55,13 @@ SALIDA_TOMADA = 'salida_tomada'          # dato: la salida
 AVISAR_CALLEJON = 'callejon'             # dato: (x, y, orientacion) de la libreta
 AVISO = 'aviso'                          # dato: texto para el panel
 
+# Por que esta pausado el conductor
+PAUSA_CONEXION = 'conexion'
+PAUSA_IMU = 'imu'
+
+# Media vuelta: va por la izquierda salvo que la derecha tenga mas que esto de lugar extra
+MARGEN_VUELTA_DERECHA_CM = 5.0
+
 
 @dataclass
 class Entrada:
@@ -68,12 +76,14 @@ class Entrada:
     ahora: float              # s
     dt: float                 # s desde la vuelta anterior
     frenado: bool = False     # la placa avisa que freno los motores (estado_motores)
+    desconectada: bool = False  # no llega nada de la ESP32 (conexion.py): pausa la maniobra
 
 
 class Conductor:
 
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
-                 separacion_efectiva_cm, desvio_max_cardinal):
+                 separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
+                 espera_imu_s=0.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
@@ -82,12 +92,23 @@ class Conductor:
         self.garra = garra
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
+        self.reintentos_giro = reintentos_giro   # giro BLOQUEADO: reintentos antes de rendirse
+        # Red de seguridad (paso_seguro): errores seguidos y cuando fue el ultimo
+        self.calma_errores_s = 2.0
+        self._errores = 0
+        self._ultimo_error = None
         # Lo aprendido (dura toda la partida)
         self.posicion = PosicionLaberinto()
         self.ancho = AnchoAprendido(avance.lecturas_ancho, avance.variacion_ancho_cm, geo,
                                     avance.costado_max_pasillo_cm, avance.salto_ancho_cm)
         self.anticipo = 0.0
+        self.giro_por_empujon = 0.0    # rad que gira el empujon mas chico (giro.py)
         self.cardinal_guardado = None
+        # El cardinal desde donde se cuenta el giro del pedido actual: se fija al llegar el
+        # pedido. Si se recalculara a mitad de un giro (por ejemplo al reintentar), con el
+        # robot a 50 grados el cardinal mas cercano ya es otro y giraria de mas.
+        self._base_pedido = None
+        self._reintentos = 0           # reintentos del giro del pedido actual
         # Estado
         self.etapa = QUIETO
         self.salidas = []
@@ -102,6 +123,21 @@ class Conductor:
         self._orden = (0.0, 0.0)
         self._lecturas = (None, None, None)
         self._con_encoders = False     # llegan encoders? (sin ellos, distancia = tiempo x vel)
+        # Pausa por desconexion: la maniobra queda congelada y su cronometro no corre.
+        # La hora que reciben las piezas es la real menos todo el tiempo pausado.
+        self._pausado = False
+        self._pausa_desde = None       # hora real en que empezo la pausa
+        self._pausa_avisada = False    # aviso al panel (no en QUIETO: en manual no importa)
+        self._pausado_s = 0.0          # segundos pausados en total
+        self._pausa_motivo = None      # CONEXION o IMU: que aviso dar al volver
+        # Espera a la IMU (robot real 03/12 18:33: la ESP32 se reinicio, la IMU quedo
+        # calibrando y, como el mover seguia girando, NUNCA termino). Para calibrar el
+        # firmware necesita los motores en 0 unos 2.2 s seguidos (imu.c). Si la IMU ya
+        # estuvo LISTA y deja de estarlo, pausa como en una desconexion, hasta espera_imu_s.
+        self.espera_imu_s = espera_imu_s
+        self._imu_vista_lista = False  # estuvo LISTA alguna vez (si nunca, no hay que esperar)
+        self._imu_perdida_desde = None  # hora real en que dejo de estar LISTA
+        self._imu_espera_vencida = False
 
     # --- lo que llama el nodo -------------------------------------------------
 
@@ -126,6 +162,14 @@ class Conductor:
             return False
         self._cancelar_pedido()                     # lo que hacia queda CANCELADO
         self.pedido = (id_pedido, accion, salida, color)
+        self._reintentos = 0
+        self._base_pedido = None
+        self._base_pedido = self._base()            # fijo para todo el pedido
+        self._atender(accion, salida)
+        return True
+
+    def _atender(self, accion, salida):
+        """Empieza la maniobra del pedido desde donde esta el robot."""
         if accion == Mover.Goal.ACERCARSE:
             self._empezar_acercarse()
         elif salida == Lugar.ADELANTE:
@@ -134,7 +178,70 @@ class Conductor:
             self._empezar_acomodo(salida)
         else:
             self._terminar(Mover.Result.BLOQUEADA, 'pedido raro: %s %s' % (accion, salida))
-        return True
+
+    # --- red de seguridad -------------------------------------------------------
+
+    def paso_seguro(self, e):
+        """Como paso(), pero un error del codigo no tira abajo al mover (en la compe no
+        hay Reiniciar). Escalera, que vuelve a empezar despues de calma_errores_s sin
+        errores:
+        1) rehace la maniobra desde donde esta (mismo objetivo: el giro sigue al mismo
+           rumbo, el pedido con la misma direccion de base);
+        2) contesta BLOQUEADA y pide mirar alrededor (Decision / Mapeo eligen de nuevo);
+        3) frena y avisa; sigue probando en cada vuelta.
+        Devuelve (avance, giro, error): error es el texto si hubo uno, si no None."""
+        try:
+            orden = self.paso(e)
+        except Exception as error:    # noqa: BLE001 -- justamente: cualquier error
+            detalle = traceback.format_exc()
+            return 0.0, 0.0, self._rescatar(e, error) + '\n' + detalle
+        if (self._ultimo_error is not None
+                and e.ahora - self._ultimo_error > self.calma_errores_s):
+            self._errores = 0
+            self._ultimo_error = None
+        return orden[0], orden[1], None
+
+    def _rescatar(self, e, error):
+        texto = '%s: %s' % (type(error).__name__, error)
+        self._errores += 1
+        self._ultimo_error = e.ahora
+        self._orden = (0.0, 0.0)
+        try:
+            if self._errores == 1:
+                self.salidas.append((AVISO, 'error en %s (%s): rehago la maniobra desde '
+                                     'donde estoy' % (self.etapa, texto)))
+                self._rehacer()
+            elif self._errores == 2:
+                self.salidas.append((AVISO, 'error otra vez (%s): pido mirar alrededor'
+                                     % texto))
+                self._terminar(Mover.Result.BLOQUEADA)
+                self.salidas.append((PEDIR_MIRAR, None))
+            elif self._errores == 3:
+                self.salidas.append((AVISO, 'error otra vez (%s): freno y espero' % texto))
+                self._pieza = None
+                if self.etapa != QUIETO:
+                    self.etapa = ESPERANDO
+        except Exception as otro:     # noqa: BLE001 -- el rescate tampoco puede caerse
+            self._pieza = None
+            if self.etapa != QUIETO:
+                self.etapa = ESPERANDO
+            texto += ' / al rescatar: %s: %s' % (type(otro).__name__, otro)
+        return texto
+
+    def _rehacer(self):
+        """Empieza de nuevo la maniobra actual desde donde esta el robot."""
+        self._pieza_inicio = None
+        if self.etapa == AVANZANDO:
+            self._empezar_a_avanzar()
+        elif self.etapa == GIRANDO and isinstance(self._pieza, Giro):
+            giro = self._pieza
+            self._pieza = Giro(giro.objetivo, giro.sentido, self.pg, 0.0,
+                               self._ve_si_se_mueve(), self.anticipo, self.giro_por_empujon)
+        elif self.pedido is not None:
+            self._atender(self.pedido[1], self.pedido[2])
+        elif self.etapa not in (QUIETO, ESPERANDO):
+            self._pieza = None
+            self.etapa = ESPERANDO
 
     def estado(self):
         """Resumen para el panel (navegacion/estado_mover): que hace, en que paso
@@ -155,6 +262,18 @@ class Conductor:
 
     def paso(self, e):
         """(avance m/s, giro rad/s) para esta vuelta del reloj."""
+        if e.desconectada:
+            return self._pausar(e, PAUSA_CONEXION)
+        if self._esperar_imu(e):
+            return self._pausar(e, PAUSA_IMU)
+        if self._pausado:
+            self._pausado = False
+            if self._pausa_avisada:
+                que = ('volvio la conexion' if self._pausa_motivo == PAUSA_CONEXION
+                       else 'la IMU quedo lista')
+                self.salidas.append((AVISO, '%s (%.1f s): sigo %s' % (
+                    que, e.ahora - self._pausa_desde, self.etapa)))
+        e = replace(e, ahora=e.ahora - self._pausado_s)   # la hora sin las pausas
         self._lecturas = (e.frente, e.izquierda, e.derecha)
         self._con_encoders = e.ruedas is not None
         self._medir_angulo(e)
@@ -171,6 +290,43 @@ class Conductor:
                 self.posicion.avanzar(delta / 100)
         self._orden = orden
         return orden
+
+    def _esperar_imu(self, e):
+        """True si hay que quedarse quieto para que la IMU termine de calibrar."""
+        if e.imu_lista:
+            self._imu_vista_lista = True
+            self._imu_perdida_desde = None
+            self._imu_espera_vencida = False
+            return False
+        if not self._imu_vista_lista or self.etapa == QUIETO or self._imu_espera_vencida:
+            return False
+        if self._imu_perdida_desde is None:
+            self._imu_perdida_desde = e.ahora
+        if e.ahora - self._imu_perdida_desde < self.espera_imu_s:
+            return True
+        self._imu_espera_vencida = True     # no vuelve: sigue sin IMU (encoders)
+        self.salidas.append((AVISO, 'la IMU no quedo lista en %.0f s: sigo sin IMU'
+                             % self.espera_imu_s))
+        return False
+
+    def _pausar(self, e, motivo):
+        """Frena y congela la maniobra: sin conexion con la ESP32 (frena sola) o
+        esperando que la IMU calibre. No mide nada (ni estima el giro o el avance por
+        tiempo: el robot esta quieto) y no le pasa la vuelta a la pieza. Al volver
+        sigue donde estaba."""
+        if not self._pausado or motivo != self._pausa_motivo:
+            if not self._pausado:
+                self._pausa_desde = e.ahora
+            self._pausado = True
+            self._pausa_motivo = motivo
+            self._pausa_avisada = self.etapa != QUIETO
+            if self._pausa_avisada:
+                texto = ('sin conexion con la ESP32' if motivo == PAUSA_CONEXION else
+                         'la IMU se esta calibrando (se reinicio la ESP32?): espero quieto')
+                self.salidas.append((AVISO, '%s: pauso %s' % (texto, self.etapa)))
+        self._pausado_s += e.dt                 # el cronometro de la maniobra no corre
+        self._orden = (0.0, 0.0)
+        return self._orden
 
     # --- medir --------------------------------------------------------------------
 
@@ -238,6 +394,8 @@ class Conductor:
         cardinal mas cercano a donde mira."""
         if self.cardinal_guardado is not None:
             return self.cardinal_guardado
+        if self._base_pedido is not None:
+            return self._base_pedido
         return cardinal_mas_cercano(self.angulo)
 
     def _retiro_del_cilindro(self):
@@ -290,12 +448,14 @@ class Conductor:
     def _girar(self, base, salida, izquierda=None, derecha=None):
         objetivo = rumbo_objetivo(base, salida)
         sentido = 0
-        if salida == Mover.Goal.VUELTA:   # hacia el costado con mas lugar (empate: izquierda)
+        if salida == Mover.Goal.VUELTA:
+            # Por la izquierda (al robot real le cuesta mas a la derecha, 03/12), salvo
+            # que la derecha tenga claramente mas lugar
             izq = izquierda if izquierda is not None else 0.0
             der = derecha if derecha is not None else 0.0
-            sentido = 1 if izq >= der else -1
+            sentido = -1 if der - izq > MARGEN_VUELTA_DERECHA_CM else 1
         self._pieza = Giro(objetivo, sentido, self.pg, 0.0, self._ve_si_se_mueve(),
-                           self.anticipo)
+                           self.anticipo, self.giro_por_empujon)
         self._salida = salida
         self._pieza_inicio = None
         self._despues = self._girado
@@ -304,10 +464,25 @@ class Conductor:
     def _girado(self):
         giro = self._pieza
         self.anticipo = giro.anticipo
+        self.giro_por_empujon = giro.giro_por_empujon
         if giro.aviso:
             self.salidas.append((AVISO, giro.aviso))
         if giro.etapa != GIRO:
-            self._terminar(Mover.Result.BLOQUEADA, 'no pude girar: ' + giro.motivo)
+            # No se rinde enseguida (02/12: el robot real a veces tarda): reintenta el
+            # mismo giro desde donde quedo, al mismo objetivo. Si tampoco, no se queda
+            # parado esperando: contesta BLOQUEADA y pide mirar alrededor, asi el
+            # detector vuelve a avisar el lugar y Decision / Mapeo eligen de nuevo.
+            if self._reintentos < self.reintentos_giro:
+                self._reintentos += 1
+                self.salidas.append((AVISO, 'no pude girar (%s): reintento %d de %d' % (
+                    giro.motivo, self._reintentos, self.reintentos_giro)))
+                self._pieza = Giro(giro.objetivo, giro.sentido, self.pg, 0.0,
+                                   self._ve_si_se_mueve(), self.anticipo, self.giro_por_empujon)
+                self._pieza_inicio = None
+                return
+            self._terminar(Mover.Result.BLOQUEADA, 'no pude girar: %s (despues de %d '
+                           'reintentos): pido mirar alrededor' % (giro.motivo, self._reintentos))
+            self.salidas.append((PEDIR_MIRAR, None))
             return
         if self.fuente == FUENTE_IMU:
             if self.posicion.fijar_rumbo(self.angulo, self.desvio_max):
@@ -373,6 +548,7 @@ class Conductor:
         if self.pedido is not None:
             self.salidas.append((RESULTADO, (self.pedido[0], resultado)))
             self.pedido = None
+        self._base_pedido = None
         self.etapa = ESPERANDO
         self._pieza = None
 
@@ -380,6 +556,7 @@ class Conductor:
         if self.pedido is not None:
             self.salidas.append((RESULTADO, (self.pedido[0], Mover.Result.CANCELADA)))
             self.pedido = None
+        self._base_pedido = None
 
     def _pasar_avisos(self, avisos):
         for texto in avisos:
