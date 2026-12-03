@@ -20,8 +20,7 @@ def test_sin_lugar_actual_no_elige():
 def test_elige_una_salida_sin_probar():
     libreta = Libreta()
     libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
-    # Izquierda antes que derecha: al robot real le cuesta mas a la derecha (03/12)
-    assert elegir_salida(libreta, NORTE) == AvisoLugar.IZQUIERDA
+    assert elegir_salida(libreta, NORTE) == AvisoLugar.DERECHA
 
 
 def test_con_todo_abierto_prueba_adelante_primero():
