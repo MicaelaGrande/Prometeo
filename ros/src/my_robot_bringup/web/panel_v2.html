@@ -1,0 +1,1968 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel Prometeo</title>
+<!--
+  Panel del robot v2, con pestañas. Funciona SIN INTERNET: no carga nada de afuera.
+  Se abre con panel_v2.launch.py (http://localhost:8082). Habla con ROS por rosbridge
+  (WebSocket) y muestra la camara con un <img> (camara_panel.py).
+
+  Pestañas (1-5):  Manual | Navegacion | Camara | Salud | Topics
+  Cada pestaña es una unidad del launch (launch/unidades/). El panel se suscribe solo a
+  los topics de la pestaña abierta (mas unos pocos globales) y lee ?u=... para saber que
+  unidades arrancaron.
+-->
+<style>
+  :root {
+    --bg: #0f1218; --card: #171c25; --line: #2a3140; --text: #e6e9ef; --muted: #8b93a5;
+    --accent: #4c8dff; --ok: #2ecc71; --warn: #f5a623; --bad: #ff5b5b;
+    --probada: #9aa3b5; --pendiente: #6b9cff; --camino: #2ecc71;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px;
+       display: flex; align-items: center; gap: 8px; }
+  h2 .espacio { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .nota { font-size: 12px; color: var(--muted); }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px;
+        font: 11px ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
+  button { font: inherit; color: var(--text); background: #232a37; border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 11px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.boton-chico { font-size: 12px; padding: 3px 9px; text-transform: none; letter-spacing: 0; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .espacio { flex: 1; }
+  .ok { color: #7dffb0; border-color: #2e7d4f; background: #143524; }
+  .mal { color: #ffb0b0; border-color: #a33; background: #3d1818; }
+  .medio { color: #ffd98a; border-color: #8a6a1f; background: #3a2e12; }
+  .apagado { color: var(--muted); border-color: var(--line); background: #1a1f29; }
+  .luz { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+
+  /* ---------- Barra de arriba ---------- */
+  .barra { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 8px 12px; background: #11151d; border-bottom: 1px solid var(--line); }
+  .modo { font-weight: 800; font-size: 18px; padding: 5px 14px; border-radius: 8px; background: #232a37; }
+  .modo.manual { background: #1c2a45; color: #9cc0ff; }
+  .modo.auto { background: #143524; color: #7dffb0; }
+  .modo.terminado { background: #3d1818; color: #ffb0b0; }
+  .dato small { display: block; font-size: 11px; color: var(--muted); }
+  #decision { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .luces { display: flex; gap: 5px; flex-wrap: wrap; flex: 1 1 320px; min-width: 0; }
+  .botones-llave { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+  .b-auto { background: #1d4f33; border-color: #2e7d4f; }
+  .b-parar { background: #b3261e; border-color: #e0463d; font-weight: 800; font-size: 16px; padding: 8px 22px; }
+  .pedido-ayuda { display: none; flex-basis: 100%; background: #3a2e12; border: 1px solid #8a6a1f; color: #ffd98a;
+                  border-radius: 8px; padding: 6px 10px; font-weight: 700; cursor: pointer; }
+
+  /* ---------- Camara ---------- */
+  .cam { position: relative; aspect-ratio: 4/3; background: #0b0e13; border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam .sin { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+              background: repeating-linear-gradient(45deg,#1b2130,#1b2130 10px,#1f2636 10px,#1f2636 20px); }
+  .cam.grande { position: fixed; inset: 20px; z-index: 20; aspect-ratio: auto; cursor: zoom-out; box-shadow: 0 0 0 100vmax #000c; }
+  .z-camara { display: flex; flex-direction: column; }
+  /* los avisos llenan el lugar libre y se scrollean adentro: la caja de afuera ocupa el
+     espacio y la lista va "flotando" adentro, asi no estira la fila por mas avisos que haya */
+  .caja-avisos { flex: 1 1 0; min-height: 90px; position: relative; margin-top: 6px; }
+  .caja-avisos .avisos { position: absolute; inset: 0; max-height: none; margin: 0; overflow-y: auto;
+                         border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  .renglon { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .renglon b { color: var(--text); font-weight: 600; }
+
+  /* ---------- La cabina (el robot dentro del pasillo) ---------- */
+  .cabina { display: flex; flex-direction: column; }
+  /* el dibujo se estira para llenar la tarjeta (el alto lo pone la columna de controles) */
+  .cabina svg { width: 100%; flex: 1 1 0; min-height: 320px; background: #0b0e13; border-radius: 8px; display: block; }
+  .decision-caja { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline;
+                   margin-top: 8px; padding: 8px 10px; background: #10141c; border: 1px solid var(--line); border-radius: 8px; }
+  .decision-caja > small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .decision-caja .grande-d { font: 800 18px ui-monospace, monospace; }
+  .decisiones { font: 12px ui-monospace, monospace; height: 190px; overflow-y: auto; margin-top: 6px;
+                 padding: 4px 8px; background: #10141c; border: 1px solid var(--line); border-radius: 8px; }
+  .decisiones div { white-space: pre-wrap; padding: 1px 0; border-bottom: 1px solid #ffffff08; }
+  .decisiones .hora { color: var(--muted); }
+  .decisiones .quien { display: inline-block; min-width: 76px; font-weight: 800; }
+  .decisiones .warn { color: #ffd98a; } .decisiones .error { color: #ffb0b0; font-weight: 700; }
+  .bolita { display: inline-block; padding: 1px 9px; border-radius: 999px; border: 1px solid; font-size: 12px; margin-right: 4px; }
+  .titular { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+  .titular .que { font-size: 17px; font-weight: 800; }
+  .titular .por { color: var(--muted); }
+  .pared { stroke: #9aa3b5; stroke-width: 6; stroke-linecap: round; }
+  .pared.supuesta { stroke: #3a4458; stroke-dasharray: 8 8; }
+  .rayo { stroke-width: 3; stroke-dasharray: 6 5; }
+  .num { font: 800 34px ui-monospace, monospace; text-anchor: middle; }
+  .chico { font: 600 19px ui-monospace, monospace; }
+  .rueda { stroke-width: 2.5; }
+  /* el robot gira con una animacion suave cuando vuelve a enderezarse */
+  #robot { transition: transform .6s ease-out; }
+  #robot.girando { transition: none; }
+  .fila { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .ayuda { display: none; font-size: 12px; color: #c4cad6; border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 6px; }
+  .ayuda p { margin: 3px 0; } .con-ayuda .ayuda { display: block; }
+
+  /* ---------- Controles ---------- */
+  .teclado { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; justify-content: center; margin: 4px 0 14px; }
+  .tecla { height: 46px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px;
+           font: 700 15px ui-monospace, monospace; color: var(--muted); background: #131822; user-select: none; }
+  .tecla small { display: block; font-size: 9px; font-weight: 400; margin-top: -4px; }
+  .tecla.on { border-color: var(--accent); background: #1c2a45; color: var(--text); }
+  .vel { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin-bottom: 4px; }
+  .vel .valor { font: 700 20px ui-monospace, monospace; text-align: center; }
+  .vel .etq { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .vel button { width: 46px; padding: 4px 0; font-family: ui-monospace, monospace; }
+  input[type=range] { width: 100%; min-width: 70px; }
+  .bloqueado { opacity: .4; pointer-events: none; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 2px 4px; font-size: 13px; vertical-align: middle; }
+  .br-fila td:nth-child(2) { display: flex; gap: 4px; align-items: center; }
+  .br-fila button { padding: 2px 7px; font-size: 12px; }
+  .grande { font: 700 15px ui-monospace, monospace; text-align: right; white-space: nowrap; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 6px; }
+  input[type=number], input[type=text] { width: 64px; background: #0c0f14; border: 1px solid var(--line); color: var(--text);
+                                         border-radius: 6px; padding: 3px 6px; font: inherit; }
+  input[type=text] { width: 120px; }
+
+  /* ---------- Mapa ---------- */
+  .z-mapa { display: flex; flex-direction: column; }
+  .z-mapa svg { flex: 1; width: 100%; min-height: 300px; background: #10141c; border-radius: 8px; display: block; }
+  .avisos { font: 12px ui-monospace, monospace; max-height: 110px; overflow: auto; color: var(--muted); margin-top: 6px; }
+  .avisos .hora { color: var(--warn); }
+  .avisos .freno { color: #ffb0b0; } .avisos .ayuda-r { color: #ffd98a; font-weight: 700; } .avisos .modo-r { color: #9cc0ff; }
+
+  /* ---------- Topics ---------- */
+  .herr { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .herr input[type=search] { background: #0c0f14; border: 1px solid var(--line); color: var(--text);
+                             border-radius: 6px; padding: 5px 9px; font: inherit; min-width: 200px; }
+  .lista-topics { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .grupo-t { border-bottom: 1px solid var(--line); }
+  .grupo-t > .cab { padding: 5px 10px; background: #131822; color: var(--muted); font-size: 12px; cursor: pointer;
+                    position: sticky; top: 0; z-index: 1; }
+  .grupo-t > .cab::before { content: "▾ "; } .grupo-t.cerrado > .cab::before { content: "▸ "; }
+  .grupo-t.cerrado .t, .grupo-t.cerrado .det { display: none !important; }
+  .t { display: grid; grid-template-columns: 18px minmax(200px, 1.3fr) 70px minmax(0, 2.4fr) 64px;
+       gap: 8px; align-items: center; padding: 4px 10px; border-top: 1px solid #1d2331; cursor: pointer; }
+  .t:hover { background: #1b2130; }
+  .t .nom { font: 12px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t .hz, .t .edad { font: 12px ui-monospace, monospace; text-align: right; }
+  .t .val { font: 12px ui-monospace, monospace; color: #cfd6e4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t .pin { color: #4a5263; } .t.fijo .pin { color: var(--warn); }
+  .t .estado { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: var(--ok); }
+  .t.callado .estado { background: var(--bad); } .t.callado .edad { color: var(--bad); }
+  .det { display: none; background: #0c0f14; border-radius: 6px; padding: 8px 10px; margin: 2px 10px 6px; }
+  .t.abierto + .det { display: block; }
+  .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 16px; }
+  .campo { font: 12px ui-monospace, monospace; display: flex; justify-content: space-between; gap: 8px;
+           border-bottom: 1px dashed #222a39; padding: 2px 0; }
+  .campo b { color: var(--muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .campo.graficable { cursor: pointer; } .campo.graficable:hover b, .campo.graficado b { color: var(--accent); }
+  .grafico svg { width: 100%; height: 110px; background: #10141c; border-radius: 6px; margin-top: 8px; display: block; }
+
+  /* ---------- v2: cabecera, pestañas y distribucion ---------- */
+  [hidden] { display: none !important; }
+  body { -webkit-font-smoothing: antialiased; }
+  .card { border-radius: 12px; box-shadow: 0 1px 0 #ffffff08 inset, 0 6px 18px -12px #000; }
+  .cabecera { position: sticky; top: 0; z-index: 5; background: #11151dee; backdrop-filter: blur(6px);
+              border-bottom: 1px solid var(--line); }
+  .barra { position: static; border-bottom: 0; background: transparent; padding-bottom: 4px; }
+  .tabs { display: flex; gap: 2px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { position: relative; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+                 padding: 8px 14px 9px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .tabs button:hover:not(:disabled) { color: var(--text); border-color: transparent; background: #ffffff08; }
+  .tabs button.activa { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs button.off { opacity: .45; }
+  .tabs button.off::after { content: " ⏻"; font-size: 11px; }
+  .tabs kbd { margin-left: 6px; opacity: .6; }
+  .pto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; background: #4a5263; vertical-align: middle; }
+  .pto.ok { background: var(--ok); } .pto.mal { background: var(--bad); } .pto.medio { background: var(--warn); }
+  button.pill { cursor: pointer; }
+  main { padding: 10px; }
+  .tab { display: grid; gap: 10px; align-items: start; }
+  .tab.sin-unidad > .card, .tab.sin-unidad > .col { opacity: .35; pointer-events: none; }
+  .apagada { grid-column: 1 / -1; background: #3a2e12; border: 1px solid #8a6a1f; color: #ffd98a; border-radius: 10px; padding: 8px 12px; }
+  .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #tab-manual { grid-template-columns: minmax(280px, 1.3fr) minmax(260px, 1fr) minmax(260px, 1fr); }
+  #tab-nav { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+             grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); height: calc(100vh - 125px); min-height: 560px; }
+  #tab-nav .apagada { grid-row: 1; }
+  #tab-nav .f-arriba { grid-row: 2; } #tab-nav .f-abajo { grid-row: 3; } #tab-nav .f-ancho { grid-column: 2 / 4; }
+  #tab-nav .col { min-height: 0; }
+  #tab-nav .col > .card { min-height: 0; overflow: auto; }
+  #tab-nav .cabina svg, #tab-nav .z-mapa svg { min-height: 0; }
+  #tab-nav #nav-log > .card { display: flex; flex-direction: column; }
+  #tab-nav #decisiones { height: auto; flex: 1 1 0; min-height: 0; margin-top: 0; }
+  #tab-camara { grid-template-columns: minmax(320px, 1.8fr) minmax(240px, 1fr); }
+  #tab-salud { grid-template-columns: minmax(300px, 1.4fr) minmax(260px, 1fr); }
+  #tab-salud .ancho { grid-column: 1 / -1; }
+  @media (max-width: 1000px) {
+    #tab-manual { grid-template-columns: 1fr 1fr; }
+    #tab-nav, #tab-camara, #tab-salud { grid-template-columns: 1fr; }
+    #tab-nav { height: auto; grid-template-rows: none; }
+    #tab-nav .col { grid-row: auto !important; grid-column: auto !important; }
+  }
+  @media (max-width: 650px) { #tab-manual { grid-template-columns: 1fr; } }
+  .z-mapa svg { min-height: 260px; }
+  .cam.mini { aspect-ratio: 16/10; }
+  #tab-topics { grid-template-columns: 1fr; }
+  .tab { position: relative; }
+  .card { max-width: 100%; }
+  .dim { flex: none; overflow: auto; }
+  .avisos.registro { max-height: none; height: 340px; margin-top: 0; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+  .card .rumbo { border: 0; background: none; padding: 0; margin: 0; }
+  #tab-nav .col { overflow: auto; }
+  .rumbo { flex: none; display: flex; gap: 12px; align-items: center; margin-top: 6px; padding: 6px 10px;
+           background: #10141c; border: 1px solid var(--line); border-radius: 8px; }
+  .rumbo small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .rumbo #n-imu { font-size: 18px; margin-left: 6px; }
+  .mini-brujula { width: 54px; height: 54px; flex: none; }
+  .luces-salud { display: flex; gap: 6px; flex-wrap: wrap; }
+  .resumen { align-self: center; }
+
+  /* ---------- modo edicion del layout ---------- */
+  .ed-toggle { margin: 4px 0 4px auto; align-self: center; font-size: 12px; padding: 4px 11px; }
+  body.editando .ed-toggle { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .editando .card { position: relative; outline: 2px dashed #4c8dff88; outline-offset: -2px; pointer-events: none; }
+  .editando .tab .col { outline: 1px dashed #ffffff22; min-height: 56px; }
+  .editando .tab.sin-unidad > .card, .editando .tab.sin-unidad > .col { opacity: 1; pointer-events: auto; }
+  .ed { pointer-events: auto; position: absolute; z-index: 8; touch-action: none; }
+  .ed-mover { top: 6px; left: 6px; background: var(--accent); color: #fff; font: 700 11px system-ui, sans-serif;
+              padding: 3px 10px; border-radius: 999px; cursor: grab; user-select: none; max-width: 70%;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ed-tam { right: 2px; bottom: 2px; width: 20px; height: 20px; cursor: nwse-resize;
+            background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); border-radius: 0 0 10px 0; }
+  .ed-div { top: 0; bottom: 0; width: 12px; cursor: col-resize; z-index: 9; }
+  .ed-div::after { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .45; }
+  .ed-div:hover::after { opacity: 1; }
+  .ed-hueco { flex: none; border: 2px dashed var(--accent); border-radius: 12px; background: #4c8dff18; }
+  .arrastrando { position: fixed !important; z-index: 50; opacity: .92; box-shadow: 0 14px 34px #000b; pointer-events: none !important; margin: 0; }
+  #barra-ed { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 60; display: none; gap: 8px;
+              align-items: center; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 20px);
+              background: #11151df5; border: 1px solid var(--accent); border-radius: 12px; padding: 8px 12px; box-shadow: 0 10px 30px #000a; }
+  body.editando #barra-ed { display: flex; }
+</style>
+<style id="layout-css"></style>
+</head>
+<body>
+
+<!-- ===================== Cabecera: la llave y las pestañas ===================== -->
+<div class="cabecera">
+<div class="barra">
+  <div class="modo" id="modo">—</div>
+  <div class="dato"><small>Maneja</small><span id="fuente">—</span></div>
+  <div class="dato"><small>Decisión</small><span id="decision">—</span></div>
+  <button class="luz apagado resumen pill" id="resumen-salud" title="Ir a Salud">● …</button>
+  <div class="botones-llave">
+    <button class="b-auto" id="b-auto" disabled>Pasar a automático</button>
+    <button id="b-reiniciar">↺ Reiniciar</button>
+    <button class="b-parar" id="b-parar">PARAR<kbd>ESPACIO</kbd></button>
+  </div>
+  <div class="pedido-ayuda" id="pedido-ayuda" title="Clic para ocultar"></div>
+</div>
+<nav class="tabs" id="tabs">
+  <button data-tab="manual">Manual<kbd>1</kbd></button>
+  <button data-tab="nav">Navegación<kbd>2</kbd></button>
+  <button data-tab="camara">Cámara<kbd>3</kbd></button>
+  <button data-tab="salud">Salud<i class="pto" id="pt-salud"></i><kbd>4</kbd></button>
+  <button data-tab="topics">Topics<kbd>5</kbd></button>
+  <button class="ed-toggle" id="b-layout" title="Mover y cambiar el tamaño de las tarjetas">✎ Layout</button>
+</nav>
+</div>
+
+<main>
+  <!-- ===================== Manual: manejar y el brazo ===================== -->
+  <section class="tab" id="tab-manual" hidden>
+    <div class="col" id="slot-manual"></div>
+    <div class="col">
+      <div class="card" id="manejo"><h2>Manejo (solo en MANUAL)</h2>
+      <div class="teclado">
+        <div class="tecla" id="k-q">Q<small>v−</small></div>
+        <div class="tecla" id="k-w">W<small>adelante</small></div>
+        <div class="tecla" id="k-e">E<small>v+</small></div>
+        <div class="tecla" id="k-a">A<small>izq</small></div>
+        <div class="tecla" id="k-s">S<small>atrás</small></div>
+        <div class="tecla" id="k-d">D<small>der</small></div>
+        <div class="tecla" id="k-z">Z<small>ω−</small></div>
+        <div></div>
+        <div class="tecla" id="k-c">C<small>ω+</small></div>
+      </div>
+      <div class="vel">
+        <span class="etq">Velocidad lineal <kbd>Q</kbd> <kbd>E</kbd></span>
+        <button id="vel-menos">−</button><span class="valor" id="vel-v"></span><button id="vel-mas">+</button>
+        <span class="etq">Velocidad angular <kbd>Z</kbd> <kbd>C</kbd></span>
+        <button id="giro-menos">−</button><span class="valor" id="giro-v"></span><button id="giro-mas">+</button>
+      </div>
+      <input type="range" id="vel" min="0.05" max="0.4" step="0.01" value="0.15" hidden>
+      <input type="range" id="giro" min="0.2" max="2.5" step="0.05" value="1.0" hidden>
+      <div class="nota" style="margin-top:4px">Flechas o W A S D. Joystick: LB + stick.</div>
+    </div>
+
+
+      <div class="card"><h2>Garra a mano</h2>
+      <div class="nota" id="garra-texto">Cuando el robot llegue al cubo o al contenedor, acá aparece qué hacer.</div>
+      <div class="fila" style="margin-top:6px"><button id="garra-listo" disabled>Listo</button><button id="garra-nopude" disabled>No pude</button></div>
+      <div class="nota" style="margin-top:4px">Falta el nodo que atiende /brazo (garra_manual). Por ahora los botones no hacen nada.</div>
+    </div>
+
+
+    </div>
+    <div class="col">
+      <div class="card"><h2>Brazo <span class="espacio"></span><span class="nota" id="br-leyenda" style="text-transform:none;letter-spacing:0"></span></h2>
+      <table id="br-juntas"></table>
+      <div class="fila" style="margin-top:6px">
+        <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo">Reposo</button>
+      </div>
+      <details>
+        <summary>Teclas, velocidad y posturas</summary>
+        <div class="nota" style="margin:6px 0">Base <kbd>J</kbd><kbd>L</kbd> · Hombro <kbd>I</kbd><kbd>K</kbd> · Codo <kbd>U</kbd><kbd>O</kbd> (mantener)</div>
+        <div class="fila"><span class="nota">Velocidad</span><input type="range" id="br-vel" min="5" max="45" step="1" style="width:110px"><b id="br-vel-v" class="nota"></b></div>
+        <div class="fila" style="margin-top:4px"><span class="nota">Pinza abierta</span><input type="number" id="br-abierta">
+          <span class="nota">cerrada</span><input type="number" id="br-cerrada"></div>
+        <div class="fila" style="margin-top:6px"><input type="text" id="br-nombre" placeholder="nombre"><button id="br-guardar">Guardar postura</button>
+          <button id="br-exportar" class="boton-chico">Copiar lista</button></div>
+        <table id="br-posturas" style="margin-top:4px"></table>
+      </details>
+    </div>
+
+
+    </div>
+  </section>
+
+  <!-- ===================== Navegación: la autonomía ===================== -->
+  <section class="tab" id="tab-nav" hidden>
+    <div class="apagada" id="ap-nav" hidden>Unidad apagada: no corre la autonomía (detector, mover, mapeo, Decisión y la llave). Lanzar con <b>navegacion:=true</b>.</div>
+    <div class="col f-arriba" id="slot-nav"></div>
+    <div class="col f-arriba">
+    <div class="card cabina" id="cabina">
+    <div class="titular">
+      <span class="que" id="que">—</span>
+      <span class="por" id="por"></span>
+      <span class="espacio"></span>
+      <button class="boton-chico" id="b-ayuda">❔ Explicar</button>
+    </div>
+    <svg viewBox="0 0 900 560" id="esc">
+      <defs>
+        <marker id="pv" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--ok)"/></marker>
+        <marker id="pa" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--accent)"/></marker>
+      </defs>
+      <!-- Lo que esta quieto: paredes, salidas, el plan y los numeros. Arriba = adelante del robot. -->
+      <g id="paredes"></g>
+      <g id="salidas"></g>
+      <path id="plan" fill="none" stroke="var(--accent)" stroke-width="6" stroke-dasharray="12 9" marker-end="url(#pa)"/>
+      <line id="r-izq" class="rayo"/><line id="r-der" class="rayo"/><line id="r-fre" class="rayo"/>
+      <text id="n-izq" class="num">—</text><text id="n-der" class="num">—</text><text id="n-fre" class="num">—</text>
+      <!-- El robot: gira el (no el pasillo) y al terminar el giro vuelve a enderezarse.
+           Medidas de config/robot.yaml, 1 cm = 6 px. Se arma en armarRobot(). -->
+      <g id="robot"></g>
+    </svg>
+    <div class="ayuda">
+      <p><b>Qué es esto:</b> el robot visto desde arriba, dentro del pasillo que ven los ultrasonidos. Arriba es adelante del robot.</p>
+      <p><b>Cuando gira:</b> gira el dibujo del robot (con la IMU, o estimado con la orden si no hay IMU). Al terminar el giro se vuelve a enderezar y el pasillo nuevo aparece alrededor.</p>
+      <p><b>Paredes grises:</b> donde pega cada ultrasonido. <b>Línea punteada:</b> más allá de lo que ve. <b>"abierto"</b>: el sensor no encuentra pared cerca.</p>
+      <p><b>Números grandes:</b> lo que mide cada ultrasonido. Verde más de 15 cm, amarillo de 8 a 15, rojo menos de 8.</p>
+      <p><b>Cartel azul:</b> las salidas del último lugar que avisó el detector. <b>Flecha azul punteada:</b> la salida que tomó.</p>
+      <p><b>Flecha verde:</b> la orden que sale a los motores. Más larga = más rápido; se curva hacia donde gira.</p>
+      <p><b>Ruedas:</b> verde gira, gris quieta, roja debería girar y no gira. Hoy la ESP32 manda una velocidad por lado, así que las dos ruedas de cada lado muestran lo mismo.</p>
+      <p><b>Borde del robot:</b> el estado de la ESP32 (verde moviendo, gris esperando, rojo freno o failsafe). <b>Brújula:</b> el ángulo de la IMU.</p>
+    </div>
+  </div>
+    <div class="card" id="imu-card" data-nuevo><h2>IMU · rumbo estimado</h2>
+    <div class="rumbo" id="rumbo">
+      <svg viewBox="-30 -30 60 60" class="mini-brujula">
+        <circle r="26" fill="none" stroke="#3a4458" stroke-width="2"/>
+        <line x1="0" y1="-26" x2="0" y2="-20" stroke="#59647a" stroke-width="2"/>
+        <line id="aguja" x1="0" y1="0" x2="0" y2="-22" stroke="var(--warn)" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div class="rumbo-datos">
+        <div><small>Rumbo estimado (IMU)</small> <b id="n-imu" class="mono">—</b></div>
+        <div class="nota mono" id="imu-sigma">σ: sin dato</div>
+        <div class="nota" id="imu-linea">—</div>
+      </div>
+    </div>
+    </div>
+    </div>
+    <div class="col f-arriba">
+      <div class="card z-mapa"><h2>Mapa de la libreta <span class="espacio"></span>
+      <span class="nota" style="text-transform:none;letter-spacing:0">— probada · - - pendiente · ▲ robot</span></h2>
+    <svg id="mapa"></svg>
+    <div class="renglon" id="mapa-info">—</div>
+  </div>
+    </div>
+    <div class="col f-abajo">
+    <div class="card"><h2>Estado del robot</h2>
+    <div class="fila" style="margin-top:8px">
+      <span class="luz apagado" id="e-esp">ESP32: —</span>
+      <span class="luz apagado" id="e-freno">freno por obstáculo: —</span>
+      <span class="luz apagado" id="e-seguridad">freno automático: —</span>
+      <span class="luz apagado" id="e-ruedas">ruedas: sin dato</span>
+      <span class="luz apagado" id="e-ancho">ancho del pasillo: —</span>
+      <span class="luz apagado" id="e-orden">orden: —</span>
+      <span class="luz apagado" id="e-mover">mover: —</span>
+    </div>
+    <div class="decision-caja">
+      <small>Decisión</small><span><span class="grande-d" id="d-sigue">—</span> <span class="nota" id="d-estado"></span></span>
+      <small>Colores</small><span id="d-colores">—</span>
+      <small>Último lugar</small><span id="d-lugar" class="nota">todavía ninguno</span>
+    </div>
+    </div>
+    </div>
+    <div class="col f-abajo f-ancho" id="nav-log">
+    <div class="card"><h2>Decisiones <span class="nota" style="text-transform:none;letter-spacing:0">(detector, mapeo, decisión y mover; lo último arriba)</span><span class="espacio"></span><button class="boton-chico" id="b-limpiar-dec">Limpiar</button></h2>
+    <div class="decisiones" id="decisiones"></div>
+    </div>
+    </div>
+  </section>
+
+  <!-- ===================== Cámara y visión ===================== -->
+  <section class="tab" id="tab-camara" hidden>
+    <div class="apagada" id="ap-camara" hidden>Unidad apagada: no corre la cámara. Lanzar con <b>camara:=true</b>.</div>
+    <div class="col" id="slot-camara"></div>
+    <div class="col">
+      <div class="card"><h2>Visión</h2><div class="renglon" id="vision">Visión: —</div></div>
+      <div class="card"><h2>Hotspot de la cámara</h2><div class="renglon" id="hotspot">Hotspot: —</div></div>
+    </div>
+  </section>
+
+  <!-- ===================== Salud: el estado de todo ===================== -->
+  <section class="tab" id="tab-salud" hidden>
+    <div class="col ancho">
+    <div class="card"><h2>Estado de cada parte</h2>
+        <div class="luces-salud" id="luces"></div>
+        <div class="nota" style="margin-top:6px">⏻ gris = esa unidad no se lanzó (ver los argumentos de panel_v2.launch.py).</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card"><h2>ESP32</h2>
+      <div class="fila"><span class="nota">Freno por obstáculo</span><span class="espacio"></span>
+        <button id="b-seg-on" class="boton-chico">Prender</button><button id="b-seg-off" class="boton-chico">Apagar</button></div>
+      <div class="fila" style="margin-top:6px"><span class="nota">Si quedó trabada por protección</span><span class="espacio"></span>
+        <button id="b-liberar" class="boton-chico">Liberar motores</button></div>
+    </div>
+
+
+      <div class="card"><h2>IMU</h2>
+      <div class="renglon" id="imu-estado">sin datos</div>
+      <div class="nota" id="imu-deriva">—</div>
+      <div class="fila" style="margin-top:6px">
+        <button id="b-imu-cero" class="boton-chico">Poner en 0</button>
+        <button id="b-imu-calibrar" class="boton-chico">Calibrar</button></div>
+      <div class="nota" style="margin-top:4px">Poner en 0: en la salida, mirando adelante.
+        Calibrar: con el robot quieto (si se está moviendo, espera a que pare).</div>
+    </div>
+
+    </div>
+    <div class="col">
+    <div class="card"><h2>Registro de avisos <span class="espacio"></span>
+        <button class="boton-chico" id="b-descargar">Descargar registro</button></h2>
+      <div class="avisos registro" id="avisos"></div>
+    </div>
+    </div>
+  </section>
+
+  <!-- ===================== Topics ===================== -->
+  <section class="tab" id="tab-topics" hidden>
+    <div class="apagada" id="ap-topics" hidden>Unidad apagada: no corre monitor_topicos. Lanzar con <b>monitor:=true</b>.</div>
+    <div class="col">
+    <div class="card"><h2>Todos los topics</h2>
+    <div class="herr">
+      <input type="search" id="buscar" placeholder="buscar un topic…">
+      <button id="pausa">⏸ Congelar</button>
+      <span class="nota" id="contador"></span>
+    </div>
+    <div class="lista-topics" id="lista" style="max-height:calc(100vh - 250px)"></div>
+    <div class="nota" style="margin-top:6px">
+      Hz = cuántos mensajes por segundo llegan. ● verde: está llegando · ● rojo: hace más de 3 s que no llega nada.
+      Clic en un topic: ver todos sus campos. Clic en un campo con número: graficarlo. ★ fija el topic arriba de todo.
+      "Congelar" deja quietos los valores para leerlos tranquila. La lista la arma el nodo monitor_topicos.
+    </div>
+  </div>
+    </div>
+  </section>
+</main>
+
+<div id="barra-ed">
+  <b>Editando: <span id="ed-tab"></span></b>
+  <span class="nota">⠿ mover · esquina = tamaño (doble clic: borrar) · barras azules = columnas</span>
+  <button class="boton-chico" id="ed-cam">📷 Cámara aquí</button>
+  <button class="boton-chico" id="ed-reset-tab">↺ Esta pestaña</button>
+  <button class="boton-chico" id="ed-reset-todo">↺ Todo</button>
+  <button class="boton-chico" id="ed-exportar">⬇ Exportar</button>
+  <button class="boton-chico" id="ed-importar">⬆ Importar</button>
+  <button class="b-auto" id="ed-listo">✓ Listo</button>
+</div>
+
+<!-- La cámara es una sola: viaja a la pestaña donde se la necesita -->
+<div id="guarda-cam" hidden>
+  <div class="card" id="cam-card"><h2>Cámara <span class="espacio"></span>
+      <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>T</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
+    <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ===================== Configuracion =====================
+const q = new URLSearchParams(location.search);
+const NS = (q.has("ns") ? q.get("ns") : "prometeo").replace(/^\/+|\/+$/g, "");   // "/" = sin namespace
+const P = NS ? "/" + NS : "";
+const HOST = q.get("host") || location.hostname || "localhost";
+const WS_URL = `ws://${HOST}:${q.get("ws") || 9092}`;
+// Unidades que arrancaron (las pone panel_v2.launch.py en ?u=). Sin ?u= se supone que andan todas.
+const U = new Set((q.has("u") ? q.get("u") : "nav,camara,vision,joystick,monitor").split(",").filter(Boolean));
+let tabActual = "manual", tabDesde = 0;
+const CAM_URL = `http://${HOST}:${q.get("cam") || 8083}/stream`;
+
+// La llave de modo. Copia de prometeo_interfaces/msg/Modo.msg: si cambia alla, cambiar aca.
+const MODO = { MANUAL: "manual", AUTO: "auto", TERMINADO: "terminado", PEDIR_AUTO: "auto", PEDIR_PARAR: "parar" };
+
+// Medidas del robot. Copia de config/robot.yaml (en cm).
+const ROBOT = {
+  largo: 27, ancho: 16,
+  sensorFrenteAdelante: 14.25,
+  sensorCostadoAlCostado: 7.25, sensorCostadoAdelante: 10.25,
+  sinEco: 400,   // lo que manda la ESP32 cuando el ultrasonido no encuentra nada
+};
+
+const T = {
+  modo: P + "/modo", modoActual: P + "/modo_actual", estadoSel: P + "/estado_selector",
+  manual: P + "/cmd_vel_manual", orden: P + "/orden_enviada",
+  seguridad: P + "/seguridad_habilitada", liberar: P + "/motores/liberar", reiniciar: P + "/reiniciar",
+  distancias: P + "/distancias", odom: P + "/odom", aviso: P + "/navegacion/aviso", estadoMover: P + "/navegacion/estado_mover", libreta: P + "/mapeo/libreta",
+  estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
+  imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
+  lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
+  deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
+  relanzador: P + "/relanzador/estado", rosout: "/rosout",
+  imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
+};
+const TIPOS = {
+  [T.modoActual]: "std_msgs/msg/String", [T.estadoSel]: "std_msgs/msg/String",
+  [T.orden]: "geometry_msgs/msg/Twist", [T.distancias]: "std_msgs/msg/Float32MultiArray",
+  [T.odom]: "nav_msgs/msg/Odometry", [T.aviso]: "std_msgs/msg/String", [T.libreta]: "std_msgs/msg/String",
+  [T.estadoMot]: "std_msgs/msg/String", [T.ruedas]: "std_msgs/msg/Float32MultiArray",
+  [T.frenoObst]: "std_msgs/msg/Bool", [T.imu]: "std_msgs/msg/Float32", [T.joy]: "sensor_msgs/msg/Joy",
+  [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
+  [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
+  [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
+  [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
+  [T.estadoMover]: "std_msgs/msg/String", [T.rosout]: "rcl_interfaces/msg/Log",
+};
+// Mensajes por segundo que el panel no necesita enterito (ms entre mensajes)
+const THROTTLE = {};
+const PUBLICA = {
+  [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
+  [T.seguridad]: "std_msgs/msg/Bool", [T.liberar]: "std_msgs/msg/Empty", [T.reiniciar]: "std_msgs/msg/Empty",
+  [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
+  [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
+};
+// Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
+THROTTLE[T.odom] = 100; THROTTLE[T.ruedas] = 100; THROTTLE[T.joy] = 250;
+const VIVO_MS = { relanzador: 3000, selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, imuEstado: 3000, joy: 1500, camEstado: 5000, monitor: 4000 };
+const CERCA_CM = 15, MUY_CERCA_CM = 8;   // colores de las distancias
+const $ = id => document.getElementById(id);
+const ultimo = {};   // topic -> hora del ultimo mensaje (ms)
+const vivo = (topic, ms) => ultimo[topic] !== undefined && Date.now() - ultimo[topic] < ms;
+
+// ===================== Avisos y registro =====================
+const registro = [];
+function anotar(texto, clase) {
+  registro.push(`${new Date().toISOString()}  ${texto}`);
+  const d = document.createElement("div");
+  d.innerHTML = `<span class="hora">${new Date().toLocaleTimeString()}</span> `;
+  d.append(texto);
+  if (clase) d.className = clase;
+  const caja = $("avisos"); caja.prepend(d);
+  while (caja.children.length > 300) caja.lastChild.remove();
+}
+$("b-descargar").onclick = () => {
+  const blob = new Blob([registro.join("\n") + "\n"], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `registro_prometeo_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
+  a.click(); URL.revokeObjectURL(a.href);
+};
+
+// ===================== Decisiones (de /rosout) =====================
+// Los nodos ya escriben en su registro por que hacen cada cosa; aca se muestran
+// solo los de la autonomia. El nombre puede venir con namespace ("ns.mover").
+const QUIEN = {
+  detector_lugares: ["DETECTOR", "#c9a0ff"], mapeo: ["MAPEO", "#7dffb0"],
+  decision: ["DECISIÓN", "#ffb86b"], mover: ["MOVER", "#9cc0ff"],
+};
+const SIN_REPETIR = /sin encoders/;   // avisos que se repiten: solo el primero
+const yaVistos = new Set();
+function anotarDecision(log) {
+  const nodo = (log.name || "").split(".").pop();
+  const q = QUIEN[nodo];
+  if (!q) return;
+  const texto = log.msg || "";
+  if (SIN_REPETIR.test(texto)) { if (yaVistos.has(nodo + texto)) return; yaVistos.add(nodo + texto); }
+  registro.push(`${new Date().toISOString()}  [${q[0]}] ${texto}`);
+  const d = document.createElement("div");
+  if (log.level >= 40) d.className = "error"; else if (log.level >= 30) d.className = "warn";
+  d.innerHTML = `<span class="hora">${new Date().toLocaleTimeString()}</span> <span class="quien" style="color:${q[1]}">${q[0]}</span> `;
+  d.append(texto);
+  const caja = $("decisiones"); caja.prepend(d);
+  while (caja.children.length > 400) caja.lastChild.remove();
+}
+$("b-limpiar-dec").onclick = () => { $("decisiones").replaceChildren(); yaVistos.clear(); };
+
+// ===================== rosbridge =====================
+let ws = null, reintento = 1000;
+function enviar(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } return false; }
+function suscribir(topic) {
+  const m = { op: "subscribe", topic, type: TIPOS[topic] };
+  if (THROTTLE[topic]) m.throttle_rate = THROTTLE[topic];
+  enviar(m);
+}
+function publicar(topic, msg) { return enviar({ op: "publish", topic, msg }); }
+function conectar() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    reintento = 1000;
+    anotar(`Conectado a ${WS_URL} (namespace "${NS || "ninguno"}")`);
+    for (const t in PUBLICA) enviar({ op: "advertise", topic: t, type: PUBLICA[t] });
+    suscritos.clear(); aplicarSuscripciones();
+  };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.op === "publish") { ultimo[m.topic] = Date.now(); recibir(m.topic, m.msg); }
+    else if (m.op === "status" && m.level === "error") anotar("rosbridge: " + m.msg);
+  };
+  ws.onclose = () => { suscritos.clear(); setTimeout(conectar, reintento); reintento = Math.min(reintento * 1.5, 8000); };
+}
+
+// ===================== Lo que llega =====================
+const R = {   // lo ultimo que se sabe del robot
+  modo: null, fuente: null, dist: null, v: 0, w: 0, estadoMot: null, frenoObst: null,
+  ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
+  salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
+  imuEstado: null, mover: null,
+};
+let rastro = [];
+
+function recibir(topic, msg) {
+  switch (topic) {
+    case T.modoActual: if (msg.data !== R.modo) { if (R.modo !== null) anotar(`Modo: ${msg.data.toUpperCase()}`, "modo-r"); R.modo = msg.data; pintarModo(); } break;
+    case T.estadoSel: try { const e = JSON.parse(msg.data); R.fuente = e.fuente; if (e.modo && e.modo !== R.modo) { R.modo = e.modo; pintarModo(); } } catch (e) {} break;
+    case T.orden: R.v = msg.linear.x; R.w = msg.angular.z; break;
+    case T.distancias: R.dist = { izq: msg.data[0], der: msg.data[1], fre: msg.data[2] }; break;
+    case T.estadoMot:
+      if (msg.data !== R.estadoMot) anotar(`ESP32: ${msg.data}`, /FRENO|FAILSAFE/.test(msg.data) ? "freno" : "");
+      R.estadoMot = msg.data; break;
+    case T.frenoObst:
+      if (msg.data !== R.frenoObst && R.frenoObst !== null) anotar(msg.data ? "FRENO POR OBSTÁCULO activado" : "Freno por obstáculo liberado", msg.data ? "freno" : "");
+      R.frenoObst = msg.data; break;
+    case T.ruedas: R.ruedas = msg.data; break;
+    case T.estadoMover: try { R.mover = JSON.parse(msg.data); } catch (e) {} break;
+    case T.imu: R.imu = msg.data; muestraRumbo(msg.data); break;
+    case T.imuEstado: try {
+      const e = JSON.parse(msg.data);
+      if (R.imuEstado && e.estado !== R.imuEstado.estado)
+        anotar(`IMU: ${TEXTO_IMU[e.estado] || e.estado}`, e.estado === "PERDIDA" ? "freno" : "");
+      R.imuEstado = e;
+    } catch (e) {} break;
+    case T.odom: {
+      const p = msg.pose.pose.position, o = msg.pose.pose.orientation;
+      R.pose = { x: p.x, y: p.y, yaw: Math.atan2(2 * (o.w * o.z + o.x * o.y), 1 - 2 * (o.y * o.y + o.z * o.z)) };
+      const u = rastro[rastro.length - 1];
+      if (!u || Math.hypot(u.x - p.x, u.y - p.y) > 0.02) { rastro.push({ x: p.x, y: p.y }); if (rastro.length > 3000) rastro.shift(); }
+      pedirMapa(); break;
+    }
+    case T.libreta: try { R.libreta = JSON.parse(msg.data); pedirMapa(); } catch (e) { anotar("La libreta llegó con un formato que no entiendo: " + e.message); } break;
+    case T.lugar:
+      R.lugar = msg; R.horaLugar = Date.now();
+      anotar(`Lugar: ${msg.tipo} [${msg.salidas.join(", ")}]`); break;
+    case T.salida: R.salida = msg.data; R.horaSalida = Date.now(); anotar(`Toma la salida: ${msg.data}`); break;
+    case T.aviso: {
+      const ayuda = /^\s*AYUDA/i.test(msg.data);
+      anotar("Aviso: " + msg.data, ayuda ? "ayuda-r" : "");
+      if (ayuda) { $("pedido-ayuda").textContent = "⚠ " + msg.data; $("pedido-ayuda").style.display = "block"; }
+      break;
+    }
+    case T.decision: R.decision = leerDecision(msg.data); pintarDecision(); break;
+    case T.deteccion: mostrarVision(msg.detections || []); break;
+    case T.camEstado: try { R.camEstado = JSON.parse(msg.data); } catch (e) {} break;
+    case T.relanzador:
+      if (msg.data !== R.relanzador) anotar(`Autonomía: ${NOMBRE_RELANZADOR[msg.data] || msg.data}`,
+                                            msg.data === "SE_CERRO_SOLA" ? "freno" : "");
+      R.relanzador = msg.data; break;
+    case T.rosout: anotarDecision(msg); break;
+    case T.monitor: if (!congelado) { try { recibirMonitor(JSON.parse(msg.data)); } catch (e) {} } break;
+  }
+}
+$("pedido-ayuda").onclick = () => { $("pedido-ayuda").style.display = "none"; };
+
+// ===================== Modo (la llave de una sola via) =====================
+const NOMBRE_FUENTE = { compu: "la compu", joystick: "el joystick", navegacion: "la navegación", nadie: "nadie" };
+function pintarModo() {
+  const m = R.modo;
+  $("modo").textContent = m ? m.toUpperCase() : "—";
+  $("modo").className = "modo " + (m || "");
+  $("b-auto").disabled = m !== MODO.MANUAL;
+  $("b-parar").disabled = m === MODO.TERMINADO || !m;
+  $("manejo").classList.toggle("bloqueado", m !== MODO.MANUAL);
+}
+function pedirModo(pedido) {
+  if (publicar(T.modo, { data: pedido })) anotar(`Pedido a la llave: ${pedido.toUpperCase()}`, "modo-r");
+  else anotar(`No se pudo pedir ${pedido}: sin conexión`, "freno");
+}
+$("b-auto").onclick = () => {
+  if (confirm("Pasar a automático no tiene vuelta atrás: el manejo a mano queda bloqueado hasta PARAR. ¿Seguir?")) pedirModo(MODO.PEDIR_AUTO);
+};
+$("b-parar").onclick = () => { teclas.clear(); pedirModo(MODO.PEDIR_PARAR); };
+// Lo que publica relanzador_autonomia en /relanzador/estado
+const NOMBRE_RELANZADOR = {
+  CORRIENDO: "corriendo", REINICIANDO: "reiniciando…",
+  SE_CERRO_SOLA: "SE CERRÓ SOLA: mirar la terminal y apretar Reiniciar",
+};
+$("b-reiniciar").onclick = () => {
+  if (!confirm("Reiniciar: se cierran y se vuelven a abrir detector, mover, mapeo, Decisión y la llave.\n" +
+               "Vuelve a MANUAL con el mapa vacío. La cámara y visión siguen igual.\n" +
+               "Poné el robot en la largada. ¿Seguir?")) return;
+  if (!publicar(T.reiniciar, {})) { anotar("No se pudo pedir el reinicio: sin conexión", "freno"); return; }
+  rastro = []; pedirMapa();
+  anotar("Reinicio pedido: se relanza la autonomía (tarda unos segundos)", "modo-r");
+};
+
+// ===================== Decision =====================
+// /decision/estado: "estado=siguiendo color=red faltan=['blue', 'green'] decide=si cubos_descartados=[]"
+function leerDecision(texto) {
+  const d = {};
+  for (const m of texto.matchAll(/(\w+)=(\[[^\]]*\]|\S+(?: \([^)]*\))?)/g)) d[m[1]] = m[2];
+  return d;
+}
+const COLOR = { red: "rojo", green: "verde", blue: "azul" };
+const ESTADO_DECISION = {
+  buscando_color: "buscando un color", siguiendo: "sigue las flechas", acercando: "se acerca al cubo",
+  volviendo_sin_cubo: "abandonó el color, vuelve", volviendo: "vuelve con el cubo", soltando: "suelta el cubo",
+  terminado: "terminó todos los colores",
+};
+function textoDecision() {
+  const d = R.decision;
+  if (!d) return "";
+  const color = COLOR[d.color] ? " " + COLOR[d.color].toUpperCase() : "";
+  return (ESTADO_DECISION[d.estado] || d.estado || "") + color;
+}
+function pintarDecision() {
+  const d = R.decision;
+  const faltan = (d.faltan || "").replace(/[\[\]']/g, "").split(",").map(s => COLOR[s.trim()] || s.trim()).filter(Boolean);
+  $("decision").textContent = textoDecision() + (faltan.length ? ` · faltan ${faltan.join(", ")}` : "");
+}
+
+// ===================== Vision =====================
+const KIND = { cube: "cubo", arrow: "flecha", zone: "zona" };
+const DIRECCION = { left: "←", right: "→", up: "↑", down: "↓", forward: "↑" };
+function mostrarVision(dets) {
+  const texto = dets.map(d => `${KIND[d.kind] || d.kind} ${COLOR[d.color] || d.color}${d.direction ? " " + (DIRECCION[d.direction] || d.direction) : ""} (${(d.confidence * 100).toFixed(0)}%)`).join(" · ");
+  $("vision").innerHTML = "Visión: ";
+  $("vision").append(dets.length ? texto : "no ve nada");
+  const resumen = dets.map(d => `${KIND[d.kind] || d.kind} ${COLOR[d.color] || d.color}`).sort().join(", ");
+  if (resumen !== R.vision) { if (resumen) anotar("Visión ve: " + resumen); R.vision = resumen; }
+}
+
+// ===================== Camara =====================
+function camaraGrande(si) { $("cam-caja").classList.toggle("grande", si); }
+$("cam-caja").onclick = () => camaraGrande(!$("cam-caja").classList.contains("grande"));
+let camaraOk = false, imgError = false, camaraFresca = false, camFps = 0;
+const CAM_ESTADO = CAM_URL.replace(/\/stream$/, "/estado");
+let camPausada = false;
+function conectarCamara() { if (!U.has("camara") || camPausada) return; imgError = false; $("cam").src = CAM_URL + "?t=" + Date.now(); }
+// Sin pestaña que la muestre se corta el video (no se descarga nada); al volver se reconecta
+function camaraPausa(si) {
+  if (si === camPausada) return;
+  camPausada = si;
+  if (si) $("cam").removeAttribute("src"); else conectarCamara();
+}
+function pintarCamara() {
+  camaraOk = !imgError && camaraFresca;
+  $("cam-sin").style.display = camaraOk || camPausada ? "none" : "grid";
+  if (!U.has("camara")) $("cam-sin").textContent = "unidad cámara apagada (camara:=true)";
+  $("cam-fps").textContent = camaraFresca ? `${camFps.toFixed(1)} fps` : "sin video";
+}
+$("cam").onload = pintarCamara;
+$("cam").onerror = () => { if (camPausada) return; imgError = true; pintarCamara(); };
+// Un video MJPEG que se congela no da error: se mira cada segundo en camara_panel hace cuanto
+// llego la ultima foto. Si hay fotos nuevas y el <img> esta muerto o congelado, se reconecta.
+let camaraEstabaFresca = false, camFallas = 0;
+async function vigilarCamara() {
+  if (!U.has("camara") || document.hidden) return;
+  try {
+    const r = await fetch(CAM_ESTADO, { cache: "no-store", signal: AbortSignal.timeout(2000) });
+    const e = await r.json();
+    camaraFresca = e.edad_s !== null && e.edad_s < 3;
+    camFps = e.fps || 0;
+    camFallas = 0;
+  } catch { camaraFresca = false; camFps = 0; camFallas++; }
+  if (camaraFresca && (imgError || !camaraEstabaFresca)) conectarCamara();
+  camaraEstabaFresca = camaraFresca;
+  pintarCamara();
+}
+conectarCamara();
+setInterval(vigilarCamara, 1000);
+if (!U.has("camara")) pintarCamara();
+if (!U.has("vision")) $("vision").textContent = "Visión: apagada (vision:=true para prenderla)";
+
+// ===================== Luces de la barra =====================
+function luz(texto, estado, ayuda) { return `<span class="luz ${estado}" title="${ayuda || ""}">● ${texto}</span>`; }
+function pintarLuces() {
+  const conectado = ws && ws.readyState === 1;
+  const c = R.camEstado, hotspotVivo = vivo(T.camEstado, VIVO_MS.camEstado);
+  // Las luces de topics que no son de la barra salen de la pestaña abierta: los primeros
+  // instantes tras abrirla todavia no llego nada, y eso no es una falla.
+  const fresco = Date.now() - tabDesde > 1500;
+  const sub = vivo_ => !fresco ? "apagado" : vivo_ ? "ok" : "mal";
+  const apagada = nombre => [nombre, "apagado", "unidad apagada al lanzar", false];
+  let hotspot;
+  if (!U.has("camara")) hotspot = apagada("Hotspot");
+  else if (!hotspotVivo) hotspot = ["Hotspot ?", "apagado", "No corre estado_camara.py", false];
+  else if (!c.responde) hotspot = ["Hotspot", "mal", c.error || "no responde", false];
+  else hotspot = [`Hotspot · ${c.clientes_wifi}`, c.clientes_wifi >= 2 ? "ok" : "medio", "conectados al WiFi de la cámara (deberían ser 2: la compu y la ESP32 del cuerpo)", false];
+  const nav = U.has("nav");
+  // [texto, estado, ayuda, va en la barra de arriba]
+  const L = [
+    ["rosbridge", conectado ? "ok" : "mal", WS_URL, true],
+    nav ? ["Autonomía", !vivo(T.relanzador, VIVO_MS.relanzador) ? "mal"
+                        : R.relanzador === "CORRIENDO" ? "ok"
+                        : R.relanzador === "REINICIANDO" ? "medio" : "mal", "relanzador_autonomia", true] : apagada("Autonomía"),
+    nav ? ["Llave", vivo(T.estadoSel, VIVO_MS.selector) ? "ok" : "mal", "selector_modo", true] : apagada("Llave"),
+    ["ESP32", vivo(T.estadoMot, VIVO_MS.esp) ? "ok" : "mal", "estado_motores", true],
+    ["Ultrasonidos", sub(vivo(T.distancias, VIVO_MS.distancias)), "distancias", false],
+    hotspot,
+    U.has("camara") ? ["Cámara", camaraOk ? (camFps >= 5 ? "ok" : "medio") : "mal", `${CAM_URL} · ${camFps.toFixed(1)} fps`, true] : apagada("Cámara"),
+    U.has("vision") ? ["Visión", fresco && vivo(T.deteccion, VIVO_MS.vision) ? "ok" : "apagado", "/vision/detections", false] : apagada("Visión"),
+    ["IMU", fresco ? luzImu() : "apagado", T.imuEstado, false],
+    U.has("joystick") ? ["Joystick", fresco && vivo(T.joy, VIVO_MS.joy) ? "ok" : "apagado", T.joy, false] : apagada("Joystick"),
+  ];
+  // Resumen de la barra: solo lo que llega siempre, sin importar la pestaña
+  const mal = L.filter(x => x[3] && x[1] === "mal").map(x => x[0]);
+  const estado = !conectado || mal.length ? "mal" : "ok";
+  const pill = $("resumen-salud");
+  pill.textContent = !conectado ? "● sin conexión" : mal.length ? `● ${mal.length} con problema` : "● todo bien";
+  pill.className = `luz ${estado} resumen pill`;
+  pill.title = mal.length ? "Con problema: " + mal.join(", ") : "Ir a Salud";
+  $("pt-salud").className = "pto " + estado;
+  if (tabActual === "salud") $("luces").innerHTML = L.map(([t, e, a]) => luz(t, e, a)).join("");
+  if (tabActual === "salud" || tabActual === "camara") {
+    if (!U.has("camara")) $("hotspot").textContent = "Hotspot: unidad cámara apagada";
+    else if (!hotspotVivo) $("hotspot").textContent = "Hotspot: sin datos (estado_camara.py no está corriendo)";
+    else if (!c.responde) $("hotspot").innerHTML = `Hotspot: <b style="color:var(--bad)">no responde</b>`;
+    else $("hotspot").innerHTML = `Hotspot: <b style="color:var(--ok)">largando señal</b> · conectados: <b>${c.clientes_wifi}</b>` +
+      ` · cámara <b>${c.camara}</b> · encendida hace ${Math.round(c.uptime_s / 60)} min · último reinicio: ${c.ultimo_reinicio}`;
+  }
+  // la llave repite modo_actual cada segundo: si no llega nada, no se sabe en que modo esta
+  if (R.modo !== null && !vivo(T.estadoSel, VIVO_MS.selector) && !vivo(T.modoActual, VIVO_MS.selector)) { R.modo = null; pintarModo(); }
+  $("fuente").textContent = NOMBRE_FUENTE[R.fuente] || R.fuente || "—";
+  if (tabActual === "salud") pintarImu();
+}
+
+// ===================== IMU =====================
+const LUZ_IMU = { LISTA: "ok", CALIBRANDO: "medio", PERDIDA: "mal", SIN_IMU: "mal", APAGADA: "apagado" };
+const TEXTO_IMU = {
+  LISTA: "lista", CALIBRANDO: "calibrando: dejar el robot quieto",
+  PERDIDA: "PERDIDA: el ángulo no sirve", SIN_IMU: "no contestó al prender: revisar cables",
+  APAGADA: "apagada en el firmware",
+};
+// Con imu/estado manda el estado; sin el (firmware viejo) alcanza con que llegue el angulo
+function luzImu() {
+  if (vivo(T.imuEstado, VIVO_MS.imuEstado)) return LUZ_IMU[R.imuEstado.estado] || "apagado";
+  return vivo(T.imu, VIVO_MS.imu) ? "ok" : "apagado";
+}
+// Se llama desde pintarLuces(), que ya corre seguido: asi tambien se entera si deja de llegar
+function pintarImu() {
+  const e = R.imuEstado;
+  if (!vivo(T.imuEstado, VIVO_MS.imuEstado)) {
+    $("imu-estado").textContent = "sin datos (¿firmware sin imu/estado?)";
+    $("imu-deriva").textContent = "—";
+    return;
+  }
+  $("imu-estado").textContent = TEXTO_IMU[e.estado] || e.estado;
+  $("imu-deriva").textContent = e.deriva_dps === null
+    ? "deriva: todavía no midió (mide en cada parada)"
+    : `deriva ${e.deriva_dps.toFixed(3)} °/s · ~${e.error_estimado.toFixed(1)}° acumulados en ` +
+      `${Math.round(e.segundos / 60)} min (${e.mediciones} mediciones)`;
+}
+
+// ===================== La cabina =====================
+const CM = 6;                                             // 1 cm = 6 px
+const CAB_ANCHO = 900, CAB_ALTO_MIN = 560;   // el dibujo mide 900 de ancho; el alto sigue al de la tarjeta
+let CAB_ALTO = CAB_ALTO_MIN;
+new ResizeObserver(() => {
+  const svg = $("esc"), w = svg.clientWidth, h = svg.clientHeight;
+  if (!w || !h) return;
+  CAB_ALTO = Math.max(CAB_ALTO_MIN, Math.round(CAB_ANCHO * h / w));
+  svg.setAttribute("viewBox", `0 0 ${CAB_ANCHO} ${CAB_ALTO}`);
+}).observe($("esc"));
+const RX = 450, RY = 370;                                 // centro del robot en el dibujo
+const FRENTE_Y = RY - ROBOT.sensorFrenteAdelante * CM;    // el sensor de adelante
+const SENS_Y = RY - ROBOT.sensorCostadoAdelante * CM;     // los sensores de los costados
+const LADO = ROBOT.sensorCostadoAlCostado * CM;           // del centro a la cara del sensor lateral
+const MEDIO_ANCHO = ROBOT.ancho / 2 * CM, MEDIO_LARGO = ROBOT.largo / 2 * CM;
+// Solo para el dibujo: mas lejos que esto la pared no entra y se dibuja como "abierto"
+const DIBUJO_COSTADO_MAX_CM = 60, DIBUJO_FRENTE_MAX_CM = 45;
+// Cuanto tiempo quedan en pantalla el ultimo lugar y la salida tomada
+const MOSTRAR_LUGAR_MS = 5000;
+// Un giro: la orden de giro supera esto sin casi avanzar
+const GIRO_MIN_RAD_S = 0.3, AVANCE_MAX_GIRANDO = 0.03, FIN_GIRO_MS = 600;
+const RUEDA_QUIETA = 0.01;   // m/s
+
+const colorDist = cm => cm < MUY_CERCA_CM ? "var(--bad)" : cm < CERCA_CM ? "var(--warn)" : "var(--ok)";
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, padre) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (padre) padre.appendChild(e);
+  return e;
+}
+
+// El dibujo del robot (centrado en 0,0 y mirando para arriba)
+function armarRobot() {
+  const g = $("robot");
+  const rw = 14, rh = 40;   // una rueda en px
+  el("rect", { id: "r-borde", x: -MEDIO_ANCHO, y: -MEDIO_LARGO, width: 2 * MEDIO_ANCHO, height: 2 * MEDIO_LARGO, rx: 12,
+               fill: "#1d2431", stroke: "#59647a", "stroke-width": 4 }, g);
+  const ruedas = { di: [-MEDIO_ANCHO, -56], ti: [-MEDIO_ANCHO, 18], dd: [MEDIO_ANCHO - rw, -56], td: [MEDIO_ANCHO - rw, 18] };
+  for (const [k, [x, y]] of Object.entries(ruedas)) {
+    el("rect", { id: "w-" + k, x, y, width: rw, height: rh, rx: 4, class: "rueda", fill: "#3a4458", stroke: "#59647a" }, g);
+    const izq = k.endsWith("i");
+    const t = el("text", { id: "v-" + k, class: "chico", x: izq ? -MEDIO_ANCHO - 8 : MEDIO_ANCHO + 8, y: y + 26,
+                           "text-anchor": izq ? "end" : "start", fill: "var(--muted)" }, g);
+    t.textContent = "";
+  }
+  el("rect", { x: -12, y: FRENTE_Y - RY - 3, width: 24, height: 7, rx: 2, fill: "var(--accent)" }, g);
+  el("rect", { x: -LADO - 6, y: SENS_Y - RY - 7, width: 7, height: 14, rx: 2, fill: "var(--accent)" }, g);
+  el("rect", { x: LADO - 1, y: SENS_Y - RY - 7, width: 7, height: 14, rx: 2, fill: "var(--accent)" }, g);
+  el("path", { id: "flecha", stroke: "var(--ok)", "stroke-width": 6, "stroke-linecap": "round", fill: "none", "marker-end": "url(#pv)" }, g);
+}
+armarRobot();
+
+// Las 4 ruedas, a partir de /velocidad_ruedas.
+// HOY el firmware manda [vel_izq, vel_der, rpm_izq, rpm_der] (promedio de cada lado,
+// firmware/micro_ros/main/main.c). Si algun dia manda las 4 por separado, cambiar solo aca.
+function leerRuedas() {
+  if (!vivo(T.ruedas, 2000) || !R.ruedas || R.ruedas.length < 2) return null;
+  const [izq, der] = R.ruedas;
+  return { porLado: true, di: izq, ti: izq, dd: der, td: der };
+}
+
+// El giro: el robot gira en el dibujo y, cuando termina, se endereza
+const giro = { activo: false, inicioImu: null, angulo: 0, hora: 0, ultimoGiro: 0 };
+function actualizarGiro(ahora) {
+  const girando = Math.abs(R.w) > GIRO_MIN_RAD_S && Math.abs(R.v) < AVANCE_MAX_GIRANDO;
+  const conImu = vivo(T.imu, VIVO_MS.imu);
+  if (girando) {
+    if (!giro.activo) { giro.activo = true; giro.angulo = 0; giro.inicioImu = conImu ? R.imu : null; giro.hora = ahora; }
+    if (conImu && giro.inicioImu !== null) giro.angulo = R.imu - giro.inicioImu;
+    else giro.angulo += R.w * (ahora - giro.hora) / 1000 * 180 / Math.PI;   // sin IMU: estimado con la orden
+    giro.hora = ahora; giro.ultimoGiro = ahora; giro.conImu = conImu && giro.inicioImu !== null;
+  } else if (giro.activo && ahora - giro.ultimoGiro > FIN_GIRO_MS) {
+    giro.activo = false;
+    anotar(`Giro terminado: ${giro.angulo.toFixed(0)}°${giro.conImu ? " (IMU)" : " (estimado, sin IMU)"}`);
+    giro.angulo = 0;   // se endereza con la animacion de #robot
+  }
+  const robot = $("robot");
+  robot.classList.toggle("girando", giro.activo);
+  // CSS gira a favor del reloj y ROS (y la IMU) en contra: por eso el signo menos
+  robot.style.transform = `translate(${RX}px, ${RY}px) rotate(${-giro.angulo}deg)`;
+}
+
+function linea(g, x1, y1, x2, y2, clase) { el("line", { x1, y1, x2, y2, class: clase }, g); }
+
+let pasilloDibujado = false;
+function dibujarPasillo() {
+  const g = $("paredes");
+  const d = vivo(T.distancias, VIVO_MS.distancias) ? R.dist : null;
+  // durante el giro el pasillo queda como estaba al empezar (lo que se mueve es el robot).
+  // Si todavia no se dibujo ninguno (el panel se abrio en medio de un giro), se dibuja igual.
+  const congelar = giro.activo && pasilloDibujado;
+  for (const id of ["r-izq", "r-der", "r-fre", "n-izq", "n-der", "n-fre"]) $(id).style.opacity = congelar ? 0.25 : 1;
+  if (congelar) return;
+  g.innerHTML = "";
+  pasilloDibujado = !!d;
+  if (!d) {
+    for (const id of ["r-izq", "r-der", "r-fre"]) $(id).style.opacity = 0;
+    for (const id of ["n-izq", "n-der", "n-fre"]) $(id).textContent = "";
+    $("n-fre").textContent = "sin ultrasonidos"; $("n-fre").setAttribute("x", RX); $("n-fre").setAttribute("y", 120);
+    $("n-fre").style.fill = "var(--muted)";
+    return;
+  }
+  const valido = cm => cm !== undefined && cm >= 0;
+  const abiertoCostado = cm => !valido(cm) || cm >= ROBOT.sinEco || cm >= DIBUJO_COSTADO_MAX_CM;
+  const abiertoFrente = cm => !valido(cm) || cm >= ROBOT.sinEco || cm >= DIBUJO_FRENTE_MAX_CM;
+  const xI = RX - LADO - Math.min(d.izq, DIBUJO_COSTADO_MAX_CM) * CM;
+  const xD = RX + LADO + Math.min(d.der, DIBUJO_COSTADO_MAX_CM) * CM;
+  const yF = FRENTE_Y - Math.min(d.fre, DIBUJO_FRENTE_MAX_CM) * CM;
+  const arriba = abiertoFrente(d.fre) ? 20 : yF;
+  if (!abiertoCostado(d.izq)) linea(g, xI, Math.max(arriba, SENS_Y - 70), xI, CAB_ALTO - 15, "pared");
+  if (!abiertoCostado(d.der)) linea(g, xD, Math.max(arriba, SENS_Y - 70), xD, CAB_ALTO - 15, "pared");
+  if (!abiertoFrente(d.fre)) linea(g, abiertoCostado(d.izq) ? 30 : xI - 10, yF, abiertoCostado(d.der) ? 870 : xD + 10, yF, "pared");
+  else {
+    if (!abiertoCostado(d.izq)) linea(g, xI, 20, xI, SENS_Y - 70, "pared supuesta");
+    if (!abiertoCostado(d.der)) linea(g, xD, 20, xD, SENS_Y - 70, "pared supuesta");
+  }
+  const rayo = (id, x1, y1, x2, y2, cm) => {
+    const r = $(id); r.setAttribute("x1", x1); r.setAttribute("y1", y1); r.setAttribute("x2", x2); r.setAttribute("y2", y2);
+    r.style.stroke = valido(cm) ? colorDist(cm) : "var(--bad)";
+    r.style.strokeDasharray = valido(cm) ? "" : "2 6";   // sin dato (-1): rojo con puntitos, distinto de "lejos" (6 5 del CSS)
+  };
+  rayo("r-izq", RX - LADO, SENS_Y, abiertoCostado(d.izq) ? 30 : xI, SENS_Y, d.izq);
+  rayo("r-der", RX + LADO, SENS_Y, abiertoCostado(d.der) ? 870 : xD, SENS_Y, d.der);
+  rayo("r-fre", RX, FRENTE_Y, RX, abiertoFrente(d.fre) ? 20 : yF, d.fre);
+  const num = (id, cm, abierto, x, y) => {
+    const n = $(id); n.setAttribute("x", x); n.setAttribute("y", y);
+    n.textContent = !valido(cm) ? "sin dato" : abierto ? "abierto" : cm.toFixed(0) + " cm";
+    n.style.fill = !valido(cm) ? "var(--bad)" : colorDist(cm);
+  };
+  num("n-izq", d.izq, abiertoCostado(d.izq), abiertoCostado(d.izq) ? 200 : (RX - LADO + xI) / 2, SENS_Y - 14);
+  num("n-der", d.der, abiertoCostado(d.der), abiertoCostado(d.der) ? 700 : (RX + LADO + xD) / 2, SENS_Y - 14);
+  const yNum = abiertoFrente(d.fre) ? 130 : (yF + FRENTE_Y) / 2 + 10;
+  num("n-fre", d.fre, abiertoFrente(d.fre), RX + 70, yNum);
+  if (abiertoFrente(d.fre)) $("n-fre").textContent = valido(d.fre) ? "libre" : "sin dato";
+}
+
+// Las salidas del ultimo lugar y la salida que tomo (quedan unos segundos)
+const CARTEL = { izquierda: [RX - 330, SENS_Y - 130], adelante: [RX - 95, 40], derecha: [RX + 140, SENS_Y - 130] };
+function dibujarSalidas(ahora) {
+  const g = $("salidas"); g.innerHTML = "";
+  if (R.lugar && ahora - R.horaLugar < MOSTRAR_LUGAR_MS) {
+    for (const s of R.lugar.salidas) {
+      const pos = CARTEL[s]; if (!pos) continue;
+      el("rect", { x: pos[0], y: pos[1], width: 190, height: 40, rx: 8, fill: "#14233f", stroke: "var(--accent)", "stroke-width": 2 }, g);
+      const t = el("text", { x: pos[0] + 95, y: pos[1] + 27, "text-anchor": "middle", class: "chico", fill: "#9cc0ff" }, g);
+      t.textContent = "salida " + s;
+    }
+  }
+  const PLAN = {
+    adelante: `M${RX},${RY - 100} L${RX},${RY - 300}`,
+    derecha: `M${RX},${RY - 100} Q${RX},${SENS_Y - 150} ${RX + 160},${SENS_Y - 150}`,
+    izquierda: `M${RX},${RY - 100} Q${RX},${SENS_Y - 150} ${RX - 160},${SENS_Y - 150}`,
+    vuelta: `M${RX + 30},${RY - 100} Q${RX + 30},${RY - 230} ${RX - 60},${RY - 200} Q${RX - 120},${RY - 170} ${RX - 110},${RY - 60}`,
+  };
+  $("plan").setAttribute("d", R.salida && ahora - R.horaSalida < MOSTRAR_LUGAR_MS ? (PLAN[R.salida] || "") : "");
+}
+
+function dibujarRobot() {
+  const moviendo = Math.abs(R.v) > 0.005 || Math.abs(R.w) > 0.05;
+  const largo = 20 + Math.min(Math.abs(R.v), 0.4) * 300 * Math.sign(R.v || 1), curva = -R.w * 60;
+  $("flecha").setAttribute("d", `M0,30 Q0,${30 - largo / 2} ${curva},${30 - largo}`);
+  $("flecha").style.opacity = moviendo ? 1 : .15;
+  const espViva = vivo(T.estadoMot, VIVO_MS.esp), est = espViva ? R.estadoMot : null;
+  const colorBorde = !est ? "#59647a" : /FRENO|FAILSAFE/.test(est) ? "var(--bad)" : est.includes("MOVIENDO") ? "var(--ok)" : "#59647a";
+  $("r-borde").setAttribute("stroke", colorBorde);
+  // ruedas
+  const ruedas = leerRuedas();
+  let malas = 0;
+  for (const k of ["di", "ti", "dd", "td"]) {
+    const w = $("w-" + k), t = $("v-" + k);
+    if (!ruedas) { w.setAttribute("fill", "#2a3140"); w.setAttribute("stroke", "#3a4458"); t.textContent = ""; continue; }
+    const val = ruedas[k];
+    const atascada = moviendo && est && est.includes("MOVIENDO") && Math.abs(val) < RUEDA_QUIETA;
+    if (atascada) malas++;
+    w.setAttribute("fill", atascada ? "#6b2323" : Math.abs(val) >= RUEDA_QUIETA ? "#1f5a3a" : "#3a4458");
+    w.setAttribute("stroke", atascada ? "var(--bad)" : Math.abs(val) >= RUEDA_QUIETA ? "var(--ok)" : "#59647a");
+    t.textContent = val.toFixed(2); t.setAttribute("fill", atascada ? "var(--bad)" : "var(--muted)");
+  }
+  // si la ESP32 manda un valor por lado, contar lados y no ruedas
+  if (ruedas && ruedas.porLado) malas /= 2;
+  const er = $("e-ruedas");
+  if (!ruedas) { er.textContent = "ruedas: sin dato"; er.className = "luz apagado"; }
+  else if (ruedas.porLado) { er.textContent = malas ? `ruedas: ${malas} lado sin girar` : "ruedas: bien (por lado)"; er.className = "luz " + (malas ? "mal" : "ok"); }
+  else { er.textContent = `ruedas ${4 - malas}/4`; er.className = "luz " + (malas ? "mal" : "ok"); }
+  // brujula
+  const conImu = vivo(T.imu, VIVO_MS.imu);
+  $("aguja").setAttribute("transform", `rotate(${conImu ? -R.imu : 0})`);
+  $("aguja").style.opacity = conImu ? 1 : .2;
+  $("n-imu").textContent = conImu ? R.imu.toFixed(1) + "°" : "sin IMU";
+  pintarRumbo(conImu);
+  // luces de abajo
+  const ee = $("e-esp"); ee.textContent = "ESP32: " + (est || "sin datos");
+  ee.className = "luz " + (!est ? "mal" : /FRENO|FAILSAFE/.test(est) ? "mal" : est.includes("SEGURIDAD OFF") ? "medio" : est.includes("MOVIENDO") ? "ok" : "apagado");
+  const ef = $("e-freno");
+  ef.textContent = R.frenoObst === null ? "freno por obstáculo: —" : R.frenoObst ? "FRENO POR OBSTÁCULO" : "freno por obstáculo: no";
+  ef.className = "luz " + (R.frenoObst === null ? "apagado" : R.frenoObst ? "mal" : "ok");
+  const es = $("e-seguridad");
+  es.textContent = !est ? "freno automático: —" : est.includes("SEGURIDAD OFF") ? "freno automático: APAGADO" : "freno automático: prendido";
+  es.className = "luz " + (!est ? "apagado" : est.includes("SEGURIDAD OFF") ? "medio" : "ok");
+  const d = vivo(T.distancias, VIVO_MS.distancias) ? R.dist : null;
+  const ancho = d && d.izq >= 0 && d.der >= 0 && d.izq < DIBUJO_COSTADO_MAX_CM && d.der < DIBUJO_COSTADO_MAX_CM
+    ? d.izq + d.der + 2 * ROBOT.sensorCostadoAlCostado : null;
+  $("e-ancho").textContent = ancho ? `ancho del pasillo ${ancho.toFixed(1)} cm` : "ancho del pasillo: —";
+  $("e-ancho").className = "luz " + (ancho ? "ok" : "apagado");
+  $("e-orden").textContent = vivo(T.orden, 1000) ? `orden: ${R.v.toFixed(2)} m/s · ${R.w.toFixed(2)} rad/s` : "orden: —";
+  $("e-orden").className = "luz " + (vivo(T.orden, 1000) ? "ok" : "apagado");
+  // En que paso esta el mover (navegacion/estado_mover), con los nombres del codigo
+  const m = moverVivo() ? R.mover : null;
+  $("e-mover").textContent = !m ? "mover: no responde"
+    : `mover: ${m.etapa}${m.paso ? " / " + m.paso : ""} · ángulo con ${NOMBRE_ANGULO[m.angulo_con] || "—"}`;
+  $("e-mover").className = "luz " + (!m ? "apagado" : m.angulo_con === "imu" ? "ok" : "medio");
+}
+
+// ---- Incertidumbre del rumbo ----
+// El rumbo es un solo numero, asi que su "covarianza" es una varianza (°²). La IMU no la
+// publica, la estima el panel sumando dos fuentes independientes:
+//   - ruido: desvio de los angulos que llegan con el robot QUIETO (ventana de VENTANA_S)
+//   - deriva: error_estimado de /imu/estado (grados acumulados desde la ultima calibracion)
+//   varianza = ruido² + deriva²
+// Si el firmware algun dia manda "varianza" (°²) en /imu/estado, se usa esa tal cual.
+const VENTANA_S = 10, MIN_MUESTRAS = 8;
+const rumbo = { muestras: [], sigmaRuido: null };
+const difAng = (a, b) => ((a - b + 540) % 360) - 180;
+function muestraRumbo(a) {
+  const quieto = vivo(T.orden, 1000) && Math.abs(R.v) < 0.005 && Math.abs(R.w) < 0.02;
+  if (!quieto) { rumbo.muestras = []; return; }
+  const t = Date.now(), m = rumbo.muestras;
+  m.push({ t, a });
+  while (m.length && t - m[0].t > VENTANA_S * 1000) m.shift();
+  if (m.length >= MIN_MUESTRAS) {
+    const d = m.map(x => difAng(x.a, m[0].a)), media = d.reduce((p, q) => p + q, 0) / d.length;
+    rumbo.sigmaRuido = Math.sqrt(d.reduce((p, q) => p + (q - media) ** 2, 0) / (d.length - 1));
+  }
+}
+function pintarRumbo(conImu) {
+  const e = vivo(T.imuEstado, VIVO_MS.imuEstado) ? R.imuEstado : null;
+  const deriva = e && typeof e.error_estimado === "number" ? e.error_estimado : null;
+  const ruido = rumbo.sigmaRuido;
+  let varianza = null, fuente = "";
+  if (e && typeof e.varianza === "number") { varianza = e.varianza; fuente = "informada por la IMU"; }
+  else if (ruido !== null || deriva !== null) {
+    varianza = (ruido || 0) ** 2 + (deriva || 0) ** 2;
+    fuente = `estimada: ruido ${ruido === null ? "?" : ruido.toFixed(2) + "°"} (quieto) ⊕ deriva ${deriva === null ? "?" : deriva.toFixed(2) + "°"}`;
+  }
+  const el = $("imu-sigma");
+  if (!conImu || varianza === null) {
+    el.textContent = conImu ? `σ: midiendo… (hace falta ${MIN_MUESTRAS} muestras con el robot quieto)` : "σ: sin IMU";
+    el.title = "";
+  } else {
+    el.textContent = `σ ±${Math.sqrt(varianza).toFixed(2)}° · var ${varianza.toFixed(3)} °²` + (rumbo.muestras.length < MIN_MUESTRAS ? " (última medida quieto)" : "");
+    el.title = fuente;
+  }
+  $("imu-linea").textContent = e ? (TEXTO_IMU[e.estado] || e.estado) + (e.deriva_dps != null ? ` · deriva ${e.deriva_dps.toFixed(3)} °/s` : "") : "sin /imu/estado";
+}
+
+// El mover cuenta en que paso esta (navegacion/estado_mover, cada 0,5 s)
+const MOVER_VIVO_MS = 2000;
+const moverVivo = () => vivo(T.estadoMover, MOVER_VIVO_MS) && R.mover;
+const NOMBRE_ANGULO = { imu: "IMU", encoders: "encoders", tiempo: "tiempo" };
+// Lo que dice el titular segun etapa (conductor.py) y paso (la pieza: avanzar, acomodar, giro, acercar)
+const TEXTO_ETAPA = { quieto: "Quieto: la llave no está en automático",
+  esperando: "Quieto: esperando una orden de Decisión",
+  retirandose: "Alejándose del cilindro para poder girar" };
+const TEXTO_PASO = {
+  "avanzando/avanzando": "Avanzando por el pasillo",
+  "avanzando/sin_sensores": "Quieto: sin ultrasonidos, espera que vuelvan",
+  "avanzando/liberando": "Trabado: retrocede para soltarse",
+  "avanzando/acomodando": "Trabado: se endereza y se recentra para reintentar",
+  "avanzando/esperando": "Quieto: llegó a una pared, pide mirar alrededor",
+  "acomodando/enderezando": "Acomodándose: se endereza con la IMU",
+  "acomodando/yendo": "Acomodándose: se ubica según la pared de adelante",
+  "acomodando/mirando": "Acomodándose: mide quieto la pared de adelante",
+  "acomodando/buscando_borde": "Acomodándose: retrocede buscando el borde de la puerta",
+  "acomodando/tramo": "Acomodándose: retrocede hasta el medio de la puerta",
+  "acomodando/ajuste": "Acomodándose: se ajusta al medio de la puerta",
+  "acomodando/verificando": "Acomodándose: verifica que tenga lugar para girar",
+  "acomodando/recentrando": "Acomodándose: se aleja de una pared para poder girar",
+  "girando/girando": "Girando hacia la salida",
+  "girando/mirando": "Girando: quieto, mide cuánto giró",
+  "girando/despegando": "Giro trabado: retrocede para soltarse",
+  "girando/sacudiendo": "Giro trabado: gira un poco al revés para soltarse",
+  "acercando/siguiendo": "Yendo al cubo: lo sigue con la cámara",
+  "acercando/alineando": "Yendo al cubo: gira para dejarlo frente a la garra",
+  "acercando/verificando": "Yendo al cubo: mira si quedó alineado",
+  "acercando/a_ciegas": "Yendo al cubo: último tramo derecho, sin verlo",
+  "acercando/buscando": "Yendo al cubo: lo perdió de vista y lo busca",
+};
+function textoMover(m) {
+  return TEXTO_ETAPA[m.etapa] || TEXTO_PASO[`${m.etapa}/${m.paso}`]
+    || `Mover: ${m.etapa}${m.paso ? " / " + m.paso : ""}`;
+}
+
+// El titular: que esta haciendo y por que
+const TIPO_LUGAR = { curva: "una curva", bifurcacion: "una bifurcación", callejon: "un callejón" };
+function titular(ahora) {
+  let que, por = "";
+  const conectado = ws && ws.readyState === 1;
+  if (!conectado) { que = "Sin conexión con el robot"; por = "¿está corriendo panel.launch.py?"; }
+  else if (R.modo === MODO.TERMINADO) { que = "Terminado"; por = "PARAR o Decisión terminó. Para empezar de nuevo, relanzar."; }
+  else if (R.frenoObst) { que = "Frenado: obstáculo adelante"; por = "lo frena la ESP32"; }
+  else if (giro.activo) {
+    que = `Girando a la ${giro.angulo >= 0 ? "izquierda" : "derecha"}: ${Math.abs(giro.angulo).toFixed(0)}°`;
+    por = giro.conImu ? "medido con la IMU" : "estimado con la orden (no hay IMU)";
+  } else if (R.lugar && ahora - R.horaLugar < MOSTRAR_LUGAR_MS) {
+    que = `Llegó a ${TIPO_LUGAR[R.lugar.tipo] || R.lugar.tipo}`;
+    por = R.salida && ahora - R.horaSalida < MOSTRAR_LUGAR_MS ? `va por la salida ${R.salida}` : `salidas: ${R.lugar.salidas.join(", ") || "ninguna"}`;
+  } else if (moverVivo()) { que = textoMover(R.mover); }
+  else if (R.v > 0.005) { que = "Avanzando"; }
+  else if (R.v < -0.005) { que = "Retrocediendo"; }
+  else { que = "Quieto"; }
+  if (!por && conectado) {
+    if (R.modo === MODO.MANUAL) por = `manual · maneja ${NOMBRE_FUENTE[R.fuente] || "nadie"}`;
+    else if (R.modo === MODO.AUTO) por = textoDecision() ? "Decisión: " + textoDecision() : "automático";
+  }
+  $("que").textContent = que; $("por").textContent = por;
+}
+
+$("b-ayuda").onclick = () => {
+  const c = $("cabina"); c.classList.toggle("con-ayuda");
+  $("b-ayuda").textContent = c.classList.contains("con-ayuda") ? "✕ Ocultar" : "❔ Explicar";
+};
+
+// El recuadro de Decision, debajo de la cabina
+const COLOR_CSS = { red: "#ff7b7b", green: "#7dffb0", blue: "#9cc0ff" };
+function listaColores(texto) { return (texto || "").replace(/[\[\]']/g, "").split(",").map(x => x.trim()).filter(Boolean); }
+function pintarDecisionCaja(ahora) {
+  const d = R.decision;
+  if (!d || !vivo(T.decision, 5000)) {
+    $("d-sigue").textContent = "—"; $("d-sigue").style.color = "";
+    $("d-estado").textContent = "Decisión no está publicando"; $("d-colores").textContent = "—";
+  } else {
+    const color = COLOR[d.color];
+    $("d-sigue").textContent = color ? "sigue " + color.toUpperCase() : "sin color elegido";
+    $("d-sigue").style.color = COLOR_CSS[d.color] || "";
+    $("d-estado").textContent = (ESTADO_DECISION[d.estado] || d.estado || "") + (d.decide ? ` · decide: ${d.decide}` : "");
+    const faltan = listaColores(d.faltan), descartados = listaColores(d.cubos_descartados);
+    $("d-colores").innerHTML = ["red", "green", "blue"].map(c => {
+      const estado = descartados.includes(c) ? "descartado" : faltan.includes(c) ? (c === d.color ? "siguiendo" : "falta") : "listo";
+      const clase = estado === "listo" ? "ok" : estado === "descartado" ? "mal" : estado === "siguiendo" ? "medio" : "apagado";
+      return `<span class="bolita ${clase}">${COLOR[c]}: ${estado}</span>`;
+    }).join("");
+  }
+  if (R.lugar) {
+    const hace = Math.round((ahora - R.horaLugar) / 1000);
+    const eligio = R.salida && R.horaSalida >= R.horaLugar ? ` · eligió: <b>${R.salida}</b>` : "";
+    $("d-lugar").innerHTML = `${TIPO_LUGAR[R.lugar.tipo] || R.lugar.tipo} · salidas: ${R.lugar.salidas.join(", ") || "ninguna"}${eligio} · hace ${hace} s`;
+  }
+}
+
+function pintarCabina() {
+  const ahora = Date.now();
+  actualizarGiro(ahora);
+  dibujarPasillo();
+  dibujarSalidas(ahora);
+  dibujarRobot();
+  titular(ahora);
+  pintarDecisionCaja(ahora);
+}
+
+// ===================== Mapa de la libreta =====================
+// mapeo/libreta (String con JSON), lo arma mapeo.libreta_a_json:
+// {"lugares": [{"numero": 0, "x": 0, "y": 0, "tipo": "largada", "salidas": [{"direccion": "norte",
+//   "estado": "pendiente", "lleva_a": null}]}, ...], "actual": 0, "camino": []}
+// Norte = hacia donde miraba el robot al arrancar (+x en odom); se dibuja hacia arriba.
+const DIR = { norte: [1, 0], oeste: [0, 1], sur: [-1, 0], este: [0, -1] };
+let mapaPendiente = false;
+function pedirMapa() { if (!mapaPendiente && tabActual === "nav") { mapaPendiente = true; requestAnimationFrame(dibujarMapa); } }
+new ResizeObserver(pedirMapa).observe($("mapa"));
+function dibujarMapa() {
+  mapaPendiente = false;
+  const svg = $("mapa"); svg.innerHTML = "";
+  // el dibujo usa todo el tamaño de la tarjeta, sea ancha o alta
+  const W = Math.max(svg.clientWidth, 100), H = Math.max(svg.clientHeight, 100);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const lib = R.libreta, lugares = (lib && lib.lugares) || [];
+  const porNumero = new Map(lugares.map(l => [l.numero, l]));
+  const pts = lugares.map(l => [l.x, l.y]).concat(rastro.map(r => [r.x, r.y]));
+  if (R.pose) pts.push([R.pose.x, R.pose.y]);
+  if (!pts.length) pts.push([0, 0]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const MARGEN_M = 0.4;
+  const minX = Math.min(...xs) - MARGEN_M, maxX = Math.max(...xs) + MARGEN_M;
+  const minY = Math.min(...ys) - MARGEN_M, maxY = Math.max(...ys) + MARGEN_M;
+  const esc = Math.min(W / (maxY - minY), H / (maxX - minX), 400);
+  const mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
+  const S = (x, y) => [W / 2 - (y - my) * esc, H / 2 - (x - mx) * esc];   // norte arriba, oeste a la izquierda
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  const g = el("g", { stroke: css("--line"), "stroke-width": 1 }, svg);   // grilla cada 0,5 m
+  for (let x = Math.ceil(minX * 2) / 2; x <= maxX; x += 0.5) { const [a, b] = S(x, minY), [c, d] = S(x, maxY); el("line", { x1: a, y1: b, x2: c, y2: d }, g); }
+  for (let y = Math.ceil(minY * 2) / 2; y <= maxY; y += 0.5) { const [a, b] = S(minX, y), [c, d] = S(maxX, y); el("line", { x1: a, y1: b, x2: c, y2: d }, g); }
+  if (rastro.length > 1) el("polyline", { points: rastro.map(r => S(r.x, r.y).join(",")).join(" "), fill: "none",
+    stroke: css("--warn"), "stroke-width": 2, "stroke-opacity": .5 }, svg);
+  for (const l of lugares) {
+    for (const s of l.salidas || []) {
+      const [a, b] = S(l.x, l.y);
+      const destino = s.lleva_a != null ? porNumero.get(s.lleva_a) : null;
+      let c, d;
+      if (destino) [c, d] = S(destino.x, destino.y);
+      else { const v = DIR[s.direccion] || [0, 0]; [c, d] = S(l.x + v[0] * 0.25, l.y + v[1] * 0.25); }
+      const pendiente = s.estado !== "probada";
+      el("line", { x1: a, y1: b, x2: c, y2: d, stroke: css(pendiente ? "--pendiente" : "--probada"), "stroke-width": 4,
+        "stroke-linecap": "round", "stroke-dasharray": pendiente ? "8 6" : "none" }, svg);
+      if (pendiente && !destino) {
+        const t = el("text", { x: c + (c > a ? 6 : c < a ? -6 : 0), y: d + (d < b ? -6 : d > b ? 14 : 4),
+          "text-anchor": c > a ? "start" : c < a ? "end" : "middle", "font-size": 11, fill: css("--pendiente") }, svg);
+        t.textContent = "pendiente";
+      }
+    }
+  }
+  const camino = ((lib && lib.camino) || []).map(n => porNumero.get(n)).filter(Boolean);
+  if (camino.length > 1) el("polyline", { points: camino.map(l => S(l.x, l.y).join(",")).join(" "), fill: "none",
+    stroke: css("--camino"), "stroke-width": 9, "stroke-opacity": .5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  for (const l of lugares) {
+    const [a, b] = S(l.x, l.y);
+    const actual = lib.actual === l.numero, largada = l.tipo === "largada";
+    el("circle", { cx: a, cy: b, r: actual ? 13 : 10, fill: css("--card"),
+      stroke: actual ? css("--accent") : largada ? css("--ok") : css("--text"), "stroke-width": actual || largada ? 3 : 2 }, svg);
+    const t = el("text", { x: a, y: b + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: css("--text") }, svg);
+    t.textContent = l.numero;
+    const t2 = el("text", { x: a + 15, y: b - 10, "font-size": 11, fill: css("--muted") }, svg);
+    t2.textContent = l.tipo || "";
+  }
+  if (R.pose) {
+    const [a, b] = S(R.pose.x, R.pose.y);
+    el("polygon", { points: "0,-12 8,9 -8,9", fill: css("--warn"), stroke: css("--text"), "stroke-width": 1.2,
+      transform: `translate(${a},${b}) rotate(${-R.pose.yaw * 180 / Math.PI})` }, svg);
+  }
+  const pend = lugares.flatMap(l => (l.salidas || []).filter(s => s.estado !== "probada" && s.lleva_a == null).map(s => `lugar ${l.numero} (${s.direccion})`));
+  $("mapa-info").textContent = lib
+    ? `${lugares.length} lugares (con la largada) · salidas pendientes: ${pend.length}${pend.length ? " · " + pend.join(", ") : ""}` +
+      (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero).join(" → ")}` : "")
+    : "Todavía no llega la libreta (Mapeo arranca al pasar a automático). Se dibuja el rastro de la odometría.";
+}
+
+// ===================== Topics (los manda monitor_topicos) =====================
+let topics = [], congelado = false, graf = null;   // graf = [topic, campo]
+const fijos = new Set(), abiertos = new Set(), cerrados = new Set();
+const series = {};   // "topic campo" -> [valores]
+const MAX_SERIE = 120, CALLADO_S = 3;
+function recibirMonitor(datos) {
+  topics = datos.topics || [];
+  for (const tp of topics) for (const [k, v] of Object.entries(tp.campos || {})) {
+    if (typeof v !== "number") continue;
+    const s = series[tp.nombre + " " + k] ??= []; s.push(v); if (s.length > MAX_SERIE) s.shift();
+  }
+  dibujarTopics();
+}
+const grupoDe = n => "/" + (n.split("/")[1] || "");
+const resumenCampos = c => Object.entries(c || {}).map(([k, v]) => `${k}: ${typeof v === "number" ? +v.toFixed(3) : v}`).join("  ");
+function dibujarTopics() {
+  const busca = $("buscar").value.toLowerCase();
+  const llegando = topics.filter(t => t.edad_s !== null && t.edad_s < CALLADO_S).length;
+  $("contador").textContent = vivo(T.monitor, VIVO_MS.monitor) || congelado
+    ? `${topics.length} topics · ${llegando} llegando · ${topics.length - llegando} callados`
+    : "sin datos: ¿está corriendo monitor_topicos.py?";
+  const lista = topics.filter(t => t.nombre.toLowerCase().includes(busca))
+    .sort((a, b) => (fijos.has(b.nombre) - fijos.has(a.nombre)) || a.nombre.localeCompare(b.nombre));
+  const grupos = new Map();
+  for (const t of lista) { const g = fijos.has(t.nombre) ? "★ fijados" : grupoDe(t.nombre); if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(t); }
+  const caja = $("lista"), scroll = caja.scrollTop; caja.innerHTML = "";
+  for (const [g, ts] of grupos) {
+    const div = document.createElement("div"); div.className = "grupo-t" + (cerrados.has(g) ? " cerrado" : "");
+    const cab = document.createElement("div"); cab.className = "cab"; cab.textContent = `${g} (${ts.length})`;
+    cab.onclick = () => { cerrados.has(g) ? cerrados.delete(g) : cerrados.add(g); dibujarTopics(); };
+    div.appendChild(cab);
+    for (const tp of ts) {
+      const callado = tp.edad_s === null || tp.edad_s >= CALLADO_S;
+      const fila = document.createElement("div");
+      fila.className = "t" + (fijos.has(tp.nombre) ? " fijo" : "") + (callado ? " callado" : "") + (abiertos.has(tp.nombre) ? " abierto" : "");
+      fila.innerHTML = `<span class="pin">★</span><span class="nom"><i class="estado"></i></span><span class="hz"></span><span class="val"></span><span class="edad"></span>`;
+      fila.querySelector(".nom").append(tp.nombre); fila.querySelector(".nom").title = tp.tipo;
+      fila.querySelector(".hz").textContent = tp.hz ? tp.hz.toFixed(1) + " Hz" : "—";
+      fila.querySelector(".val").textContent = resumenCampos(tp.campos);
+      fila.querySelector(".edad").textContent = tp.edad_s === null ? "nunca" : tp.edad_s < 1 ? "ahora" : tp.edad_s.toFixed(1) + " s";
+      fila.querySelector(".pin").onclick = e => { e.stopPropagation(); fijos.has(tp.nombre) ? fijos.delete(tp.nombre) : fijos.add(tp.nombre); dibujarTopics(); };
+      fila.onclick = () => { abiertos.has(tp.nombre) ? abiertos.delete(tp.nombre) : abiertos.add(tp.nombre); dibujarTopics(); };
+      div.appendChild(fila);
+      const det = document.createElement("div"); det.className = "det";
+      if (abiertos.has(tp.nombre)) {
+        det.innerHTML = `<div class="nota" style="margin-bottom:6px"></div><div class="campos"></div>`;
+        det.firstChild.textContent = tp.tipo;
+        const campos = det.querySelector(".campos");
+        for (const [k, v] of Object.entries(tp.campos || {})) {
+          const c = document.createElement("div");
+          const esGraf = graf && graf[0] === tp.nombre && graf[1] === k;
+          c.className = "campo" + (typeof v === "number" ? " graficable" : "") + (esGraf ? " graficado" : "");
+          c.innerHTML = "<b></b><span></span>"; c.firstChild.textContent = (typeof v === "number" ? "📈 " : "") + k;
+          c.lastChild.textContent = typeof v === "number" ? +v.toFixed(4) : v;
+          if (typeof v === "number") c.onclick = () => { graf = esGraf ? null : [tp.nombre, k]; dibujarTopics(); };
+          campos.appendChild(c);
+        }
+        if (graf && graf[0] === tp.nombre) det.insertAdjacentHTML("beforeend", `<div class="grafico">${grafico(series[graf[0] + " " + graf[1]] || [], graf[1])}</div>`);
+      }
+      div.appendChild(det);
+    }
+    caja.appendChild(div);
+  }
+  caja.scrollTop = scroll;
+}
+function grafico(serie, nombre) {
+  if (serie.length < 2) return `<div class="nota">juntando datos de ${nombre}…</div>`;
+  const W = 600, H = 110, max = Math.max(...serie), min = Math.min(...serie), r = max - min || 1;
+  const pts = serie.map((v, i) => `${(i / (MAX_SERIE - 1)) * W},${H - 12 - ((v - min) / r) * (H - 24)}`);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts.join(" ")}" fill="none" stroke="#4c8dff" stroke-width="2"/>
+    <text x="4" y="11" font-size="10" fill="#8b93a5">${+max.toFixed(3)}</text><text x="4" y="${H - 2}" font-size="10" fill="#8b93a5">${+min.toFixed(3)}</text></svg>`;
+}
+$("buscar").oninput = dibujarTopics;
+$("pausa").onclick = () => { congelado = !congelado; $("pausa").textContent = congelado ? "▶ Seguir" : "⏸ Congelar"; };
+
+// ===================== ESP32 =====================
+$("b-liberar").onclick = () => { publicar(T.liberar, {}); anotar("Liberar motores: pedido", "modo-r"); };
+$("b-imu-cero").onclick = () => { publicar(T.imuCero, {}); anotar("IMU: poner en 0", "modo-r"); };
+$("b-imu-calibrar").onclick = () => { publicar(T.imuCalibrar, {}); anotar("IMU: calibrar (cuando esté quieto)", "modo-r"); };
+$("b-seg-on").onclick = () => { publicar(T.seguridad, { data: true }); anotar("Freno por obstáculo: pedido PRENDER", "modo-r"); };
+$("b-seg-off").onclick = () => { publicar(T.seguridad, { data: false }); anotar("Freno por obstáculo: pedido APAGAR", "freno"); };
+
+// ===================== Teclado: manejo, PARAR, camara =====================
+const escribiendo = e => e.target.tagName === "INPUT" && e.target.type !== "range";
+const teclas = new Set();
+const MAPA_TECLAS = { ArrowUp: "w", w: "w", ArrowDown: "s", s: "s", ArrowLeft: "a", a: "a", ArrowRight: "d", d: "d" };
+document.addEventListener("keydown", e => {
+  if (escribiendo(e)) return;
+  if (e.code === "Space") { e.preventDefault(); if (!$("b-parar").disabled) $("b-parar").click(); return; }
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === "f") { camaraGrande(!$("cam-caja").classList.contains("grande")); return; }
+  if (k === "Escape") { camaraGrande(false); return; }
+  const t = MAPA_TECLAS[k];
+  if (t && tabActual === "manual") { e.preventDefault(); teclas.add(t); return; }
+  // Como test_traccion: Q/E bajan/suben la velocidad de avance, Z/C la de giro
+  if (tabActual === "manual" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && PASO_VEL[k]) { e.preventDefault(); cambiarSlider(...PASO_VEL[k]); destello("k-" + k); }
+});
+document.addEventListener("keyup", e => { const t = MAPA_TECLAS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (t) teclas.delete(t); });
+window.addEventListener("blur", () => teclas.clear());   // si se cambia de ventana, soltar todo
+
+const PASO_VEL = { q: ["vel", -1], e: ["vel", +1], z: ["giro", -1], c: ["giro", +1] };
+const PASO_SLIDER = { vel: 0.05, giro: 0.1 };   // m/s y rad/s por pulsacion (igual que test_traccion)
+function cambiarSlider(id, signo) {
+  const el = $(id), min = +el.min, max = +el.max;
+  el.value = Math.min(max, Math.max(min, Math.round((+el.value + signo * PASO_SLIDER[id]) * 100) / 100));
+  el.dispatchEvent(new Event("input"));
+}
+
+function destello(id) { const el = $(id); el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 150); }
+for (const id of ["vel", "giro"]) { $(id + "-menos").onclick = () => cambiarSlider(id, -1); $(id + "-mas").onclick = () => cambiarSlider(id, +1); }
+
+let estabaManejando = false;
+setInterval(() => {
+  for (const t of ["w", "a", "s", "d"]) $("k-" + t).classList.toggle("on", teclas.has(t));
+  if (R.modo !== MODO.MANUAL) { teclas.clear(); estabaManejando = false; return; }
+  const v = parseFloat($("vel").value), g = parseFloat($("giro").value);
+  const avance = (teclas.has("w") ? v : 0) - (teclas.has("s") ? v : 0);
+  const giroT = (teclas.has("a") ? g : 0) - (teclas.has("d") ? g : 0);
+  if (avance || giroT) { publicar(T.manual, { linear: { x: avance, y: 0, z: 0 }, angular: { x: 0, y: 0, z: giroT } }); estabaManejando = true; }
+  else if (estabaManejando) { publicar(T.manual, { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }); estabaManejando = false; }
+}, 100);
+for (const id of ["vel", "giro"]) {
+  const mostrar = () => $(id + "-v").textContent = parseFloat($(id).value).toFixed(2) + (id === "vel" ? " m/s" : " rad/s");
+  $(id).oninput = mostrar; mostrar();
+}
+
+// Servo de la camara con T / R: mientras se mantiene, cada CAM_TICK_MS corre CAM_PASO grados
+// y lo manda a camara/cmd (Float32, grados). El firmware lo limita a 0-180 y arranca en 90.
+const CAM_TICK_MS = 100, CAM_PASO = 6, CAM_MIN = 0, CAM_MAX = 180;
+const CAM_TECLAS = { t: +1, r: -1 };
+let camAngulo = 90;
+const camApretadas = new Set();
+document.addEventListener("keydown", e => { const k = e.key.toLowerCase(); if (!escribiendo(e) && CAM_TECLAS[k] && (tabActual === "manual" || tabActual === "camara")) { e.preventDefault(); camApretadas.add(k); } });
+document.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (CAM_TECLAS[k] && camApretadas.delete(k) && !camApretadas.size) anotar(`Cámara: ${camAngulo.toFixed(0)}°`);
+});
+window.addEventListener("blur", () => camApretadas.clear());
+setInterval(() => {
+  if (!camApretadas.size) return;
+  let sentido = 0; for (const k of camApretadas) sentido += CAM_TECLAS[k];
+  if (!sentido) return;
+  camAngulo = Math.min(CAM_MAX, Math.max(CAM_MIN, camAngulo + sentido * CAM_PASO));
+  $("cam-ang").textContent = camAngulo.toFixed(0) + "°";
+  publicar(T.camara, { data: camAngulo });
+}, CAM_TICK_MS);
+
+// ===================== Brazo (control a mano) =====================
+// /brazo/cmd = [base, hombro, codo, pinza] en grados. Se mandan SIEMPRE los 4 valores.
+// Limites = los del firmware (firmware/micro_ros/drivers/mg90s/mg90s.c): fuera de eso recorta.
+const BR = [
+  { nombre: "Base", min: 40, max: 140 }, { nombre: "Hombro", min: 0, max: 150 },
+  { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
+];
+const BR_REPOSO = [100, 30, 20, 90];   // reposo elevado probado; pinza 90 = abierta
+const BR_PASO = 5, BR_TICK_MS = 100;
+const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1] };
+let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
+function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
+function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
+const brLim = (i, v) => Math.min(BR[i].max, Math.max(BR[i].min, Math.round(v * 10) / 10));
+
+$("br-juntas").innerHTML = BR.slice(0, 3).map((j, i) => `<tr class="br-fila">
+  <td>${j.nombre}</td>
+  <td><button data-br="${i}" data-d="-${BR_PASO}">−</button><input type="range" id="br-r${i}" min="${j.min}" max="${j.max}" step="1">
+      <button data-br="${i}" data-d="${BR_PASO}">+</button></td>
+  <td class="grande" id="br-p${i}">—</td></tr>`).join("") +
+  `<tr><td>Pinza</td><td class="nota">${BR[3].min}–${BR[3].max}°</td><td class="grande" id="br-p3">—</td></tr>`;
+function brMostrar() {
+  brPedido.forEach((v, i) => { if (i < 3) $("br-r" + i).value = v; $("br-p" + i).textContent = v.toFixed(0) + "°"; });
+  brDibujo();
+}
+
+// ---- Dibujo del brazo (vista lateral + vista de arriba) ----
+// La vista lateral esta trazada sobre la foto del brazo real (coordenadas de la foto, 1600x900, y hacia abajo).
+// Es un paralelogramo tipo MeArm: eslabon largo del hombro (L1, con el pivote del antebrazo a E_FRAC de su largo),
+// antebrazo (L2) hasta la muneca, la garra colgando, y el eslabon trasero + barra superior que siguen el movimiento.
+// Convencion = brazo_kinematics/config/arm_ik.yaml: hombro = angulo del eslabon desde la horizontal,
+// codo = angulo ABSOLUTO del antebrazo. ARM_CAL pasa grados de servo a esos angulos: angulo = s * servo + o.
+// SUPUESTO: la foto muestra la postura "reposo" [100, 30, 20, 90]; los offsets salen de ahi y los signos (+1) hay que
+// confirmarlos moviendo el brazo real. Si se calibra el brazo, cambiar solo ARM_CAL / ARM_GEO / BASE_CERO.
+const ARM_GEO = { P0: [790, 460], L1: 346, EF: 0.82, L2: 327, B0: [-130, -20], Lr: 356, RF: 0.71, TOP: 550, TOPW: [62, -66],
+                  sop: 215, placa: 190, garra: 100 };
+const ARM_CAL = { hombro: { s: 1, o: 76 }, codo: { s: 1, o: -17 } };
+const BASE_CERO = 90, K = 0.36, VX = -520 * 0.36, VY = -70 * 0.36;
+const SVG_NS = "http://www.w3.org/2000/svg";
+let brResaltada = null;                                      // nombre de la postura sobre la que esta el mouse
+function brPuntos(a) {
+  const r = g => g * Math.PI / 180, G = ARM_GEO;
+  const al = r(ARM_CAL.hombro.s * a[1] + ARM_CAL.hombro.o), ph = r(ARM_CAL.codo.s * a[2] + ARM_CAL.codo.o);
+  const da = [Math.cos(al), -Math.sin(al)], dp = [Math.cos(ph), -Math.sin(ph)];
+  const at = (O, d, l) => [O[0] + d[0] * l, O[1] + d[1] * l];
+  const P0 = G.P0, T = at(P0, da, G.L1), E = at(P0, da, G.L1 * G.EF), W = at(E, dp, G.L2);
+  const B0 = [P0[0] + G.B0[0], P0[1] + G.B0[1]], Rt = at(B0, da, G.Lr), Rl = at(B0, da, G.Lr * G.RF);
+  const Ft = [W[0] + G.TOPW[0], W[1] + G.TOPW[1]];
+  const S = [W[0], W[1] + G.sop], placaFin = [S[0] + G.placa, S[1]], P3 = [placaFin[0], placaFin[1] + G.garra];
+  return { P0, T, E, W, B0, Rt, Rl, Ft, S, placaFin, P3, alcance: (P3[0] - P0[0]) };
+}
+function brDibujo() {
+  const svg = $("br-dibujo"); if (!svg) return;
+  svg.innerHTML = "";
+  const mk = (padre, t, at, txt) => { const n = document.createElementNS(SVG_NS, t); for (const k in at) n.setAttribute(k, at[k]); if (txt) n.textContent = txt; padre.appendChild(n); return n; };
+  const lat = mk(svg, "g", { transform: `translate(${VX},${VY}) scale(${K})` });
+  const OX = 274, OY = 262, RAD = 34;                        // centro de la vista de arriba
+  const azul = "#3a86c8", linea = "#d7dbe3";
+  // base fija (de la foto): placa, torreta del giro, servo del hombro
+  mk(lat, "rect", { x: 600, y: 690, width: 400, height: 140, rx: 20, fill: "#1d4f7d", stroke: linea, "stroke-width": 5 });
+  mk(lat, "rect", { x: 660, y: 590, width: 230, height: 120, rx: 30, fill: "#235f94", stroke: linea, "stroke-width": 5 });
+  mk(lat, "rect", { x: 765, y: 480, width: 90, height: 150, rx: 14, fill: "#1b1f27", stroke: linea, "stroke-width": 5 });
+  mk(lat, "rect", { x: 970, y: 620, width: 190, height: 150, rx: 14, fill: "#1b1f27", stroke: linea, "stroke-width": 5 });   // portapilas
+  // vista de arriba: abanico de los limites de la base
+  const rumbo = v => (v - BASE_CERO) * Math.PI / 180;
+  const punta = (v, rr) => [OX + rr * Math.sin(rumbo(v)), OY - rr * Math.cos(rumbo(v))];
+  const [a0, a1] = [punta(BR[0].min, RAD), punta(BR[0].max, RAD)];
+  mk(svg, "path", { d: `M${OX},${OY} L${a0[0]},${a0[1]} A${RAD},${RAD} 0 0 1 ${a1[0]},${a1[1]} Z`, fill: "#131822", stroke: "#2a3140" });
+  mk(svg, "text", { x: OX, y: 296, "text-anchor": "middle", "font-size": 9, fill: "#8b93a5" }, "vista de arriba");
+  const barra = (g, A, B, w, color, relleno, opac) => {
+    mk(g, "line", { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: color, "stroke-width": w, "stroke-linecap": "round", opacity: opac });
+    if (relleno) mk(g, "line", { x1: A[0], y1: A[1], x2: B[0], y2: B[1], stroke: relleno, "stroke-width": w - 10, "stroke-linecap": "round", opacity: opac });
+  };
+  const dibujar = (a, color, vivo, etiqueta, opac) => {
+    const q = brPuntos(a), G = ARM_GEO, w = vivo ? 38 : 9, rl = vivo ? azul : null;
+    const g = mk(lat, "g", {});
+    if (vivo) {                                              // piezas que acompanan (paralelogramo)
+      barra(g, q.B0, q.Rt, w * .8, linea, "#2d6da3", opac);
+      barra(g, q.Rt, q.Ft, w * .6, linea, "#2d6da3", opac);
+      barra(g, q.Ft, q.W, w * .6, linea, "#2d6da3", opac);
+    }
+    barra(g, q.P0, q.T, w, vivo ? linea : color, rl, opac);   // eslabon largo del hombro
+    barra(g, [q.E[0] - (q.W[0] - q.E[0]) * .5, q.E[1] - (q.W[1] - q.E[1]) * .5], q.W, w * .7, vivo ? linea : color, rl, opac);   // antebrazo
+    barra(g, q.W, q.S, vivo ? 54 : 9, vivo ? linea : color, vivo ? "#1b1f27" : null, opac);   // soporte de la garra
+    barra(g, q.S, q.placaFin, vivo ? 30 : 7, vivo ? linea : color, vivo ? "#1b1f27" : null, opac);
+    if (vivo) mk(g, "rect", { x: q.S[0] - 5, y: q.S[1] - 90, width: 120, height: 70, rx: 6, fill: "#c2185b", stroke: linea, "stroke-width": 4, opacity: opac });   // MG90S
+    const ab = (a[3] - BR[3].min) / (BR[3].max - BR[3].min) * 40 * Math.PI / 180;   // apertura: la mandibula movil se abre hacia atras
+    barra(g, q.placaFin, q.P3, vivo ? 40 : 8, vivo ? linea : color, vivo ? "#1b1f27" : null, opac);   // mandibula fija
+    const mv = [q.placaFin[0] - 70, q.placaFin[1]];
+    barra(g, mv, [mv[0] - G.garra * Math.sin(ab), mv[1] + G.garra * Math.cos(ab)], vivo ? 26 : 6, vivo ? "#f5a623" : color, vivo ? "#6b4308" : null, opac);
+    for (const v of [q.P0, q.E, q.T, q.W]) mk(g, "circle", { cx: v[0], cy: v[1], r: vivo ? 18 : 9, fill: "#171c25", stroke: vivo ? linea : color, "stroke-width": 6, opacity: opac });
+    if (etiqueta) mk(g, "text", { x: q.P3[0] + 20, y: q.P3[1] + 70, "font-size": 60, fill: color }, etiqueta);
+    const [bx, by] = punta(a[0], Math.min(RAD, Math.max(6, q.alcance * K * .13)));
+    mk(svg, "line", { x1: OX, y1: OY, x2: bx, y2: by, stroke: color, "stroke-width": vivo ? 4 : 1.5, "stroke-linecap": "round", opacity: opac });
+    mk(svg, "circle", { cx: bx, cy: by, r: vivo ? 4 : 2, fill: color, opacity: opac });
+  };
+  const fantasmas = [["reposo", BR_REPOSO], ...Object.entries(brPosturas)];
+  for (const [n, a] of fantasmas) { const r = n === brResaltada; dibujar(a, r ? "#f5a623" : "#8b93a5", false, r ? n : "", r ? .95 : .45); }
+  dibujar(brPedido, "#4c8dff", true, "", 1);
+  mk(svg, "circle", { cx: OX, cy: OY, r: 4, fill: "#232a37", stroke: "#8b93a5" });
+  $("br-leyenda").innerHTML = `<span style="color:#4c8dff">●</span> pedido · <span style="color:#8b93a5">●</span> guardadas`;
+}
+function brMandar(angulos, motivo, silencioso) {
+  const a = angulos.map((v, i) => brLim(i, v));
+  if (!publicar(T.brazo, { layout: { dim: [], data_offset: 0 }, data: a })) { if (!silencioso) anotar("Brazo: sin conexión"); return false; }
+  brPedido = a; brMostrar();
+  if (!silencioso) anotar(`Brazo${motivo ? " (" + motivo + ")" : ""}: [${a.map(v => v.toFixed(0)).join(", ")}]`);
+  return true;
+}
+document.querySelectorAll("#br-juntas button").forEach(b => b.onclick = () => {
+  const i = +b.dataset.br, a = brPedido.slice(); a[i] += +b.dataset.d; brMandar(a, BR[i].nombre);
+});
+BR.slice(0, 3).forEach((j, i) => {
+  const r = $("br-r" + i);
+  r.oninput = () => { $("br-p" + i).textContent = r.value + "°"; };
+  r.onchange = () => { const a = brPedido.slice(); a[i] = +r.value; brMandar(a, j.nombre); };
+});
+$("br-abierta").value = brLeer("br-abierta", 90);
+$("br-cerrada").value = brLeer("br-cerrada", 50);
+$("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abierta").value));
+$("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrada").value));
+$("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
+$("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
+$("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
+function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
+  const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
+  if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
+}
+// Teclado: movimiento continuo mientras se mantiene la tecla. Hasta 45°/s, que es lo que
+// sigue el firmware: si el objetivo se adelantara, el brazo seguiria moviendose al soltar.
+const brApretadas = new Set();
+$("br-vel").value = brLeer("br-vel", 30);
+const brVelMostrar = () => { $("br-vel-v").textContent = $("br-vel").value + "°/s"; };
+$("br-vel").oninput = brVelMostrar; brVelMostrar();
+$("br-vel").onchange = () => brEscribir("br-vel", +$("br-vel").value);
+document.addEventListener("keydown", e => {
+  if (escribiendo(e)) return;
+  const k = e.key.toLowerCase();
+  if (k === "p" && tabActual === "manual") { e.preventDefault(); if (!e.repeat) brAlternarPinza(); return; }
+  if (BR_TECLAS[k] && tabActual === "manual") { e.preventDefault(); brApretadas.add(k); }
+});
+document.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (BR_TECLAS[k] && brApretadas.delete(k) && !brApretadas.size) anotar(`Brazo (teclado): [${brPedido.map(v => v.toFixed(0)).join(", ")}]`);
+});
+window.addEventListener("blur", () => brApretadas.clear());
+setInterval(() => {
+  if (!brApretadas.size) return;
+  const paso = +$("br-vel").value * BR_TICK_MS / 1000, a = brPedido.slice();
+  for (const k of brApretadas) { const [i, signo] = BR_TECLAS[k]; a[i] += signo * paso; }
+  const lim = a.map((v, i) => brLim(i, v));
+  if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, "teclado", true);
+}, BR_TICK_MS);
+// Posturas guardadas en el navegador: { nombre: [base, hombro, codo, pinza] }
+let brPosturas = brLeer("br-posturas", {});
+function brDibujarPosturas() {
+  const nombres = Object.keys(brPosturas);
+  $("br-posturas").innerHTML = nombres.length ? "" : `<tr><td class="nota">Todavía no hay posturas guardadas</td></tr>`;
+  for (const n of nombres) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td></td><td class="nota">[${brPosturas[n].join(", ")}]</td><td><button class="boton-chico">Ir</button> <button class="boton-chico">Borrar</button></td>`;
+    tr.firstElementChild.textContent = n;
+    tr.onmouseenter = () => { brResaltada = n; brDibujo(); };
+    tr.onmouseleave = () => { brResaltada = null; brDibujo(); };
+    const [ir, borrar] = tr.querySelectorAll("button");
+    ir.onclick = () => brMandar(brPosturas[n], n);
+    borrar.onclick = () => { if (confirm(`¿Borrar la postura "${n}"?`)) { delete brPosturas[n]; brEscribir("br-posturas", brPosturas); brDibujarPosturas(); } };
+    $("br-posturas").appendChild(tr);
+  }
+  brDibujo();
+}
+$("br-guardar").onclick = () => {
+  const n = $("br-nombre").value.trim();
+  if (!n) { $("br-nombre").focus(); return; }
+  if (brPosturas[n] && !confirm(`Ya existe "${n}". ¿Reemplazarla?`)) return;
+  brPosturas[n] = brPedido.slice(); brEscribir("br-posturas", brPosturas);
+  $("br-nombre").value = ""; brDibujarPosturas();
+  anotar(`Brazo: postura "${n}" guardada [${brPosturas[n].join(", ")}]`);
+};
+$("br-exportar").onclick = () => {
+  const texto = Object.entries(brPosturas).map(([n, a]) => `${n}: [${a.join(", ")}]`).join("\n");
+  if (texto) navigator.clipboard?.writeText(texto).then(() => anotar("Brazo: lista de posturas copiada"), () => prompt("Copiá la lista:", texto));
+};
+brDibujarPosturas(); brMostrar();
+
+// ===================== Pestañas =====================
+// Cada pestaña es una unidad del launch. Solo se suscribe a lo suyo: cerrada, no cuesta nada.
+const TABS = {
+  manual: { unidad: null, topics: [] },
+  nav: { unidad: "nav", topics: [T.distancias, T.orden, T.odom, T.libreta, T.estadoMover, T.ruedas, T.imu,
+                                  T.lugar, T.salida, T.rosout, T.imuEstado] },
+  camara: { unidad: "camara", topics: [T.camEstado, T.deteccion] },
+  salud: { unidad: null, topics: [T.distancias, T.imu, T.imuEstado, T.camEstado, T.deteccion, T.joy] },
+  topics: { unidad: "monitor", topics: [T.monitor] },
+};
+// Lo de la barra de arriba, que se necesita siempre
+const GLOBALES = [T.modoActual, T.estadoSel, T.estadoMot, T.relanzador, T.aviso, T.decision, T.frenoObst];
+const UNIDAD_DE = { [T.deteccion]: "vision", [T.camEstado]: "camara", [T.joy]: "joystick" };
+const suscritos = new Set();
+function deseados() {
+  const s = new Set(GLOBALES), t = TABS[tabActual];
+  if (!t.unidad || U.has(t.unidad))
+    for (const x of t.topics) if (!UNIDAD_DE[x] || U.has(UNIDAD_DE[x])) s.add(x);
+  return s;
+}
+function aplicarSuscripciones() {
+  if (!ws || ws.readyState !== 1) return;
+  const quiero = deseados();
+  for (const t of [...suscritos]) if (!quiero.has(t)) { enviar({ op: "unsubscribe", topic: t }); suscritos.delete(t); }
+  for (const t of quiero) if (!suscritos.has(t)) { suscribir(t); suscritos.add(t); }
+}
+
+function elegirTab(id) {
+  if (!TABS[id]) id = "manual";
+  tabActual = id; tabDesde = Date.now();
+  document.querySelectorAll("main > .tab").forEach(s => { s.hidden = s.id !== "tab-" + id; });
+  document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.classList.toggle("activa", b.dataset.tab === id));
+  teclas.clear(); brApretadas.clear(); camApretadas.clear();   // las teclas no se arrastran entre pestañas
+  ponerCamara(id);
+  try { localStorage.setItem("panel-tab", id); } catch (e) {}
+  aplicarSuscripciones();
+  pintarLuces();
+  if (id === "nav") { pedirMapa(); pintarCabina(); }
+  if (id === "topics") dibujarTopics();
+  if (editando) refrescarEdicion();
+}
+for (const [id, t] of Object.entries(TABS)) {
+  if (!t.unidad || U.has(t.unidad)) continue;
+  document.querySelector(`#tabs button[data-tab="${id}"]`).classList.add("off");
+  $("tab-" + id).classList.add("sin-unidad");
+  const ap = $("ap-" + id); if (ap) ap.hidden = false;
+}
+document.querySelectorAll("#tabs button[data-tab]").forEach(b => b.onclick = () => elegirTab(b.dataset.tab));
+$("resumen-salud").onclick = () => elegirTab("salud");
+document.addEventListener("keydown", e => {
+  if (escribiendo(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const i = "12345".indexOf(e.key);
+  if (e.key.length === 1 && i >= 0) elegirTab(Object.keys(TABS)[i]);
+});
+
+// ===================== Layout editable =====================
+// Cada tarjeta (.card) vive en un contenedor (.col) de una pestaña. En el modo edicion se
+// puede: mover tarjetas (dentro de la pestaña), cambiar su tamaño, cambiar el ancho de las
+// columnas y poner o sacar la camara de la pestaña. Se guarda en este navegador
+// (localStorage "panel-layout-v2"). Para que sea el de todos: Exportar y guardar el archivo
+// como web/layout_default.json (se usa cuando el navegador no tiene uno propio).
+const LAYOUT_KEY = "panel-layout-v2";
+let layout = { cols: {}, order: {}, size: {}, cam: {}, v: {} };
+let editando = false;
+const guardarLayout = () => { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {} };
+
+// Un id estable para cada tarjeta y contenedor, sacado del HTML original (antes de mover nada)
+function prepararLayout() {
+  document.querySelectorAll("main > .tab").forEach(tab => {
+    const t = tab.id.slice(4);
+    tab.querySelectorAll(".col").forEach((c, i) => { c.dataset.c = `${t}:${i}`; });
+    let n = 0;   // las tarjetas con data-nuevo no gastan numero: no cambian los ids ya guardados
+    tab.querySelectorAll(".card").forEach(c => {
+      c.dataset.id = c.id || `${t}-${n}`;
+      if (!c.hasAttribute("data-nuevo")) n++;
+      const h = c.querySelector("h2");
+      c.dataset.nombre = c.id === "cabina" ? "Robot" : h ? h.firstChild.textContent.trim() : c.dataset.id;
+    });
+  });
+  $("cam-card").dataset.id = "cam-card"; $("cam-card").dataset.nombre = "Cámara";
+}
+async function cargarLayout() {
+  let l = null;
+  try { l = JSON.parse(localStorage.getItem(LAYOUT_KEY)); } catch (e) {}
+  if (!l) { try { const r = await fetch("layout_default.json", { cache: "no-store" }); if (r.ok) l = await r.json(); } catch (e) {} }
+  l = l || {};
+  layout = { cols: l.cols || {}, order: l.order || {}, size: l.size || {}, cam: l.cam || {}, v: l.v || {} };
+  // La pestaña Navegación cambió de forma (3 columnas arriba, 2 tarjetas abajo): lo guardado de antes ya no sirve
+  if (!layout.v.nav3) {
+    delete layout.cols.nav; delete layout.cam.nav;
+    for (const k of Object.keys(layout.order)) if (k.startsWith("nav:")) delete layout.order[k];
+    for (const k of Object.keys(layout.size)) if (k.startsWith("nav-") || k === "cabina") delete layout.size[k];
+    layout.v.nav3 = 1;
+  }
+}
+const tarjeta = id => document.querySelector(`[data-id="${id}"]`);
+const contenedor = c => document.querySelector(`[data-c="${c}"]`);
+function aplicarCss() {
+  $("layout-css").textContent = "@media (min-width: 1001px) {" +
+    Object.entries(layout.cols).map(([t, v]) => `#tab-${t} { grid-template-columns: ${v}; }`).join("") + "}";
+}
+function aplicarTam(el, tam) {
+  el.style.width = (tam && tam.w) || "";
+  el.style.height = (tam && tam.h) || "";
+  el.classList.toggle("dim", !!(tam && tam.h));
+}
+function aplicarLayout() {
+  for (const [c, ids] of Object.entries(layout.order)) {
+    const cont = contenedor(c); if (!cont) continue;
+    const nuevas = [...cont.children].filter(x => x.dataset && x.dataset.id && x.dataset.id !== "cam-card" && !ids.includes(x.dataset.id));
+    for (const id of ids) { const el = id === "cam-card" ? null : tarjeta(id); if (el) cont.appendChild(el); }
+    nuevas.forEach(x => cont.appendChild(x));   // tarjetas nuevas (sin lugar guardado): al final
+  }
+  for (const [id, tam] of Object.entries(layout.size)) { const el = tarjeta(id); if (el) aplicarTam(el, tam); }
+  aplicarCss();
+}
+
+// La camara: va al contenedor guardado para la pestaña (o a su lugar de siempre)
+function slotDe(id) {
+  const c = layout.cam[id];
+  if (c === null) return null;                       // la sacaron de esta pestaña
+  return (c && contenedor(c)) || $("slot-" + id);
+}
+function colocar(card, cont) {
+  const orden = layout.order[cont.dataset.c] || [], i = orden.indexOf(card.dataset.id);
+  let antes = null;
+  if (i < 0) antes = cont.firstElementChild;
+  else for (const id of orden.slice(i + 1)) { const e = cont.querySelector(`:scope > [data-id="${id}"]`); if (e) { antes = e; break; } }
+  cont.insertBefore(card, antes);
+}
+function ponerCamara(id) {
+  const slot = slotDe(id);
+  if (slot) colocar($("cam-card"), slot); else $("guarda-cam").appendChild($("cam-card"));
+  camaraPausa(!slot);
+}
+
+function guardarTab(t) {
+  const tab = $("tab-" + t);
+  tab.querySelectorAll(".col").forEach(c => {
+    layout.order[c.dataset.c] = [...c.children].filter(x => x.dataset && x.dataset.id).map(x => x.dataset.id);
+  });
+  const cont = $("cam-card").closest(".col");
+  if (cont && tab.contains(cont)) layout.cam[t] = cont.dataset.c;
+  guardarLayout();
+}
+
+// ----- mover -----
+function empezarMover(card, ev) {
+  ev.preventDefault();
+  const tab = card.closest(".tab"), t = tab.id.slice(4), r = card.getBoundingClientRect();
+  const hueco = document.createElement("div");
+  hueco.className = "ed-hueco"; hueco.style.height = r.height + "px"; hueco.style.width = card.style.width;
+  card.parentNode.insertBefore(hueco, card);
+  const dx = ev.clientX - r.left, dy = ev.clientY - r.top, anchoPrevio = card.style.width;
+  document.body.appendChild(card);   // fuera de la columna mientras se arrastra: el hueco guarda el lugar
+  card.classList.add("arrastrando");
+  card.style.width = r.width + "px"; card.style.left = r.left + "px"; card.style.top = r.top + "px";
+  const conts = [...tab.querySelectorAll(".col")];
+  const mover = e => {
+    card.style.left = e.clientX - dx + "px"; card.style.top = e.clientY - dy + "px";
+    let mejor = null, area = Infinity;
+    for (const c of conts) {
+      const b = c.getBoundingClientRect();
+      if (e.clientX >= b.left - 6 && e.clientX <= b.right + 6 && e.clientY >= b.top - 6 && e.clientY <= b.bottom + 6 && b.width * b.height < area) { mejor = c; area = b.width * b.height; }
+    }
+    if (!mejor) return;
+    let antes = null;
+    for (const h of mejor.children) {
+      if (h === hueco || !h.classList.contains("card")) continue;
+      const b = h.getBoundingClientRect();
+      if (b.top + b.height / 2 > e.clientY) { antes = h; break; }
+    }
+    if (hueco.parentNode !== mejor || hueco.nextElementSibling !== antes) mejor.insertBefore(hueco, antes);
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar); document.removeEventListener("pointercancel", soltar);
+    card.classList.remove("arrastrando");
+    card.style.left = card.style.top = ""; card.style.width = anchoPrevio;
+    hueco.replaceWith(card);
+    guardarTab(t); refrescarEdicion();
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar); document.addEventListener("pointercancel", soltar);
+}
+
+// ----- tamaño de una tarjeta -----
+function empezarTam(card, ev) {
+  ev.preventDefault();
+  const r = card.getBoundingClientRect(), cw = card.parentNode.getBoundingClientRect().width;
+  const x0 = ev.clientX, y0 = ev.clientY, esCam = card.id === "cam-card";
+  const mover = e => {
+    const w = Math.max(160, r.width + e.clientX - x0);
+    card.style.width = w >= cw - 8 ? "" : w + "px";
+    if (!esCam) { card.style.height = Math.max(80, r.height + e.clientY - y0) + "px"; card.classList.add("dim"); }
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar); document.removeEventListener("pointercancel", soltar);
+    layout.size[card.dataset.id] = { w: card.style.width || null, h: card.style.height || null };
+    guardarLayout();
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar); document.addEventListener("pointercancel", soltar);
+}
+
+// ----- ancho de las columnas -----
+function empezarDivisor(tab, i, ev, asa) {
+  ev.preventDefault();
+  const t = tab.id.slice(4), w0 = getComputedStyle(tab).gridTemplateColumns.split(" ").map(parseFloat);
+  const x0 = ev.clientX, izq0 = parseFloat(asa.style.left), suma = w0[i] + w0[i + 1], MIN = 140;
+  const mover = e => {
+    const a = Math.min(suma - MIN, Math.max(MIN, w0[i] + e.clientX - x0)), w = w0.slice();
+    w[i] = a; w[i + 1] = suma - a;
+    const total = w.reduce((p, q) => p + q, 0);
+    layout.cols[t] = w.map(v => `minmax(0, ${(v / total).toFixed(4)}fr)`).join(" ");
+    aplicarCss(); asa.style.left = izq0 + (a - w0[i]) + "px";
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar); document.removeEventListener("pointercancel", soltar);
+    guardarLayout(); refrescarEdicion();
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar); document.addEventListener("pointercancel", soltar);
+}
+
+// ----- el modo -----
+function refrescarEdicion() {
+  document.querySelectorAll(".ed").forEach(e => e.remove());
+  if (!editando) return;
+  const tab = $("tab-" + tabActual);
+  $("ed-tab").textContent = tabActual;
+  $("ed-cam").textContent = slotDe(tabActual) ? "📷 Sacar la cámara" : "📷 Cámara aquí";
+  tab.querySelectorAll(".card").forEach(card => {
+    const m = document.createElement("div"); m.className = "ed ed-mover"; m.textContent = "⠿ " + (card.dataset.nombre || "");
+    m.onpointerdown = ev => empezarMover(card, ev);
+    const g = document.createElement("div"); g.className = "ed ed-tam"; g.title = "Tamaño (doble clic: automático)";
+    g.onpointerdown = ev => empezarTam(card, ev);
+    g.ondblclick = () => { delete layout.size[card.dataset.id]; aplicarTam(card, null); guardarLayout(); };
+    card.append(m, g);
+  });
+  if (innerWidth > 1000) {
+    const cs = getComputedStyle(tab), gap = parseFloat(cs.columnGap) || 0, w = cs.gridTemplateColumns.split(" ").map(parseFloat);
+    if (w.length > 1 && !w.some(isNaN)) {
+      let x = 0;
+      for (let i = 0; i < w.length - 1; i++) {
+        x += w[i];
+        const d = document.createElement("div"); d.className = "ed ed-div"; d.style.left = (x + gap / 2 - 6) + "px";
+        d.onpointerdown = ev => empezarDivisor(tab, i, ev, d);
+        tab.appendChild(d); x += gap;
+      }
+    }
+  }
+}
+function alternarEdicion(si) {
+  editando = si;
+  document.body.classList.toggle("editando", si);
+  $("b-layout").textContent = si ? "✎ Editando…" : "✎ Layout";
+  teclas.clear(); brApretadas.clear(); camApretadas.clear();
+  refrescarEdicion();
+}
+$("b-layout").onclick = () => alternarEdicion(!editando);
+$("ed-listo").onclick = () => alternarEdicion(false);
+window.addEventListener("resize", () => { if (editando) refrescarEdicion(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && editando) alternarEdicion(false); });
+$("ed-cam").onclick = () => {
+  layout.cam[tabActual] = slotDe(tabActual) ? null : $("tab-" + tabActual).querySelector(".col").dataset.c;
+  guardarLayout(); ponerCamara(tabActual); refrescarEdicion();
+};
+$("ed-reset-tab").onclick = () => {
+  if (!confirm(`¿Volver ${tabActual} al diseño original?`)) return;
+  const tab = $("tab-" + tabActual);
+  delete layout.cols[tabActual]; delete layout.cam[tabActual];
+  tab.querySelectorAll(".col").forEach(c => delete layout.order[c.dataset.c]);
+  tab.querySelectorAll(".card").forEach(c => delete layout.size[c.dataset.id]);
+  guardarLayout(); location.reload();
+};
+$("ed-reset-todo").onclick = () => {
+  if (!confirm("¿Volver TODAS las pestañas al diseño original?")) return;
+  try { localStorage.removeItem(LAYOUT_KEY); } catch (e) {}
+  location.reload();
+};
+$("ed-exportar").onclick = () => {
+  const txt = JSON.stringify(layout, null, 1);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([txt], { type: "application/json" })); a.download = "layout_default.json";
+  a.click(); URL.revokeObjectURL(a.href);
+  navigator.clipboard?.writeText(txt).catch(() => {});
+  anotar("Layout exportado (layout_default.json). Guardarlo en web/ para que sea el de todos.");
+};
+$("ed-importar").onclick = () => {
+  const txt = prompt("Pegá el layout (JSON):");
+  if (!txt) return;
+  try { JSON.parse(txt); localStorage.setItem(LAYOUT_KEY, txt); location.reload(); }
+  catch (e) { alert("No es un JSON válido: " + e.message); }
+};
+
+// ===================== Reloj =====================
+setInterval(() => { if (tabActual === "nav" && !document.hidden) pintarCabina(); }, 100);
+setInterval(() => { pintarLuces(); if (tabActual === "topics" && !vivo(T.monitor, VIVO_MS.monitor) && !congelado) dibujarTopics(); }, 1000);
+pintarModo();
+prepararLayout();
+cargarLayout().then(() => {
+  aplicarLayout();
+  elegirTab(location.hash.slice(1) || (() => { try { return localStorage.getItem("panel-tab"); } catch (e) { return null; } })() || "manual");
+  conectar();
+});
+</script>
+</body>
+</html>
