@@ -2,6 +2,7 @@
 # Correr con: source install/setup.bash && python3 -m pytest src/prometeo_navigation/test
 
 import math
+from dataclasses import replace
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
@@ -10,6 +11,7 @@ from prometeo_navigation.acercar import Garra, ParametrosAcercar
 from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import ParametrosAvance
 from prometeo_navigation.conductor import (
+    PEDIR_MIRAR,
     ACERCANDO, AVANZANDO, AVISO, ESPERANDO, GIRANDO, QUIETO, REINICIAR_DETECTOR, RESULTADO,
     RETIRANDOSE, SALIDA_TOMADA, Conductor, Entrada)
 from prometeo_navigation.giro import ParametrosGiro
@@ -209,6 +211,29 @@ def test_media_vuelta_hacia_el_costado_con_mas_lugar():
     assert [g for g in giros if g != 0][0] < 0   # arranco a la derecha (mas lugar)
 
 
+def primer_giro_de_media_vuelta(izquierda, derecha):
+    c = conductor()
+    mundo = Mundo(pared_x=20.0, izquierda=izquierda, derecha=derecha)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(1, Mover.Goal.IR_A_SALIDA, Mover.Goal.VUELTA, '')
+    giros = []
+
+    def anotar(c):
+        if c.etapa == GIRANDO and c._orden[1] != 0:
+            giros.append(c._orden[1])
+        return giros
+    correr(c, mundo, segundos=60.0, hasta=anotar)
+    return giros[0]
+
+
+def test_media_vuelta_prefiere_la_izquierda_si_la_derecha_no_tiene_mucho_mas_lugar():
+    # Al robot real le cuesta mas girar a la derecha (03/12)
+    assert primer_giro_de_media_vuelta(izquierda=12.0, derecha=15.0) > 0
+    assert primer_giro_de_media_vuelta(izquierda=13.0, derecha=13.0) > 0
+
+
 # ===== Pedido nuevo mientras trabaja =====
 
 def test_pedido_nuevo_cancela_el_anterior():
@@ -245,6 +270,62 @@ def test_sin_imu_avisa_una_vez_cuando_ya_esta_andando():
     assert sum(1 for t, d in c.salidas if t == AVISO and 'sin IMU' in d) == 1
 
 
+# ===== Pausa por desconexion (robot real 03/12: wifi cortado 20 s) =====
+
+def sin_conexion(mundo):
+    return replace(mundo.entrada(), desconectada=True)
+
+
+def avisos(c, texto):
+    return [d for t, d in c.salidas if t == AVISO and texto in d]
+
+
+def test_sin_conexion_frena_y_al_volver_sigue_avanzando():
+    c = conductor()
+    mundo = Mundo()
+    c.cambio_de_modo(auto=True, terminado=False)
+    correr(c, mundo, segundos=1.0)
+    for _ in range(100):                     # 5 s sin conexion
+        orden = c.paso(sin_conexion(mundo))
+        assert orden == (0.0, 0.0)
+        mundo.mover(*orden)
+    assert c.etapa == AVANZANDO and avisos(c, 'sin conexion')
+    assert c.paso(mundo.entrada())[0] > 0    # volvio: sigue solo
+    assert avisos(c, 'volvio la conexion')
+
+
+def test_un_giro_con_20_s_sin_conexion_no_se_vence_y_termina():
+    # Sin la pausa, el giro (15 s como maximo) se vencia y contestaba "no pude girar"
+    c = conductor()
+    mundo = Mundo(pared_x=30.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
+    correr(c, mundo, hasta=lambda c: c.etapa == GIRANDO and mundo.rumbo > G(30))
+    rumbo = mundo.rumbo
+    for _ in range(400):                     # 20 s sin conexion, a mitad del giro
+        mundo.mover(*c.paso(sin_conexion(mundo)))
+    assert mundo.rumbo == rumbo and c.etapa == GIRANDO    # quieto y congelado
+    correr(c, mundo, segundos=mundo.t + 30.0, hasta=lambda c: resultados(c))
+    assert (7, Mover.Result.TERMINADA) in resultados(c)
+    assert abs(mundo.rumbo - G(90)) <= G(5)
+
+
+def test_sin_imu_pero_con_conexion_no_pausa():
+    c = conductor()
+    c.cambio_de_modo(auto=True, terminado=False)
+    assert c.paso(Mundo(imu=False).entrada())[0] > 0
+    assert not avisos(c, 'sin conexion')
+
+
+def test_en_manual_la_desconexion_no_avisa():
+    c = conductor()
+    c.paso(sin_conexion(Mundo()))
+    c.paso(Mundo().entrada())
+    assert not c.salidas
+
+
 # ===== El cubo =====
 
 def test_acercarse_guarda_el_cardinal_y_la_vuelta_lo_usa():
@@ -263,3 +344,170 @@ def test_acercarse_guarda_el_cardinal_y_la_vuelta_lo_usa():
     # vuelve por donde vino: el guardado (0) + 180, no el mas cercano a 50 (90) + 180
     assert abs(abs(math.atan2(math.sin(mundo.rumbo), math.cos(mundo.rumbo))) - math.pi) <= G(5)
     assert c.cardinal_guardado is None
+
+
+# ===== Red de seguridad: un error del codigo no lo deja muerto =====
+
+def correr_seguro(c, mundo, segundos=30.0, hasta=None):
+    while mundo.t < segundos:
+        avance, giro, _ = c.paso_seguro(mundo.entrada())
+        mundo.mover(avance, giro)
+        if hasta and hasta(c):
+            return
+
+
+class PiezaQueFalla:
+    """Envuelve la pieza actual y tira un error las primeras 'veces' vueltas."""
+
+    def __init__(self, pieza, veces):
+        self.pieza, self.veces = pieza, veces
+
+    def __getattr__(self, nombre):
+        return getattr(self.pieza, nombre)
+
+    def paso(self, *a, **k):
+        if self.veces > 0:
+            self.veces -= 1
+            raise AttributeError('un error de prueba')
+        return self.pieza.paso(*a, **k)
+
+
+def girando_a_medias(rumbo=G(30)):
+    c = conductor()
+    mundo = Mundo(pared_x=30.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
+    correr(c, mundo, hasta=lambda c: c.etapa == GIRANDO and mundo.rumbo > rumbo)
+    return c, mundo
+
+
+def test_un_error_a_mitad_del_giro_rehace_el_giro_y_termina():
+    c, mundo = girando_a_medias()
+    c._pieza = PiezaQueFalla(c._pieza, 1)
+    avance, giro, error = c.paso_seguro(mundo.entrada())
+    assert (avance, giro) == (0.0, 0.0) and 'un error de prueba' in error
+    assert avisos(c, 'rehago la maniobra')
+    correr_seguro(c, mundo, segundos=mundo.t + 30.0, hasta=lambda c: resultados(c))
+    assert (7, Mover.Result.TERMINADA) in resultados(c)
+    assert abs(mundo.rumbo - G(90)) <= G(5)     # al mismo objetivo, no a uno nuevo
+
+
+def test_dos_errores_seguidos_contesta_bloqueada_y_pide_mirar():
+    c, mundo = girando_a_medias()
+    c._pieza = PiezaQueFalla(c._pieza, 1)
+    c.paso_seguro(mundo.entrada())
+    c._pieza = PiezaQueFalla(c._pieza, 1)
+    c.paso_seguro(mundo.entrada())
+    assert (7, Mover.Result.BLOQUEADA) in resultados(c)
+    assert PEDIR_MIRAR in [t for t, _ in c.salidas] and c.etapa == ESPERANDO
+
+
+def test_errores_que_no_paran_frena_y_no_se_cae():
+    c = conductor()
+    mundo = Mundo()
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.paso = lambda e: 1 / 0                    # todo falla
+    for _ in range(50):
+        assert c.paso_seguro(mundo.entrada())[:2] == (0.0, 0.0)
+    assert avisos(c, 'freno y espero')
+
+
+def test_despues_de_un_rato_sin_errores_la_escalera_empieza_de_nuevo():
+    c, mundo = girando_a_medias()
+    c._pieza = PiezaQueFalla(c._pieza, 1)
+    c.paso_seguro(mundo.entrada())
+    correr_seguro(c, mundo, segundos=mundo.t + 3.0)     # 3 s sin errores
+    assert c._errores == 0
+
+
+# ===== Giro que no sale: no se rinde enseguida =====
+
+def test_giro_bloqueado_se_reintenta_desde_donde_quedo():
+    c, mundo = girando_a_medias()
+    objetivo = c._pieza.objetivo
+    c._pieza.etapa, c._pieza.motivo = 'bloqueado', 'prueba'
+    c._girado()
+    assert c.etapa == GIRANDO and c._pieza.objetivo == objetivo
+    assert avisos(c, 'reintento 1 de 2') and not resultados(c)
+
+
+def test_giro_bloqueado_muchas_veces_contesta_bloqueada_y_pide_mirar():
+    c, mundo = girando_a_medias()
+    for _ in range(3):
+        c._pieza.etapa, c._pieza.motivo = 'bloqueado', 'prueba'
+        c._girado()
+    assert (7, Mover.Result.BLOQUEADA) in resultados(c)
+    assert PEDIR_MIRAR in [t for t, _ in c.salidas]
+
+
+def test_la_base_del_pedido_no_cambia_a_mitad_del_giro():
+    # A 50 grados el cardinal mas cercano ya es 90: si se recalculara, giraria de mas
+    c, mundo = girando_a_medias(rumbo=G(50))
+    c.angulo = G(50)
+    assert c._base() == 0.0
+
+
+# ===== Esperar a la IMU despues de un reinicio de la ESP32 =====
+
+def conductor_con_espera_imu():
+    return Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                     desvio_max_cardinal=G(20), espera_imu_s=8.0)
+
+
+def imu_calibrando(mundo):
+    return replace(mundo.entrada(), imu_grados=None, imu_lista=False)
+
+
+def test_imu_calibrando_despues_de_estar_lista_espera_quieto_y_sigue():
+    # Robot real 03/12 18:33: sin esperar, la IMU nunca terminaba de calibrar
+    c = conductor_con_espera_imu()
+    mundo = Mundo()
+    c.cambio_de_modo(auto=True, terminado=False)
+    correr(c, mundo, segundos=1.0)
+    for _ in range(60):                       # 3 s calibrando
+        orden = c.paso(imu_calibrando(mundo))
+        assert orden == (0.0, 0.0)
+        mundo.mover(*orden)
+    assert avisos(c, 'la IMU se esta calibrando')
+    assert c.paso(mundo.entrada())[0] > 0     # quedo LISTA: sigue solo
+    assert avisos(c, 'la IMU quedo lista')
+
+
+def test_si_la_imu_no_vuelve_sigue_sin_imu():
+    c = conductor_con_espera_imu()
+    mundo = Mundo()
+    c.cambio_de_modo(auto=True, terminado=False)
+    correr(c, mundo, segundos=1.0)
+    ordenes = []
+    for _ in range(200):                      # 10 s sin IMU
+        orden = c.paso(imu_calibrando(mundo))
+        ordenes.append(orden)
+        mundo.mover(*orden)
+    assert all(o == (0.0, 0.0) for o in ordenes[:150])   # 7.5 s quieto
+    assert ordenes[-1][0] > 0                              # despues de 8 s sigue
+    assert avisos(c, 'sigo sin IMU')
+
+
+def test_si_la_imu_nunca_estuvo_lista_no_espera():
+    c = conductor_con_espera_imu()
+    mundo = Mundo(imu=False)
+    c.cambio_de_modo(auto=True, terminado=False)
+    assert c.paso(mundo.entrada())[0] > 0
+
+
+def test_un_giro_con_la_imu_calibrando_a_mitad_termina_bien():
+    c = Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                  desvio_max_cardinal=G(20), espera_imu_s=8.0)
+    mundo = Mundo(pared_x=30.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
+    correr(c, mundo, hasta=lambda c: c.etapa == GIRANDO and mundo.rumbo > G(30))
+    for _ in range(60):
+        mundo.mover(*c.paso(imu_calibrando(mundo)))
+    correr(c, mundo, segundos=mundo.t + 30.0, hasta=lambda c: resultados(c))
+    assert (7, Mover.Result.TERMINADA) in resultados(c)
+    assert abs(mundo.rumbo - G(90)) <= G(5)

@@ -306,19 +306,38 @@ def test_por_un_camino_conocido_llega_al_lugar_que_ya_sabe():
     assert este.lleva_a == dos.numero                         # el camino sigue entero
 
 
-def test_nunca_pisa_un_camino_que_ya_conocia():
+def test_por_el_camino_confia_aunque_no_encaje_y_avisa():
+    # Decidido 03/12: el camino manda. Llega muy lejos (odom corrido) y con otra forma:
+    # igual es el 2, el camino queda entero y avisa.
     libreta = Libreta(margen_m=0.30)
     dos, _ = libreta.anotar('curva', 0.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA])
     libreta.tomar_salida(0.0, AvisoLugar.IZQUIERDA)
     tres, _ = libreta.anotar('bifurcacion', -1.0, 1.0, math.pi / 2,
                              [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
     libreta.tomar_salida(math.pi / 2, Mover.Goal.VUELTA)
-    # llega a algo que no encaja con el 2 (muy lejos): lo anota, pero el camino al 2 queda
     otro, es_nuevo = libreta.anotar('curva', 3.0, 1.0, -math.pi / 2, [AvisoLugar.DERECHA])
-    assert es_nuevo
+    assert otro is dos and not es_nuevo
+    assert not libreta.reconocido_sin_dudas                  # no ancla la posicion
     este = [s for s in tres.salidas if s.direccion == ESTE][0]
     assert este.lleva_a == dos.numero
-    assert libreta.aviso
+    assert 'confio en el camino' in libreta.aviso
+
+
+def test_volver_de_un_callejon_llega_a_la_curva_que_ya_conocia():
+    # Robot real 03/12: pasillo - bifurcacion (derecha) - curva (derecha) - callejon -
+    # media vuelta - y anotaba una curva NUEVA en vez de la misma.
+    libreta = Libreta(margen_m=0.30)
+    libreta.anotar('bifurcacion', 0.0, 1.0, 0.0, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    libreta.tomar_salida(0.0, AvisoLugar.DERECHA)                       # al este
+    curva, _ = libreta.anotar('curva', 1.0, 1.0, -math.pi / 2, [AvisoLugar.DERECHA])
+    libreta.tomar_salida(-math.pi / 2, AvisoLugar.DERECHA)              # al sur
+    libreta.anotar('callejon', 1.0, 0.2, math.pi, [])
+    libreta.tomar_salida(math.pi, Mover.Goal.VUELTA)                    # vuelve al norte
+    # odom corrido 70 cm y el detector la ve como bifurcacion
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 1.7, 1.0, 0.0,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])
+    assert hoja is curva and not es_nuevo
+    assert len(libreta.lugares) == 3
 
 
 def test_rodear_una_isla_marca_probado_el_camino_de_vuelta():

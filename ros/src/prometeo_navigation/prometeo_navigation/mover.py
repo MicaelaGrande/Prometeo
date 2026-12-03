@@ -33,6 +33,7 @@
 import json
 import math
 import threading
+import traceback
 import time
 
 import rclpy
@@ -56,6 +57,7 @@ from prometeo_navigation.avanzar import ParametrosAvance
 from prometeo_navigation.conductor import (
     AVISAR_CALLEJON, AVISO, PEDIR_MIRAR, REINICIAR_DETECTOR, RESULTADO, SALIDA_TOMADA,
     Conductor, Entrada)
+from prometeo_navigation.conexion import AnguloTrasReinicio, VigiaConexion
 from prometeo_navigation.detector_lugares import orientacion_de
 from prometeo_navigation.giro import ParametrosGiro
 from prometeo_navigation.lugares import distancia_a_lectura
@@ -69,7 +71,7 @@ FRENOS_DE_LA_PLACA = ('FAILSAFE', 'FRENO', 'ESPERANDO')   # textos de estado_mot
 ENTEROS = (
     'max_correcciones', 'max_despegues', 'max_sacudidas', 'lecturas_mediana',
     'max_recentrados', 'lecturas_ancho', 'max_intentos_atascado', 'lecturas_cubo',
-    'max_alineaciones', 'max_busquedas')
+    'max_alineaciones', 'max_busquedas', 'reintentos_giro', 'max_contradicciones')
 DECIMALES = (
     # robot.yaml
     'robot_largo_cm', 'robot_ancho_cm', 'sensor_frente_adelante_cm',
@@ -77,6 +79,7 @@ DECIMALES = (
     'garra_adelante_cm', 'garra_tolerancia_cm', 'separacion_efectiva_cm',
     # partida.yaml: el nodo
     'frecuencia_hz', 'edad_max_sensores_s', 'periodo_latido_s', 'periodo_estado_s', 'desvio_max_cardinal_grados',
+    'conexion_espera_s', 'espera_imu_calibrando_s', 'conexion_hueco_max_s', 'conexion_parejo_s',
     # giro
     'tolerancia_giro_grados', 'tolerancia_aceptable_grados', 'espera_quieto_s', 'factor_suave',
     'ganancia_giro', 'giro_min', 'giro_max', 'margen_media_vuelta_grados',
@@ -91,7 +94,7 @@ DECIMALES = (
     'velocidad_avance', 'velocidad_avance_min', 'frenar_sin_ancho_cm', 'pared_max_firmware_cm',
     'ganancia_seguir', 'ganancia_seguir_d', 'giro_max_seguir', 'variacion_ancho_cm',
     'frente_testigo_max_cm', 'tramo_testigo_cm', 'tolerancia_testigo', 'ventana_atascado_s',
-    'movimiento_minimo_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
+    'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
     'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
@@ -119,6 +122,10 @@ class NodoMover(Node):
         self.frenado_hora = None         # ultima vez que la placa dijo que freno los motores
         self.detecciones = None          # lo nuevo desde la vuelta anterior
         self.anterior = None             # hora de la vuelta anterior
+        # Si no llega nada de la ESP32, el conductor pausa la maniobra (conexion.py)
+        self.tras_reinicio = AnguloTrasReinicio(v['conexion_espera_s'])
+        self.vigia = VigiaConexion(v['conexion_espera_s'], v['conexion_hueco_max_s'],
+                                   v['conexion_parejo_s'])
 
         datos = qos_profile_sensor_data
         self.create_subscription(Float32MultiArray, 'distancias', self.al_medir, datos)
@@ -197,7 +204,8 @@ class NodoMover(Node):
             v['variacion_ancho_cm'], v['frente_testigo_max_cm'], v['tramo_testigo_cm'],
             v['tolerancia_testigo'], v['ventana_atascado_s'], v['movimiento_minimo_cm'],
             v['despegue_avance_cm'], v['max_intentos_atascado'], v['costado_max_pasillo_cm'],
-            v['salto_ancho_cm'], v['frente_pegado_cm'], v['segundos_pegado'])
+            v['salto_ancho_cm'], v['frente_pegado_cm'], v['segundos_pegado'],
+            v['encoders_seguro_cm'], v['max_contradicciones'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),
@@ -210,7 +218,8 @@ class NodoMover(Node):
         garra = Garra(v['garra_al_costado_cm'], v['garra_adelante_cm'], v['garra_tolerancia_cm'],
                       v['robot_largo_cm'] / 2, v['sensor_frente_adelante_cm'])
         return Conductor(geo, giro, acomodo, avance, acercar, garra,
-                         v['separacion_efectiva_cm'], r(v['desvio_max_cardinal_grados']))
+                         v['separacion_efectiva_cm'], r(v['desvio_max_cardinal_grados']),
+                         v['reintentos_giro'], v['espera_imu_calibrando_s'])
 
     # --- lo que llega -------------------------------------------------------------
 
@@ -220,9 +229,17 @@ class NodoMover(Node):
     def al_medir(self, mensaje):
         if len(mensaje.data) == 3:
             self.distancias = (tuple(distancia_a_lectura(cm) for cm in mensaje.data), self.ahora())
+            self.vigia.llego(self.ahora())
 
     def al_girar_imu(self, mensaje):
-        self.imu = (mensaje.data, self.ahora())
+        ahora = self.ahora()
+        angulo, reinicio = self.tras_reinicio.llego(mensaje.data, ahora)
+        if reinicio:
+            self.get_logger().warning(
+                'la ESP32 se reinicio (la IMU volvio a 0): sigo con el angulo de antes '
+                '(correccion %.1f grados)' % self.tras_reinicio.correccion)
+        self.imu = (angulo, ahora)
+        self.vigia.llego(ahora)
 
     def al_estado_imu(self, mensaje):
         try:
@@ -234,6 +251,7 @@ class NodoMover(Node):
         # La placa manda 4 numeros [izq m/s, der m/s, rpm izq, rpm der]: el mover usa los dos primeros
         if len(mensaje.data) >= 2:
             self.ruedas = (tuple(mensaje.data[:2]), self.ahora())
+            self.vigia.llego(self.ahora())
 
     def al_estado_motores(self, mensaje):
         # La placa frena sola: sin ordenes por la red (FAILSAFE), pared adelante (FRENO
@@ -282,9 +300,12 @@ class NodoMover(Node):
         entrada = Entrada(izquierda=izquierda, derecha=derecha, frente=frente,
                           imu_grados=self.fresco(self.imu), imu_lista=self.imu_lista,
                           ruedas=self.fresco(self.ruedas), detecciones=detecciones,
-                          ahora=ahora, dt=dt, frenado=self.frenado(ahora))
+                          ahora=ahora, dt=dt, frenado=self.frenado(ahora),
+                          desconectada=self.vigia.mirar(ahora))
         with self.lock:
-            avance, giro = self.conductor.paso(entrada)
+            avance, giro, error = self.conductor.paso_seguro(entrada)
+            if error is not None:
+                self.get_logger().error('error en el conductor (no me caigo): %s' % error)
             self.publicar_salidas()
             posicion = self.conductor.posicion
             x, y, orientacion = posicion.x, posicion.y, posicion.orientacion()
@@ -377,7 +398,16 @@ def main():
         nodo = NodoMover()
         ejecutor = MultiThreadedExecutor()
         ejecutor.add_node(nodo)
-        ejecutor.spin()
+        # Red de seguridad: si un callback tira un error (y no es apagar), se anota y
+        # el nodo sigue vivo. En la compe no hay Reiniciar.
+        while rclpy.ok():
+            try:
+                ejecutor.spin()
+            except (KeyboardInterrupt, ExternalShutdownException):
+                raise
+            except Exception:         # noqa: BLE001
+                nodo.get_logger().error('error en un callback (no me caigo):\n%s'
+                                        % traceback.format_exc())
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:

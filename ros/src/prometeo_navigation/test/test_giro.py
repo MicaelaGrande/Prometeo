@@ -137,7 +137,81 @@ def test_si_falta_menos_que_el_anticipo_da_un_solo_empujon():
     giro = Giro(G(90), 0, parametros(), 0.0)
     giro.anticipo = G(10)
     assert giro.paso(G(83), 0.0, 0.0)[1] > 0      # empujon
-    assert giro.paso(G(84), 0.0, 0.05) == (0.0, 0.0)   # y frena: la inercia hace el resto
+    assert giro.paso(G(83), 0.0, 0.05)[1] > 0     # todavia no se movio: sigue empujando
+    assert giro.paso(G(85.5), 0.0, 0.1) == (0.0, 0.0)   # se movio 2 grados: frena
+
+
+# ===== El robot real (03/12): tarda en arrancar y sigue de largo =====
+
+class RobotReal:
+    """Como el robot del 03/12: con la orden de girar tarda 'arranque' s en moverse
+    (rampa del firmware + wifi) y al frenar sigue girando 'sigue' s a la misma velocidad."""
+
+    def __init__(self, angulo=0.0, arranque=0.7, sigue=0.3, factor=1.5, rampa=0.0):
+        self.angulo = angulo
+        self.avanzado_cm = 0.0
+        self.arranque, self.sigue, self.factor = arranque, sigue, factor
+        self.rampa = rampa              # s para llegar a toda velocidad (0 = de golpe)
+        self._mandando_desde = 0.0      # s seguidos con orden de girar
+        self._w = 0.0                   # rad/s de verdad
+        self._sigue_t = 0.0
+        self.etapas = []
+
+    def mover(self, avance, giro):
+        self.avanzado_cm += avance * DT * 100
+        if giro != 0.0:
+            self._mandando_desde += DT
+            if self._mandando_desde >= self.arranque:
+                tope = giro * self.factor
+                if self.rampa > 0:      # acelera de a poco, como la rampa del firmware
+                    paso = abs(tope) * DT / self.rampa
+                    self._w = math.copysign(min(abs(self._w) + paso, abs(tope)), tope)
+                else:
+                    self._w = tope
+            self._sigue_t = self.sigue
+        else:
+            self._mandando_desde = 0.0
+            if self._sigue_t > 0:
+                self._sigue_t -= DT
+            else:
+                self._w = 0.0
+        self.angulo += self._w * DT
+
+
+def parametros_reales(**cambios):
+    valores = dict(giro_min=0.85, giro_max=1.1, sin_moverse_s=1.5, tolerancia_aceptable=G(15))
+    valores.update(cambios)
+    return parametros(**valores)
+
+
+def test_robot_real_un_empujon_de_50_ms_no_lo_mueve_pero_el_nuevo_si():
+    robot = RobotReal()
+    giro = Giro(G(20), 0, parametros_reales(), 0.0, anticipo=G(35))
+    correr(giro, robot, segundos=3.0)
+    assert abs(robot.angulo) > G(2)          # el empujon lo movio
+    assert giro.giro_por_empujon > G(2)      # y aprendio cuanto gira
+
+
+def test_robot_real_dobla_90_sin_bloquearse_ni_oscilar():
+    # 03/12 16:58: se pasaba 40 grados de un lado y del otro hasta BLOQUEADA
+    robot = RobotReal(angulo=G(98))
+    giro = Giro(0.0, 0, parametros_reales(), 0.0)
+    correr(giro, robot, segundos=30.0)
+    assert giro.etapa == TERMINADO
+    assert abs(robot.angulo) <= G(15)
+    assert giro.correcciones <= 3
+
+
+def test_si_corregir_lo_pasaria_mas_lo_acepta():
+    giro = Giro(G(90), 0, parametros(), 0.0, giro_por_empujon=G(25))
+    mirar(giro, G(80), 0.0)                  # faltan 10: un empujon de 25 lo pasaria a -15
+    assert giro.etapa == TERMINADO and 'corregir lo pasaria mas' in giro.aviso
+
+
+def test_si_falta_mucho_corrige_aunque_el_empujon_sea_grande():
+    giro = Giro(G(90), 0, parametros(), 0.0, giro_por_empujon=G(25))
+    mirar(giro, G(70), 0.0)                  # faltan 20: mas que lo aceptable
+    assert not giro.termino()
 
 
 def test_a_la_derecha():
@@ -268,3 +342,62 @@ def test_media_vuelta_respeta_el_sentido():
     assert orden[1] > 0                       # pero va por la izquierda, como se eligio
     correr(giro, robot)
     assert giro.etapa == TERMINADO
+
+
+class RobotConFirmware:
+    """Como el robot real del 03/12 con el firmware de hoy (TURN_MIN_DUTY 70%): gire lo
+    que se le pida, gira a 'w_real' (~200 grados/s). Tarda 'arranque' s en moverse,
+    acelera en 'rampa' s y al frenar desacelera en 'frena' s (sigue ~25 grados)."""
+
+    def __init__(self, angulo=0.0, w_real=G(200), arranque=0.6, rampa=0.5, frena=0.25):
+        self.angulo, self.avanzado_cm = angulo, 0.0
+        self.w_real, self.arranque, self.rampa, self.frena = w_real, arranque, rampa, frena
+        self._mandando = 0.0
+        self._w = 0.0
+        self.etapas = []
+
+    def mover(self, avance, giro):
+        self.avanzado_cm += avance * DT * 100
+        if giro != 0.0:
+            if self._w != 0.0 and math.copysign(1, giro) != math.copysign(1, self._w):
+                self._mandando = 0.0          # cambio de sentido: arranca de nuevo
+            self._mandando += DT
+            if self._mandando >= self.arranque:
+                tope = math.copysign(self.w_real, giro)
+                paso = self.w_real * DT / self.rampa
+                self._w = math.copysign(min(abs(self._w) + paso, self.w_real), tope)
+        else:
+            self._mandando = 0.0
+            paso = self.w_real * DT / self.frena
+            self._w = math.copysign(max(abs(self._w) - paso, 0.0), self._w)
+        self.angulo += self._w * DT
+
+
+def girar_varias_veces(robot, objetivos):
+    """Gira a cada objetivo pasando lo aprendido. Devuelve [(pasada, giro), ...]."""
+    anticipo, empujon = 0.0, 0.0
+    resultado = []
+    for objetivo in objetivos:
+        giro = Giro(objetivo, 0, parametros_reales(), 0.0, anticipo=anticipo,
+                    giro_por_empujon=empujon)
+        sentido = math.copysign(1, math.remainder(objetivo - robot.angulo, 2 * math.pi))
+        pasada, t = 0.0, 0.0
+        while not giro.termino() and t < 30.0:
+            robot.mover(*giro.paso(robot.angulo, robot.avanzado_cm, t))
+            falta = math.remainder(objetivo - robot.angulo, 2 * math.pi) * sentido
+            pasada = max(pasada, -falta)          # cuanto se paso del objetivo
+            t += DT
+        anticipo, empujon = giro.anticipo, giro.giro_por_empujon
+        resultado.append((pasada, giro))
+    return resultado
+
+
+def test_robot_real_aprende_el_anticipo_de_la_frenada_rapida_no_del_empujon():
+    # 03/12: aprendia del ultimo empujon (sigue poco) y en el giro siguiente frenaba
+    # tarde y se pasaba ~30 grados (medido: 17-37 en cada giro)
+    robot = RobotConFirmware()
+    giros = girar_varias_veces(robot, (G(90), G(180), G(-90), G(0), G(90)))
+    for pasada, giro in giros:
+        assert giro.etapa == TERMINADO
+    assert all(giro.anticipo > G(15) for _, giro in giros)   # el de la frenada rapida
+    assert max(pasada for pasada, _ in giros[1:]) < G(15)    # ya aprendido: no se pasa

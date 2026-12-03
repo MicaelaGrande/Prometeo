@@ -64,6 +64,8 @@ class ParametrosAvance:
     salto_ancho_cm: float = math.inf           # el ancho salta mas que esto: es un lugar
     frente_pegado_cm: float = 0.0              # venia a menos de esto y quedo sin eco: pegado
     segundos_pegado: float = 0.0               # ...y sigue sin eco al menos esto (0 = enseguida)
+    encoders_seguro_cm: float = math.inf       # frente quieto y ruedas que suman esto: se movio
+    max_contradicciones: int = 3               # ...salvo esto ventanas seguidas: ruedas patinando
 
 
 class AnchoAprendido:
@@ -227,6 +229,12 @@ class Atascado:
       No avanza porque lo frenaron, no porque este trabado.
     - Sin pared adelante y en la ventana faltaron los encoders (no llegaron por la red):
       lo que sumaron es menos de lo que avanzo.
+
+    Frente clavado (robot real 03/12: se quedaba en 30 o 61 cm mientras las ruedas
+    sumaban 36-49 cm, y daba atascado falso): si los encoders suman encoders_seguro_cm
+    o mas, se movio aunque el frente no baje. Pero si esa contradiccion se repite
+    max_contradicciones ventanas seguidas, le cree al frente: pueden ser ruedas
+    patinando contra algo.
     """
 
     def __init__(self, p):
@@ -234,11 +242,13 @@ class Atascado:
         self._desde = None             # (ahora, frente, encoders acumulados)
         self._encoders = 0.0
         self._faltaron = False         # en esta ventana hubo vueltas sin encoders
+        self._contradicciones = 0      # ventanas seguidas: el frente quieto y las ruedas mucho
 
     def reiniciar(self):
         self._desde = None
         self._encoders = 0.0
         self._faltaron = False
+        self._contradicciones = 0
 
     def paso(self, mandando_avanzar, encoders_cm, frente, ahora, frenado=False):
         """True si esta atascado (en la ultima ventana_atascado_s no avanzo)."""
@@ -257,6 +267,11 @@ class Atascado:
         minimo = self.p.movimiento_minimo_cm
         if hay_pared(frente) and hay_pared(frente_inicio):
             se_movio = frente_inicio - frente >= minimo
+            if se_movio:
+                self._contradicciones = 0
+            elif self._encoders - encoders_inicio >= self.p.encoders_seguro_cm:
+                self._contradicciones += 1      # frente clavado: le cree a las ruedas...
+                se_movio = self._contradicciones < self.p.max_contradicciones   # ...un rato
         else:
             se_movio = self._faltaron or self._encoders - encoders_inicio >= minimo
         self._desde = (ahora, frente, self._encoders)
@@ -295,6 +310,8 @@ class Avanzar:
         self._frenado = False
         self._ultimo_frente = None                 # la ultima lectura del frente con numero
         self._sin_eco_desde = None                 # hora de la primera lectura sin eco seguida
+        self._avanzado_al_liberar = 0.0            # avanzado_cm al terminar la ultima liberacion
+        self._etapa_antes_sin_sensores = AVANZANDO  # a que etapa vuelve al volver los sensores
 
     def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False):
         """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
@@ -317,10 +334,14 @@ class Avanzar:
         if frente is None and izquierda is None and derecha is None:
             if self.etapa != SIN_SENSORES:
                 self.avisos.append('sin ultrasonidos: freno y espero')
+                self._etapa_antes_sin_sensores = self.etapa   # se acuerda que estaba haciendo
             self.etapa = SIN_SENSORES
             return 0.0, 0.0
         if self.etapa == SIN_SENSORES:
-            self.etapa = AVANZANDO
+            self.etapa = self._etapa_antes_sin_sensores       # sigue con lo que estaba
+            self.avisos.append('volvieron los ultrasonidos: sigo %s' % self.etapa)
+            if self.etapa == ACOMODANDO:
+                self._acomodo = None    # el acomodo cuenta tiempos: lo empieza de nuevo
             self.atascado.reiniciar()
         if self.etapa == LIBERANDO:
             return self._liberando()

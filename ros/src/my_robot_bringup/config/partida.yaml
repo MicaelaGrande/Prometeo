@@ -24,6 +24,13 @@
     # --- El nodo mover (lo usa: mover.py) ----------------------------------------
     frecuencia_hz: 20.0              # vueltas del reloj por segundo
     edad_max_sensores_s: 0.5         # un dato mas viejo que esto no se usa (cuenta como que no llega)
+    # Conexion con la ESP32 (conexion.py). Robot real 03/12: lo normal es que nunca pasen
+    # mas de 0.22 s sin que llegue algun dato; con el wifi malo, huecos de 0.8 a 15 s.
+    conexion_espera_s: 0.5           # sin NINGUN dato (ultrasonidos, IMU, encoders) esto: desconectada, pausa
+    conexion_hueco_max_s: 0.3        # un hueco mas largo que esto entre dos datos corta la racha
+    conexion_parejo_s: 0.5           # datos sin huecos durante esto: volvio, sigue la maniobra
+    espera_imu_calibrando_s: 8.0     # la IMU estaba LISTA y deja de estarlo (reinicio de la ESP32): espera quieto
+                                     #  esto a que calibre (necesita ~2.2 s quieto); despues sigue sin IMU
     periodo_latido_s: 0.5            # cada cuanto avisa "sigo vivo" (feedback de /mover)
     periodo_estado_s: 0.5            # cada cuanto le cuenta al panel en que paso esta (navegacion/estado_mover)
     desvio_max_cardinal_grados: 20.0 # al terminar un giro, la IMU mas lejos que esto de un cardinal: avisa
@@ -36,29 +43,31 @@
     max_correcciones: 3              # correcciones antes de pasar a modo suave (y despues, a BLOQUEADA)
     factor_suave: 0.5                # modo suave: ganancia y velocidad maxima por esto
     ganancia_giro: 2.0               # rad/s por radian que falta girar
-    giro_min: 0.35                   # rad/s: menos que esto no mueve las ruedas
-    giro_max: 0.9                    # rad/s
+    giro_min: 0.85                   # rad/s: menos que esto no mueve las ruedas (robot real 02/12: 0.85 gira)
+    giro_max: 0.9                 # rad/s (03/12: pidiendo 1.1 giraba a ~100 grados/s y patinaba; a 0.85, ~58)
     margen_media_vuelta_grados: 20.0 # media vuelta: mantiene el sentido elegido mientras falte mas de 180 - esto
     sin_moverse_grados: 2.0          # si manda girar y cambia menos que esto...
-    sin_moverse_s: 0.5               # ...en este tiempo, esta trabado
+    sin_moverse_s: 1.5               # ...en este tiempo, esta trabado (el real a veces tarda 1-2 s en arrancar)
     despegue_cm: 3.0                 # trabado: retrocede esto y reintenta (viene de ahi: hay lugar)
-    velocidad_despegue: 0.05         # m/s hacia atras
+    velocidad_despegue: 0.15         # m/s hacia atras
     tiempo_max_despegue_s: 2.0       # si en este tiempo no logra retroceder, sigue la escalera
     max_despegues: 2
     sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
     max_sacudidas: 2
     tiempo_max_giro_s: 15.0          # presupuesto total de un giro: despues, BLOQUEADA
+    reintentos_giro: 2               # giro BLOQUEADO: lo reintenta esto; despues contesta BLOQUEADA y pide mirar alrededor
 
     # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
     # El radio de giro NO va aca: lo calcula el mover con robot_largo_cm y robot_ancho_cm.
-    tolerancia_acomodo_cm: 1.0       # a lo largo del pasillo, +- esto alcanza
-    velocidad_acomodo: 0.04          # m/s maxima (lento: el centrado del firmware queda apagado)
-    velocidad_acomodo_min: 0.02      # m/s PROVISORIA: se aprende (sube si no se mueve)
-    paso_velocidad_acomodo: 0.005    # m/s que sube cada vez que no se mueve
+    tolerancia_acomodo_cm: 3.0       # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
+                                     #  arrancar y sigue de largo; 1 cm no lo logra nunca)
+    velocidad_acomodo: 0.15          # m/s maxima (robot real 03/12: a 0.04 apenas se mueve, a los tirones)
+    velocidad_acomodo_min: 0.12      # m/s de arranque: se aprende (sube si no se mueve)
+    paso_velocidad_acomodo: 0.01     # m/s que sube cada vez que no se mueve
     ganancia_acomodo: 0.01           # m/s por cm que falta
     lecturas_mediana: 5              # el frente se mira con la mediana de esto (ruido)
     sin_moverse_acomodo_s: 0.5       # manda moverse y nada cambia en esto: sube la velocidad
-    tiempo_max_acomodo_s: 30.0       # despues acepta donde quedo y avisa
+    tiempo_max_acomodo_s: 10.0       # despues acepta donde quedo y avisa (03/12: 30 s era perder la esquina)
     distancia_parar_cm: 3.0          # el frente nunca mas cerca que esto
     costado_minimo_cm: 4.0           # un costado mas cerca que esto: frena
     margen_giro_cm: 2.0              # lugar extra sobre el radio de giro
@@ -67,8 +76,9 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.12           # m/s por el pasillo
-    velocidad_avance_min: 0.04       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
+    velocidad_avance: 0.30           # m/s por el pasillo
+    velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
+                                     #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme)
     frenar_sin_ancho_cm: 40.0        # sin ancho aprendido, empieza a frenar con el frente a esto
                                      #  (con ancho aprendido frena desde un ancho de pasillo)
     pared_max_firmware_cm: 50.0      # OJO: TIENE QUE COINCIDIR con CENTRADO_PARED_MAX_MM del firmware
@@ -94,6 +104,9 @@
     tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables
     ventana_atascado_s: 2.0          # manda avanzar y en este tiempo...
     movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
+    encoders_seguro_cm: 10.0         # el frente no baja pero las ruedas suman esto en la ventana: se movio
+                                     #  (03/12: el frente se quedaba clavado en 30 o 61 y daba atascado falso)
+    max_contradicciones: 3           # ...salvo que pase esto ventanas seguidas: ruedas patinando, atascado
     despegue_avance_cm: 5.0          # atascado: retrocede esto, se endereza y reintenta
     max_intentos_atascado: 3         # despues lo trata como callejon
     segundos_frenado: 1.0            # la placa dijo FAILSAFE / FRENO / ESPERANDO (estado_motores,

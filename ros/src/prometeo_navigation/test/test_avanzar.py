@@ -367,6 +367,40 @@ def test_encoder_roto_pero_el_frente_baja_no_es_atascado():
     assert not atascado
 
 
+def test_frente_clavado_pero_las_ruedas_suman_mucho_no_es_atascado():
+    # Robot real 03/12 16:57:08: frente fijo en 61 y las ruedas sumaron 36 cm
+    at = Atascado(parametros(encoders_seguro_cm=10.0))
+    t = 0.0
+    atascado = False
+    for _ in range(int(1.5 / DT)):              # 1.5 ventanas
+        atascado |= at.paso(True, 1.0, 61.0, t)  # 1 cm por vuelta
+        t += DT
+    assert not atascado
+
+
+def test_frente_clavado_y_ruedas_que_suman_muchas_ventanas_si_es_atascado():
+    # Puede ser ruedas patinando contra algo: despues de max_contradicciones le cree al frente
+    at = Atascado(parametros(encoders_seguro_cm=10.0, max_contradicciones=3))
+    t = 0.0
+    decidio = None
+    while t < 10.0:
+        if at.paso(True, 1.0, 61.0, t):
+            decidio = t
+            break
+        t += DT
+    assert decidio is not None and decidio >= 3 * 1.0 - DT
+
+
+def test_frente_clavado_y_ruedas_que_suman_poco_es_atascado():
+    at = Atascado(parametros(encoders_seguro_cm=10.0))
+    t = 0.0
+    atascado = False
+    for _ in range(int(1.5 / DT)):
+        atascado |= at.paso(True, 0.1, 61.0, t)
+        t += DT
+    assert atascado
+
+
 # ===== Sin sensores =====
 
 def test_sin_ultrasonidos_frena_y_espera():
@@ -375,6 +409,19 @@ def test_sin_ultrasonidos_frena_y_espera():
     assert a.etapa == SIN_SENSORES and a.avisos
     orden = a.paso(0.0, INF, 13, 13, 0.0, 0.1, DT)
     assert orden[0] > 0      # volvieron: sigue solo
+
+
+def test_sin_ultrasonidos_mientras_se_libera_sigue_liberandose():
+    # Robot real 03/12 12:49:47: se corto el wifi mientras retrocedia de una trabada;
+    # al volver los datos el mover se cerraba (AttributeError _avanzado_al_liberar)
+    a = avanzar()
+    a._empezar_a_liberarse()
+    assert a.etapa == LIBERANDO
+    a.paso(0.0, 30.0, 20, 20, -1.0, 0.05, DT)            # retrocede 1 cm
+    assert a.paso(0.0, None, None, None, None, 0.10, DT) == (0.0, 0.0)
+    assert a.etapa == SIN_SENSORES
+    orden = a.paso(0.0, 30.0, 20, 20, None, 20.0, DT)    # 20 s despues vuelven
+    assert a.etapa == LIBERANDO and orden[0] < 0         # sigue retrocediendo, no se rompe
 
 
 def test_en_un_cruce_las_paredes_lejanas_no_pisan_el_ancho():

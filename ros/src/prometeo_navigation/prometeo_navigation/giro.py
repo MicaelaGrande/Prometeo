@@ -26,7 +26,18 @@
 #
 # Inercia (adaptativo): al frenar, el robot sigue girando un poco. Cada vez que mira
 # quieto, el Giro mide cuanto siguio (anticipo) y en el proximo intento frena ese
-# tanto ANTES. Si lo que falta ya es menor que el anticipo, da un solo empujon corto.
+# tanto ANTES. Si lo que falta ya es menor que el anticipo, da un solo empujon.
+# El anticipo se aprende SOLO de frenadas desde rapido (girando hace tiempo_rapido_s o
+# mas): robot real 03/12, desde rapido seguia 21-31 grados y despues de un empujon
+# pocos. Si aprendia del empujon (siempre el ultimo del giro), en el giro siguiente
+# frenaba tarde y se pasaba ~30 grados.
+#
+# Empujon (robot real 03/12: tarda 0.6-0.8 s en arrancar y sigue 25-40 grados despues
+# de frenar): un empujon de tiempo fijo no sirve (50 ms no lo mueve; mas tiempo lo
+# pasa). El empujon dura HASTA QUE SE MUEVE (sin_moverse, 2 grados) y ahi frena: es el
+# giro mas chico que puede hacer. Lo que giro en total se aprende (giro_por_empujon)
+# y si corregir lo dejaria mas lejos que ahora (error < la mitad de un empujon) y ya
+# esta dentro de tolerancia_aceptable, no corrige: lo acepta como "giro impreciso".
 # Angulos en radianes (+ izquierda); distancias en cm; tiempos en segundos.
 
 import math
@@ -53,6 +64,10 @@ NO_SE_MUEVE = 'no se mueve'
 NO_LLEGA = 'no llega a la tolerancia'
 SIN_TIEMPO = 'se acabo el tiempo del giro'
 
+
+# Una frenada cuenta como "desde rapido" (para aprender el anticipo) si venia girando
+# al menos esto sin parar. El robot real tarda 0.6-0.8 s en arrancar (03/12).
+TIEMPO_RAPIDO_S = 1.0
 
 def elegir_fuente(imu_lista, encoders_frescos):
     """La IMU manda. Encoders solo sin IMU; el tiempo, como ultima opcion."""
@@ -99,7 +114,7 @@ class Giro:
     """Un giro hasta el rumbo objetivo. Se usa llamando a paso() en cada vuelta."""
 
     def __init__(self, objetivo, sentido, parametros, ahora, ve_si_se_mueve=True,
-                 anticipo=0.0):
+                 anticipo=0.0, giro_por_empujon=0.0):
         self.objetivo = objetivo          # rad, de maniobras.rumbo_objetivo
         self.sentido = sentido            # +1 / -1 en la media vuelta, 0 si no importa
         self.p = parametros
@@ -120,7 +135,13 @@ class Giro:
         self.anticipo = anticipo
         self._angulo_al_frenar = None
         self._ultima_velocidad = 0.0
+        self._girando_desde = None        # desde cuando manda girar sin parar (None = no)
+        self._frenada_rapida = False      # la ultima frenada fue desde rapido
         self._empujon_dado = False
+        # rad que gira un empujon en total (con lo que sigue al frenar). 0 = no se sabe.
+        # Como el anticipo, el mover pasa lo aprendido en los giros anteriores.
+        self.giro_por_empujon = giro_por_empujon
+        self._empujon_desde = None        # angulo al empezar el empujon (None = no hay)
         self._vigilar(None, ahora)
 
     # --- lo que usa el nodo ---------------------------------------------------
@@ -153,17 +174,32 @@ class Giro:
         self._ultimo_error = error
         if giro_terminado(error, self.p.tolerancia):
             return self._frenar_y_mirar(angulo, ahora)
+        if self._empujon_desde is not None:
+            return self._empujando(angulo, avanzado_cm, ahora)
         if abs(error) <= self.anticipo:
             # Si frena ahora, la inercia lo lleva hasta el objetivo
             if self._empujon_dado or self._ultima_velocidad != 0.0:
                 return self._frenar_y_mirar(angulo, ahora)
-            # Arranca parado y falta menos que el anticipo: un solo empujon corto
+            # Arranca parado y falta menos que el anticipo: un solo empujon
             self._empujon_dado = True
-            self._ultima_velocidad = math.copysign(self.p.giro_min, error)
-            return 0.0, self._ultima_velocidad
+            self._empujon_desde = angulo
+            self._empujon_signo = math.copysign(1, error)
+            return self._empujando(angulo, avanzado_cm, ahora)
         if self._trabado(angulo, ahora):
             return self._subir_escalon(angulo, avanzado_cm, ahora)
+        if self._ultima_velocidad == 0.0:
+            self._girando_desde = ahora
         self._ultima_velocidad = self._velocidad(error)
+        return 0.0, self._ultima_velocidad
+
+    def _empujando(self, angulo, avanzado_cm, ahora):
+        """El empujon: giro_min hasta que el angulo cambia sin_moverse, y frena."""
+        if abs(normalizar_angulo(angulo - self._empujon_desde)) >= self.p.sin_moverse:
+            return self._frenar_y_mirar(angulo, ahora)
+        if self._trabado(angulo, ahora):
+            self._empujon_desde = None
+            return self._subir_escalon(angulo, avanzado_cm, ahora)
+        self._ultima_velocidad = self._empujon_signo * self.p.giro_min
         return 0.0, self._ultima_velocidad
 
     def _mirando(self, angulo, ahora):
@@ -173,6 +209,15 @@ class Giro:
         error = error_de_giro(self.objetivo, angulo, self.sentido, self.p.margen_media_vuelta)
         if giro_terminado(error, self.p.tolerancia):
             self.etapa = TERMINADO
+            return 0.0, 0.0
+        # Corregir lo dejaria mas lejos que ahora: el giro mas chico que puede hacer (un
+        # empujon) es mas del doble de lo que falta. Si ya es aceptable, se queda.
+        if (self.giro_por_empujon >= 2 * abs(error)
+                and abs(error) <= self.p.tolerancia_aceptable):
+            self.etapa = TERMINADO
+            self.aviso = ('giro impreciso: quedo a %.0f grados (un empujon gira %.0f: '
+                          'corregir lo pasaria mas)' % (
+                              math.degrees(abs(error)), math.degrees(self.giro_por_empujon)))
             return 0.0, 0.0
         # Hay que corregir
         self._signos.append(math.copysign(1, error))
@@ -205,14 +250,23 @@ class Giro:
         if self._ultima_velocidad != 0.0:
             self._angulo_al_frenar = angulo
             self._sentido_al_frenar = math.copysign(1, self._ultima_velocidad)
+            self._frenada_rapida = (self._empujon_desde is None
+                                    and self._girando_desde is not None
+                                    and ahora - self._girando_desde >= TIEMPO_RAPIDO_S)
+        self._girando_desde = None
         return self._pasar(MIRANDO, ahora)
 
     def _aprender_inercia(self, angulo):
-        """Cuanto siguio girando desde que freno (en el sentido en que iba)."""
+        """Cuanto siguio girando desde que freno (en el sentido en que iba). Si fue un
+        empujon, tambien cuanto giro en total (giro_por_empujon)."""
+        if self._empujon_desde is not None:
+            self.giro_por_empujon = abs(normalizar_angulo(angulo - self._empujon_desde))
+            self._empujon_desde = None
         if self._angulo_al_frenar is None:
             return
         siguio = normalizar_angulo(angulo - self._angulo_al_frenar) * self._sentido_al_frenar
-        self.anticipo = max(0.0, siguio)
+        if self._frenada_rapida:       # de un empujon no: se aprende en giro_por_empujon
+            self.anticipo = max(0.0, siguio)
         self._angulo_al_frenar = None
 
     def _velocidad(self, error):
