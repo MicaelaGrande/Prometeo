@@ -17,6 +17,7 @@
 #define ENC_RPM_HZ          CONFIG_PROMETEO_ENC_RPM_HZ                 // frecuencia con que se actualizan las rpm (menuconfig)
 #define ENC_VENTANA_MIN_MS  (1000 / ENC_RPM_HZ)   // ventana de medicion (si se pide mas seguido, devuelve el ultimo valor)
 #define ENC_TIMEOUT_MS      3000    // sin cuentas por mas de esto = rueda parada (RPM 0)
+#define ENC_RPM_MAX_VALIDA  600.0f  // una ventana que da mas que esto es un error de lectura (la rueda no pasa de ~420 rpm): se descarta
 #define ENC_FILTRO_TAU_MS   CONFIG_PROMETEO_ENC_FILTRO_TAU_MS   // constante de tiempo del pasa-bajos (0 = sin filtro)
 
 // ===== RUEDAS =====

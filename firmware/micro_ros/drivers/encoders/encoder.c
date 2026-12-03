@@ -103,9 +103,15 @@ static void actualizar(int e)
     const float por_cuenta = 60.0e6f / ((float)ENC_CUENTAS_VUELTA * (float)dt);   // rpm por cada cuenta en dt
 
     if (delta > 0) {                         // hubo cuentas: medida normal
-        rpm[e] = (float)delta * por_cuenta;
-        cuenta_ref[e] = (uint32_t)cuenta;
+        const float rpm_ventana = (float)delta * por_cuenta;
+        cuenta_ref[e] = (uint32_t)cuenta;    // la ventana se cierra igual: se vuelve a empezar desde aca
         t_ref_us[e] = ahora;
+        // Lectura imposible (contador que retrocede -> delta de ~4e9, o pulsos espurios): no entra ni a la medida
+        // ni al filtro. Si entrara, el pasa-bajos queda en millones de rpm, el PID ve una rueda a toda velocidad,
+        // saca el duty a 0 y el lado se frena hasta que el filtro decae (visto en el robot: ruedas izq. a 5e8 rpm).
+        // Se conserva la medida anterior; si la rueda realmente esta parada el timeout la pone en 0.
+        if (!(rpm_ventana <= ENC_RPM_MAX_VALIDA)) return;
+        rpm[e] = rpm_ventana;
         filtrar(e, ahora);
     } else if (dt >= (int64_t)ENC_TIMEOUT_MS * 1000) {
         rpm[e] = 0.0f;                       // parada: tambien el filtrado, sin cola lenta
