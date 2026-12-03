@@ -366,6 +366,26 @@ El contrato con los demás:
 - [ ] Hardware, cuando haya batería: que giren las 4 ruedas, probar el centro de giro,
   revisar cables y cortos.
 
+### Del robot real, 03/12/2026 (después de los arreglos de pausa, giro y red de seguridad)
+
+- [ ] Firmware: **frenar activamente al recibir 0** (L9110S con las dos entradas en alto) en vez
+  de soltar las ruedas (`lazo_rpm.c`, `limpiar`). Hoy sigue girando 25-40° después de frenar
+  y tarda 0.6-0.8 s en arrancar (rampa + wifi). Es lo que más mejoraría los giros.
+- [ ] Firmware: el robot gira a ~100°/s cuando se le piden 63°/s (1.1 rad/s). Revisar el lazo
+  de giro con IMU.
+- [ ] Hardware: reinicios de la ESP32 durante transitorios de motores (4 el 03/12 a la tarde,
+  0 después de reconectar los motores). La fuente de la ESP32 baja a 4.9 V al girar: hay
+  acople. Capacitor de 470-1000 µF en la entrada de 5 V, 1 µF en EN, tierras cortas.
+- [ ] Hardware: el ultrasonido de frente da lecturas "clavadas" (30 o 61 cm) mientras el robot
+  avanza. Revisar si apunta al piso o lo tapa una parte del robot. (El atascado ya no se
+  engaña: le cree a las ruedas si suman 10 cm o más.)
+- [ ] Revisar si las ruedas tienen cinta: con menos agarre resbala más al frenar.
+- [ ] Decisión: el reloj de `tiempo_max_acercando_s` (40 s) no se pausa durante una
+  desconexión con la ESP32 (el mover sí). Necesita que Decisión se entere de la pausa.
+- [ ] Idea, si la red de seguridad no alcanza: **backup de la memoria lenta** (libreta, ancho,
+  anticipo, cardinal guardado) en un archivo, para que un nodo que se cae y vuelve retome
+  desde ahí. Hoy no hace falta: el mover ya no se cae por un error (`paso_seguro`).
+
 ---
 
 ## Para probar el panel
