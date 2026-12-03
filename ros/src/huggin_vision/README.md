@@ -58,6 +58,9 @@ Qué hace `install_yolo.sh`:
 Si falta algo, el nodo no arranca y dice qué falta (las librerías o el modelo), y sugiere usar
 `vision_mode:=opencv`.
 
+**En una Jetson (con GPU):** ver [Documentacion/JETSON.md](../../../Documentacion/JETSON.md): YOLO corre en un contenedor aparte con
+la GPU y el nodo de ROS le pide las detecciones por HTTP (`servidor_yolo:=...`).
+
 ### Argumentos de `panel.launch.py` para YOLO
 
 | Argumento | Por defecto | Para qué |
@@ -65,6 +68,7 @@ Si falta algo, el nodo no arranca y dice qué falta (las librerías o el modelo)
 | `vision_mode` | `opencv` | `opencv` o `yolo` |
 | `modelo_yolo` | `~/prometeo_modelos/best.pt` | Otro modelo (`.pt`, `.onnx` o carpeta OpenVINO) |
 | `python_yolo` | `~/prometeo_venv_yolo/bin/python3` | Otro entorno de Python con YOLO |
+| `servidor_yolo` | (vacio) | URL de `yolo_server.py`: YOLO corre en otro proceso (Jetson, ver JETSON.md) |
 
 ---
 
