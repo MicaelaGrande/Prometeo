@@ -75,6 +75,11 @@ def generate_launch_description():
         DeclareLaunchArgument('modelo_yolo', default_value='~/prometeo_modelos/best.pt',
                               description='modelo YOLO (.pt, .onnx o carpeta OpenVINO), '
                                           'solo con vision_mode:=yolo'),
+        DeclareLaunchArgument('servidor_yolo', default_value='',
+                              description='URL de huggin_vision/yolo_server.py (YOLO en otra '
+                                          'compu o en la GPU de la Jetson), p. ej. '
+                                          'http://127.0.0.1:8765. Vacio: YOLO corre en el nodo. '
+                                          'Con servidor usar python_yolo:=python3'),
         DeclareLaunchArgument('python_yolo',
                               default_value=[EnvironmentVariable('HOME'),
                                              '/prometeo_venv_yolo/bin/python3'],
@@ -170,7 +175,8 @@ def generate_launch_description():
             namespace=ns,
             # Corre con el Python del entorno de YOLO; el nodo OpenCV sigue con el del sistema
             prefix=LaunchConfiguration('python_yolo'),
-            parameters=[vision_yaml, {'yolo.model_path': LaunchConfiguration('modelo_yolo')}],
+            parameters=[vision_yaml, {'yolo.model_path': LaunchConfiguration('modelo_yolo'),
+                                      'yolo.server_url': LaunchConfiguration('servidor_yolo')}],
             output='screen', condition=con_vision('yolo'),
         ),
         # Le pasa la imagen al panel (prefiere la de vision, con los recuadros)

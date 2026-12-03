@@ -82,19 +82,35 @@ def yolo_boxes(result):
     if result.keypoints is not None and result.keypoints.conf is not None:
         points = result.keypoints.xy.cpu().numpy()
         confs = result.keypoints.conf.cpu().numpy()
-    found = []
+    records = []
     for i, (xyxy, cls, conf) in enumerate(zip(result.boxes.xyxy.tolist(),
                                               result.boxes.cls.tolist(),
                                               result.boxes.conf.tolist())):
-        name = result.names[int(cls)]
-        if name not in CLASS_MAP:
+        records.append({
+            'name': result.names[int(cls)], 'conf': float(conf),
+            'xyxy': xyxy,
+            'kp': points[i].tolist() if points is not None else None,
+            'kp_conf': confs[i].tolist() if confs is not None else None})
+    return boxes_from_records(records)
+
+
+def boxes_from_records(records):
+    """YoloBox list from plain records, one per detection:
+    {'name', 'conf', 'xyxy', 'kp': [[x, y], ...] or None, 'kp_conf': [...]}.
+    This is what yolo_server.py sends, so the model can run in another
+    process (e.g. on the Jetson GPU) and the ROS node needs no torch."""
+    found = []
+    for rec in records:
+        if rec['name'] not in CLASS_MAP:
             continue
-        kind, color = CLASS_MAP[name]
-        box = YoloBox(kind, color, float(conf), tuple(xyxy))
-        if kind == ARROW and points is not None \
-                and min(confs[i][TIP], confs[i][TAIL]) \
+        kind, color = CLASS_MAP[rec['name']]
+        box = YoloBox(kind, color, float(rec['conf']), tuple(rec['xyxy']))
+        kp, kp_conf = rec.get('kp'), rec.get('kp_conf')
+        if kind == ARROW and kp is not None and kp_conf is not None \
+                and min(kp_conf[TIP], kp_conf[TAIL]) \
                 >= MIN_KEYPOINT_CONFIDENCE:
-            box.tip, box.tail = points[i][TIP], points[i][TAIL]
+            box.tip = np.array(kp[TIP], dtype=float)
+            box.tail = np.array(kp[TAIL], dtype=float)
         found.append(box)
     return found
 

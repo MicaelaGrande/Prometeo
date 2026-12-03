@@ -3,11 +3,15 @@ object_recognition, but the cubes and arrows are found by YOLO and OpenCV
 only measures them (see yolo_detect).
 
 Chosen with  panel.launch.py vision_mode:=yolo . Extra parameters (yolo.*):
-model_path, confidence, imgsz, device, box_padding,
+server_url (YOLO runs in yolo_server.py, e.g. on the Jetson GPU, instead of
+inside this node), model_path, confidence, imgsz, device, box_padding,
 keypoint_min_confidence (arrows without color confirmation), zones (off by default:
 no node uses the zones, and bright windows were taken for blue zones).
 """
+import json
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import cv2
@@ -18,8 +22,8 @@ from rclpy.executors import ExternalShutdownException
 from huggin_vision.object_recognition import VisionNode
 from huggin_vision.segmentation import color_masks, preprocess
 from huggin_vision.yolo_detect import (
-    BOX_PADDING, KEYPOINT_ONLY_MIN_CONFIDENCE, detect_zones, measure_box,
-    merge_same_object, yolo_boxes)
+    BOX_PADDING, KEYPOINT_ONLY_MIN_CONFIDENCE, boxes_from_records,
+    detect_zones, measure_box, merge_same_object, yolo_boxes)
 
 YOLO_CONFIDENCE = 0.40  # boxes below this are dropped by YOLO itself
 YOLO_IMGSZ = 640  # input size of the network (the frame is 640x480)
@@ -35,6 +39,7 @@ class YoloVisionNode(VisionNode):
     def __init__(self):
         super().__init__()
         self.declare_parameter('yolo.model_path', '')
+        self.declare_parameter('yolo.server_url', '')
         self.declare_parameter('yolo.confidence', YOLO_CONFIDENCE)
         self.declare_parameter('yolo.imgsz', YOLO_IMGSZ)
         self.declare_parameter('yolo.device', YOLO_DEVICE)
@@ -42,7 +47,11 @@ class YoloVisionNode(VisionNode):
         self.declare_parameter('yolo.zones', YOLO_ZONES)
         self.declare_parameter('yolo.keypoint_min_confidence',
                                KEYPOINT_ONLY_MIN_CONFIDENCE)
-        self.model = self._load_model()
+        self.server_url = self._param('yolo.server_url')
+        self.model = None if self.server_url else self._load_model()
+        if self.server_url:
+            self.get_logger().info(
+                f'YOLO remoto en {self.server_url} (sin cargar el modelo aqui)')
         self.stats = {'frames': 0, 'yolo_ms': 0.0, 'total_ms': 0.0,
                       'since': time.monotonic()}
 
@@ -64,6 +73,24 @@ class YoloVisionNode(VisionNode):
             f'device {self._param("yolo.device")}')
         return model
 
+    def _remote_boxes(self, frame):
+        """Boxes from yolo_server.py, or None if it did not answer."""
+        ok, jpg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        query = (f'imgsz={self._param("yolo.imgsz")}'
+                 f'&conf={self._param("yolo.confidence")}'
+                 f'&device={self._param("yolo.device")}')
+        request = urllib.request.Request(
+            f'{self.server_url.rstrip("/")}/predict?{query}',
+            data=jpg.tobytes(), headers={'Content-Type': 'image/jpeg'})
+        try:
+            with urllib.request.urlopen(request, timeout=2.0) as reply:
+                return boxes_from_records(json.load(reply)['detections'])
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+            self.get_logger().warning(
+                f'El servidor YOLO {self.server_url} no responde: {e}',
+                throttle_duration_sec=5.0)
+            return None
+
     def image_cb(self, msg):
         if self.camera_matrix is None or self._too_soon():
             return
@@ -74,11 +101,16 @@ class YoloVisionNode(VisionNode):
         started = time.perf_counter()
         bgr = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
         frame, hsv = preprocess(bgr, self._frame_size())
-        result = self.model.predict(
-            frame, imgsz=self._param('yolo.imgsz'),
-            conf=self._param('yolo.confidence'),
-            device=self._param('yolo.device'), verbose=False)[0]
-        boxes = yolo_boxes(result)
+        if self.server_url:
+            boxes = self._remote_boxes(frame)
+            if boxes is None:
+                return
+        else:
+            result = self.model.predict(
+                frame, imgsz=self._param('yolo.imgsz'),
+                conf=self._param('yolo.confidence'),
+                device=self._param('yolo.device'), verbose=False)[0]
+            boxes = yolo_boxes(result)
         yolo_done = time.perf_counter()
 
         # Every color is segmented, also those YOLO did not name: a cube's
