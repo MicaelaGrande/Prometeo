@@ -79,6 +79,9 @@
 #define ENTIDAD_TIMEOUT_MS   5000
 #define PING_PERIODO_MS      1000
 #define ROSDOMAIN_ID         33
+// Identifica a este firmware ante el agente micro-ROS (no puede ser 0). Distinta en cada
+// imagen: dos firmwares distintos no se pisan la sesion si coinciden en el agente.
+#define CLIENT_KEY_TEST_TRACCION 0x50524F43U /* "PROC" */
 
 #define RUEDAS_LEN      16
 #define PID_LEN         24
@@ -434,6 +437,9 @@ static void micro_ros_task(void *arg)
     RCSOFTCHECK(rcl_init_options_set_domain_id(&init_options, ROSDOMAIN_ID));
     rmw_options = rcl_init_options_get_rmw_init_options(&init_options);
     rmw_uros_options_set_udp_address(micro_ros_agent_ip, CONFIG_MICRO_ROS_AGENT_PORT, rmw_options);
+    // Clave fija: al reconectar, el agente reemplaza la sesion anterior (y sus nodos y
+    // publicadores) en vez de acumular una nueva por cada reconexion
+    rmw_uros_options_set_client_key(CLIENT_KEY_TEST_TRACCION, rmw_options);
 
     // Buffers fijos: sin memoria dinamica. pid/set: quien publique no debe llenar el layout.
     msg_fijo(&msg_ruedas, buf_ruedas, RUEDAS_LEN, RUEDAS_LEN);

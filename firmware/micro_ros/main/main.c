@@ -54,6 +54,9 @@ static const char *TAG = "prometeo_body";
 static const char *volatile estado_actual = "ESPERANDO ORDENES";
 
 #define ROSDOMAIN_ID 33
+// Identifica a este firmware ante el agente micro-ROS (no puede ser 0). Distinta en cada
+// imagen: dos firmwares distintos no se pisan la sesion si coinciden en el agente.
+#define CLIENT_KEY_PROMETEO 0x50524F4DU /* "PROM" */
 
 // IP donde se busca/usa el agente. Con PROMETEO_AGENTE_AUTO se reemplaza por la que responda.
 static char micro_ros_agent_ip_buf[16] = CONFIG_MICRO_ROS_AGENT_IP;
@@ -514,6 +517,9 @@ static void micro_ros_task(void * arg)
     RCSOFTCHECK(rcl_init_options_set_domain_id(&init_options, ROSDOMAIN_ID));   // mismo ROS_DOMAIN_ID que el agente y la PC
     rmw_options = rcl_init_options_get_rmw_init_options(&init_options);
     rmw_uros_options_set_udp_address(micro_ros_agent_ip, CONFIG_MICRO_ROS_AGENT_PORT, rmw_options);
+    // Clave fija: al reconectar, el agente reemplaza la sesion anterior (y sus nodos y
+    // publicadores) en vez de acumular una nueva por cada reconexion
+    rmw_uros_options_set_client_key(CLIENT_KEY_PROMETEO, rmw_options);
 
     // El mensaje de distancias usa un buffer fijo: no se pide memoria dinámica
     msg_dist.data.data = buf_dist;

@@ -72,6 +72,9 @@
 #define TEST_TASK_PRIO       6
 #define TICK_MS              RAMP_PERIOD_MS      // el driver rampea un paso por llamada
 #define PING_PERIODO_MS      1000
+// Identifica a este firmware ante el agente micro-ROS (no puede ser 0). Distinta en cada
+// imagen: dos firmwares distintos no se pisan la sesion si coinciden en el agente.
+#define CLIENT_KEY_TEST_MOTORES 0x50524F54U /* "PROT" */
 #define ENTIDAD_TIMEOUT_MS   5000    // espera máxima del agente al crear cada entidad (WiFi)
 #define ESTADO_PERIODO_MS    250
 #define RPM_PERIODO_MS       50      // topic rapido de rpm para el lazo en la PC
@@ -1100,6 +1103,9 @@ static void micro_ros_task(void *arg)
     rcl_init_options_set_domain_id(&init_options, 33);   // mismo ROS_DOMAIN_ID que el agente y la PC
     rmw_options = rcl_init_options_get_rmw_init_options(&init_options);
     rmw_uros_options_set_udp_address(CONFIG_MICRO_ROS_AGENT_IP, CONFIG_MICRO_ROS_AGENT_PORT, rmw_options);
+    // Clave fija: al reconectar, el agente reemplaza la sesion anterior (y sus nodos y
+    // publicadores) en vez de acumular una nueva por cada reconexion
+    rmw_uros_options_set_client_key(CLIENT_KEY_TEST_MOTORES, rmw_options);
 
     // Buffers fijos: no se pide memoria dinámica para los mensajes
     msg_cmd.data.data = buf_cmd;
