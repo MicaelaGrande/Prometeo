@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Revisa conflictos de pines GPIO definidos en drivers/Kconfig.projbuild.
+"""Revisa conflictos de pines GPIO definidos en los Kconfig.projbuild del firmware
+(drivers/*, logica, main).
 
 Toma el valor de cada PROMETEO_*_PIN de sdkconfig si existe; si no, el default
 del Kconfig. Detecta:
   - ERROR: mismo GPIO usado por dos funciones (salvo grupos compartidos a propósito)
   - ERROR: pin fuera de rango, pines de flash (6-11), pin solo-entrada usado como salida
   - WARN : pines de arranque (0, 2, 12, 15), UART0 (1, 3)
+Un pin en -1 es "no conectado": no se revisa.
 
-Uso: python3 firmware/scripts/check_pins.py [--kconfig RUTA] [--sdkconfig RUTA]
+Uso: python3 firmware/scripts/check_pins.py [--kconfig RUTA ...] [--sdkconfig RUTA]
 Sale con código 1 si hay errores (sirve en CI / pre-commit).
 """
 import argparse
@@ -41,13 +43,15 @@ def leer_kconfig(ruta):
             actual = m.group(1)
             pines[actual] = {"default": None, "rango": None, "desc": actual}
             continue
+        if re.match(r"(config|menu|endmenu|menuconfig)\b", s):
+            actual = None    # otra opcion (no es un pin): sus range/default no cuentan
         if actual is None:
             continue
         if (m := re.match(r'int\s+"(.*)"', s)):
             pines[actual]["desc"] = m.group(1)
-        elif (m := re.match(r"range\s+(\d+)\s+(\d+)", s)):
+        elif (m := re.match(r"range\s+(-?\d+)\s+(-?\d+)", s)):
             pines[actual]["rango"] = (int(m.group(1)), int(m.group(2)))
-        elif (m := re.match(r"default\s+(\d+)", s)):
+        elif (m := re.match(r"default\s+(-?\d+)", s)):
             pines[actual]["default"] = int(m.group(1))
     return pines
 
@@ -56,7 +60,7 @@ def leer_sdkconfig(ruta):
     valores = {}
     if ruta.exists():
         for linea in ruta.read_text().splitlines():
-            m = re.match(r"CONFIG_(PROMETEO_\w+_PIN)=(\d+)", linea)
+            m = re.match(r"CONFIG_(PROMETEO_\w+_PIN)=(-?\d+)", linea)
             if m:
                 valores[m.group(1)] = int(m.group(2))
     return valores
@@ -64,13 +68,17 @@ def leer_sdkconfig(ruta):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--kconfig", type=Path, default=RAIZ / "drivers" / "Kconfig.projbuild")
+    ap.add_argument("--kconfig", type=Path, nargs="+",
+                    default=sorted(p for p in RAIZ.glob("**/Kconfig.projbuild")
+                                   if not {"build", "ejemplo", "managed_components"} & set(p.parts)))
     ap.add_argument("--sdkconfig", type=Path, default=RAIZ / "sdkconfig")
     args = ap.parse_args()
 
-    pines = leer_kconfig(args.kconfig)
+    pines = {}
+    for ruta in args.kconfig:
+        pines.update(leer_kconfig(ruta))
     if not pines:
-        print(f"No se encontraron PROMETEO_*_PIN en {args.kconfig}")
+        print(f"No se encontraron PROMETEO_*_PIN en {[str(r) for r in args.kconfig]}")
         return 2
     override = leer_sdkconfig(args.sdkconfig)
 
@@ -82,6 +90,12 @@ def main():
             valor[nombre], origen[nombre] = info["default"], "default"
     for nombre in override.keys() - pines.keys():
         print(f"AVISO: {nombre} está en sdkconfig pero no en el Kconfig (símbolo viejo)")
+
+    # -1 = no conectado: no ocupa ningun GPIO
+    sin_conectar = sorted(n for n, gpio in valor.items() if gpio < 0)
+    for nombre in sin_conectar:
+        del valor[nombre]
+        del origen[nombre]
 
     errores, avisos = [], []
 
@@ -111,7 +125,10 @@ def main():
             avisos.append(f"GPIO{gpio} es {UART0[gpio]}: {nombre}")
 
     print(f"{len(valor)} pines revisados ({sum(o == 'sdkconfig' for o in origen.values())} desde sdkconfig, "
-          f"{sum(o == 'default' for o in origen.values())} desde defaults)\n")
+          f"{sum(o == 'default' for o in origen.values())} desde defaults)")
+    if sin_conectar:
+        print(f"{len(sin_conectar)} sin conectar: {', '.join(sin_conectar)}")
+    print()
     for e in errores:
         print(f"ERROR  {e}")
     for a in avisos:

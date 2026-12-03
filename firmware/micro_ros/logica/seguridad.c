@@ -1,11 +1,13 @@
+#include "seguridad.h"
+
 #include <stdbool.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
-#include "motores.h"
-#include "sensores.h"
-#include "seguridad.h"
 #include "sdkconfig.h"
+
+#include "traccion.h"
+#include "sensores.h"
 
 #define SEGURIDAD_TASK_STACK 3072
 #define SEGURIDAD_TASK_PRIO  6     // arriba de micro-ROS (5): el freno no espera al WiFi
@@ -21,7 +23,7 @@ static const char *TAG_SEG = "seguridad";
 
 /* Velocidad con avance = 1. ESTIMADO (motor TT a 6 V, rueda 65 mm):
  * medir cronometrando cuanto tarda en recorrer 1 m a fondo. */
-#define VEL_MAX_CM_S   (CONFIG_PROMETEO_VEL_MAX_MM_S / 10.0f)   /* menuconfig: Prometeo - Cinematica */
+#define VEL_MAX_CM_S   (CONFIG_PROMETEO_VEL_MAX_MM_S / 10.0f)   /* menuconfig: Prometeo - Traccion */
 
 /* Lo que sigue rodando despues de cortar, en "segundos de marcha" (por eso
  * crece con la velocidad). ESTIMADO: medir lanzandolo contra una marca. */
@@ -80,7 +82,7 @@ static bool hay_peligro(float avance, float frente)
 
 static void activar_freno(float avance, float frente)
 {
-    motores_frenar();
+    traccion_frenar();
     freno_activo = true;
     ciclos_libre = 0;
     if (frente < 0.0f) {

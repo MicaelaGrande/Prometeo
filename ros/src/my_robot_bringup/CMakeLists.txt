@@ -11,8 +11,8 @@ install(
 # Nodos de Python: simulacion del HC-SR04 y test de motores. Van a lib/, que es donde
 # buscan los launch
 install(
-  PROGRAMS scripts/hcsr04_sim.py scripts/modelo_hcsr04.py scripts/motor_test.py
-    scripts/camara_panel.py scripts/buscar_camara.py
+  PROGRAMS scripts/hcsr04_sim.py scripts/modelo_hcsr04.py scripts/motor_test.py scripts/motor_test_relay.py
+    scripts/camara_panel.py scripts/buscar_camara.py scripts/traccion_tuner.py
     scripts/monitor_topicos.py scripts/estado_camara.py scripts/relanzador_autonomia.py
     scripts/imu_sim.py scripts/ruedas_sim.py scripts/servidor_web.py
   DESTINATION lib/${PROJECT_NAME}

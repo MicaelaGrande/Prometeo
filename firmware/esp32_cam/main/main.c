@@ -15,9 +15,9 @@ static const char *TAG = "PROMETEO";
 // LED rojo chico de la ESP32-CAM AI-Thinker: GPIO33, prende con nivel BAJO.
 // Indicador de estado, apagado casi todo el tiempo (consumo minimo). Cada 2 s repite
 // una tanda de destellos cortos; la cantidad dice que pasa:
-//   1 destello  = todo bien (hotspot arriba y camara entregando video)
-//   2 destellos = hotspot arriba, pero la camara no responde (se reintenta sola)
-//   3 destellos = el hotspot no esta arriba
+//   1 destello  = todo bien (Wi-Fi arriba y camara entregando video)
+//   2 destellos = Wi-Fi arriba, pero la camara no responde (se reintenta sola)
+//   3 destellos = sin Wi-Fi (ni red externa ni hotspot)
 // Sin destellos = el firmware no esta corriendo (sin alimentacion o reiniciando).
 // ---------------------------------------------------------------------------
 #define LED_GPIO        GPIO_NUM_33
@@ -25,12 +25,12 @@ static const char *TAG = "PROMETEO";
 #define LED_PAUSA_MS    170     // pausa entre destellos de una misma tanda
 #define LED_PERIODO_MS  2000    // cada cuanto se repite la tanda
 
-static volatile bool s_hotspot_ok = false;
+static volatile bool s_wifi_ok = false;
 static volatile bool s_camara_ok = false;
 
 static int destellos_segun_estado(void)
 {
-    if (!s_hotspot_ok) {
+    if (!s_wifi_ok) {
         return 3;
     }
     return s_camara_ok ? 1 : 2;
@@ -56,7 +56,7 @@ static void led_estado_task(void *arg)
 }
 
 // ---------------------------------------------------------------------------
-// Vigilante de la camara. La camara arranca en una tarea aparte para que el hotspot no
+// Vigilante de la camara. La camara arranca en una tarea aparte para que el Wi-Fi no
 // dependa de ella: si el sensor no responde (por ejemplo con poca tension) se reintenta
 // con espera creciente, y si despues se rompe se la reinicia sola.
 // ---------------------------------------------------------------------------
@@ -119,7 +119,8 @@ void app_main(void)
 
     xTaskCreate(led_estado_task, "led_estado", 2048, NULL, 1, NULL);
 
-    // 1. Hotspot primero: no depende de la camara
+    // 1. Wi-Fi primero (red externa, o hotspot propio si no la encuentra): no depende
+    //    de la camara
     esp_err_t err = wifi_manager_init();
 
     if (err == ESP_ERR_INVALID_ARG) {
@@ -127,9 +128,9 @@ void app_main(void)
         ESP_LOGE(TAG, "Configuracion del hotspot invalida: corregirla en menuconfig");
         return;
     } else if (err != ESP_OK) {
-        reiniciar_en("Error creando el hotspot Wi-Fi", 3);
+        reiniciar_en("Error iniciando el Wi-Fi", 3);
     }
-    s_hotspot_ok = true;
+    s_wifi_ok = true;
 
     // 2. Servidor de video y de estado (la camara puede no estar lista todavia: /stream
     //    contesta 503 hasta que lo este)
@@ -140,5 +141,6 @@ void app_main(void)
     // 3. La camara arranca (y se vigila) en su propia tarea
     xTaskCreate(camara_task, "camara", 4096, NULL, 2, NULL);
 
-    ESP_LOGI(TAG, "Hotspot y servidor listos; la camara arranca en segundo plano");
+    ESP_LOGI(TAG, "%s y servidor listos; la camara arranca en segundo plano",
+             wifi_manager_es_hotspot() ? "Hotspot" : "Red Wi-Fi");
 }

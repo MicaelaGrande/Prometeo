@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test de traccion</title>
+<!--
+  Panel del firmware de TEST DE TRACCION (firmware/micro_ros/main/main_test_traccion.c).
+  Funciona SIN INTERNET: no carga nada de afuera. Se abre con test_traccion.launch.py
+  (http://localhost:8084). Habla con ROS por rosbridge (WebSocket, puerto 9094).
+
+  Teclas: W/S adelante/atras, A/D girar, Q/E bajar/subir velocidad lineal,
+          Z/C bajar/subir velocidad angular, ESPACIO parar.
+  PID: editar y ENTER (o Aplicar) manda solo lo cambiado a traccion_test/pid/set; ESC deshace.
+-->
+<style>
+  :root {
+    --bg: #0f1218; --card: #171c25; --line: #2a3140; --text: #e6e9ef; --muted: #8b93a5;
+    --accent: #4c8dff; --ok: #2ecc71; --warn: #f5a623; --bad: #ff5b5b;
+    --enc: #4c8dff; --imu: #f5a623;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px;
+       display: flex; align-items: center; gap: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .nota { font-size: 12px; color: var(--muted); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .espacio { flex: 1; }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px;
+        font: 11px ui-monospace, monospace; color: var(--muted); }
+  button { font: inherit; color: var(--text); background: #232a37; border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .luz { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+  .ok { color: #7dffb0; border-color: #2e7d4f; background: #143524; }
+  .mal { color: #ffb0b0; border-color: #a33; background: #3d1818; }
+  .medio { color: #ffd98a; border-color: #8a6a1f; background: #3a2e12; }
+  .apagado { color: var(--muted); border-color: var(--line); background: #1a1f29; }
+
+  /* ---------- Barra ---------- */
+  .barra { position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+           padding: 8px 12px; background: #11151d; border-bottom: 1px solid var(--line); }
+  .titulo { font-weight: 800; font-size: 16px; margin-right: 6px; }
+  .b-parar { background: #b3261e; border-color: #e0463d; font-weight: 800; padding: 7px 20px; margin-left: auto; }
+
+  main { display: grid; gap: 10px; padding: 10px;
+         grid-template-columns: minmax(250px, .8fr) minmax(280px, 1fr) minmax(320px, 1.2fr); }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr 1fr; } .z-ruedas { grid-column: 1 / -1; } }
+  @media (max-width: 650px) { main { grid-template-columns: 1fr; } }
+
+  /* ---------- Manejo ---------- */
+  .teclado { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; justify-content: center; margin: 4px 0 14px; }
+  .tecla { height: 46px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px;
+           font: 700 15px ui-monospace, monospace; color: var(--muted); background: #131822; user-select: none; }
+  .tecla small { display: block; font-size: 9px; font-weight: 400; margin-top: -4px; }
+  .tecla.on { border-color: var(--accent); background: #1c2a45; color: var(--text); }
+  .vel { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin-bottom: 10px; }
+  .vel .valor { font: 700 20px ui-monospace, monospace; text-align: center; }
+  .vel .etq { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .vel button { width: 46px; padding: 4px 0; font-family: ui-monospace, monospace; }
+  .datos { display: grid; grid-template-columns: auto 1fr 1fr; gap: 3px 10px; font: 13px ui-monospace, monospace;
+           border-top: 1px solid var(--line); padding-top: 8px; }
+  .datos .cab { color: var(--muted); font: 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; }
+  .datos span:not(.cab) { text-align: right; }
+
+  /* ---------- Rumbo ---------- */
+  .brujula { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
+  .aguja { transition: transform .12s linear; }
+  .rumbos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .rumbo { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: #10141c; }
+  .rumbo small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px;
+                 text-transform: uppercase; letter-spacing: .05em; }
+  .rumbo small i { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  .rumbo b { font: 700 24px ui-monospace, monospace; display: block; }
+  .rumbo .sub { font: 12px ui-monospace, monospace; color: var(--muted); }
+  .fila { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+
+  /* ---------- Ruedas ---------- */
+  .chasis { display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto; gap: 10px; align-items: stretch; }
+  .centro { grid-column: 2; grid-row: 1 / 3; border: 1px dashed var(--line); border-radius: 12px; display: flex;
+            flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px; text-align: center; }
+  .centro .flecha { font-size: 28px; color: var(--muted); }
+  .centro b { font: 700 18px ui-monospace, monospace; }
+  .rueda { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: #10141c;
+           display: grid; grid-template-columns: 26px 1fr; gap: 8px; }
+  .rueda .nombre { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .rueda .nombre b { color: var(--text); }
+  .barra-v { position: relative; height: 120px; border-radius: 6px; background: #0b0e13; border: 1px solid var(--line); overflow: hidden; }
+  .barra-v .cero { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid #3a4458; }
+  .barra-v .med { position: absolute; left: 3px; right: 3px; background: var(--enc); border-radius: 2px; }
+  .barra-v .obj { position: absolute; left: -2px; right: -2px; height: 0; border-top: 2px solid #fff; }
+  .rueda .nums { display: flex; flex-direction: column; justify-content: center; gap: 3px; font: 12px ui-monospace, monospace; }
+  .rueda .nums .grande { font: 700 20px ui-monospace, monospace; }
+  .rueda .nums span { display: flex; justify-content: space-between; color: var(--muted); }
+  .rueda .nums span b { color: var(--text); font-weight: 600; }
+  .duty { height: 6px; border-radius: 3px; background: #0b0e13; position: relative; overflow: hidden; margin-top: 2px; }
+  .duty i { position: absolute; top: 0; bottom: 0; background: var(--warn); }
+  .leyenda { display: flex; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .leyenda i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+
+  /* ---------- PID ---------- */
+  .z-pid { grid-column: 1 / -1; }
+  .grupos { display: flex; gap: 12px; flex-wrap: wrap; }
+  .grupo { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #10141c; flex: 1 1 220px; }
+  .grupo.inactivo { opacity: .45; }
+  .grupo > small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+  .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .campo label { display: block; font: 600 13px ui-monospace, monospace; }
+  .campo label span { font: 10px system-ui, sans-serif; color: var(--muted); font-weight: 400; margin-left: 4px; }
+  .campo input[type=number] { width: 100%; background: #0c0f14; border: 1px solid var(--line); color: var(--text);
+                              border-radius: 6px; padding: 4px 6px; font: 14px ui-monospace, monospace; }
+  .campo input.pendiente { border-color: var(--warn); background: #2a2310; }
+  .campo .fw { font: 11px ui-monospace, monospace; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  .b-aplicar { background: #1c2a45; border-color: var(--accent); }
+  .b-aplicar:disabled, #b-deshacer:disabled { opacity: .4; cursor: default; }
+  pre.kconfig { background: #0c0f14; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+                font: 12px ui-monospace, monospace; margin: 6px 0 0; white-space: pre-wrap; }
+  .boton-chico { font-size: 12px; padding: 3px 9px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<div class="barra">
+  <span class="titulo">Test de tracción</span>
+  <span class="luz apagado" id="l-ws">rosbridge</span>
+  <span class="luz apagado" id="l-esp">ESP32</span>
+  <span class="luz apagado" id="l-estado">—</span>
+  <span class="luz apagado" id="l-imu">IMU</span>
+  <span class="nota mono" id="modo-lazo"></span>
+  <button class="b-parar" id="b-parar">PARAR <kbd>ESPACIO</kbd></button>
+</div>
+
+<main>
+  <!-- ===================== Manejo ===================== -->
+  <div class="card">
+    <h2>Manejo <span class="espacio"></span><span class="nota" id="enviando" style="text-transform:none;letter-spacing:0">quieto</span></h2>
+    <div class="teclado">
+      <div class="tecla" id="k-q">Q<small>v−</small></div>
+      <div class="tecla" id="k-w">W<small>adelante</small></div>
+      <div class="tecla" id="k-e">E<small>v+</small></div>
+      <div class="tecla" id="k-a">A<small>izq</small></div>
+      <div class="tecla" id="k-s">S<small>atrás</small></div>
+      <div class="tecla" id="k-d">D<small>der</small></div>
+      <div class="tecla" id="k-z">Z<small>ω−</small></div>
+      <div></div>
+      <div class="tecla" id="k-c">C<small>ω+</small></div>
+    </div>
+
+    <div class="vel">
+      <span class="etq">Velocidad lineal <kbd>Q</kbd> <kbd>E</kbd></span>
+      <button id="v-menos">−</button><span class="valor" id="v-val">—</span><button id="v-mas">+</button>
+      <span class="etq">Velocidad angular <kbd>Z</kbd> <kbd>C</kbd></span>
+      <button id="w-menos">−</button><span class="valor" id="w-val">—</span><button id="w-mas">+</button>
+    </div>
+
+    <div class="datos">
+      <span class="cab"></span><span class="cab">Pedido</span><span class="cab">Medido</span>
+      <span>v (m/s)</span><span id="cmd-v">0.00</span><span id="med-v">—</span>
+      <span>ω (rad/s)</span><span id="cmd-w">0.00</span><span id="med-w">—</span>
+    </div>
+    <div class="fila">
+      <button id="b-liberar">Liberar motores</button>
+    </div>
+    <p class="nota">Mientras se mantiene una tecla se manda <span class="mono">cmd_vel</span> cada 100 ms
+      (el firmware frena solo si no recibe nada en 300 ms).</p>
+  </div>
+
+  <!-- ===================== Rumbo ===================== -->
+  <div class="card">
+    <h2>Rumbo estimado</h2>
+    <svg class="brujula" viewBox="-110 -110 220 220" aria-label="Rumbo por encoders y por IMU">
+      <circle r="100" fill="#10141c" stroke="#2a3140" stroke-width="2"/>
+      <g id="marcas"></g>
+      <text y="-80" text-anchor="middle" font-size="11" fill="#8b93a5">0°</text>
+      <text x="-80" y="4" text-anchor="middle" font-size="11" fill="#8b93a5">+90°</text>
+      <text x="80" y="4" text-anchor="middle" font-size="11" fill="#8b93a5">−90°</text>
+      <text y="88" text-anchor="middle" font-size="11" fill="#8b93a5">180°</text>
+      <g class="aguja" id="ag-imu"><line y2="-90" stroke="var(--imu)" stroke-width="4" stroke-linecap="round"/>
+        <circle cy="-90" r="5" fill="var(--imu)"/></g>
+      <g class="aguja" id="ag-enc"><line y2="-75" stroke="var(--enc)" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="0,-88 -7,-72 7,-72" fill="var(--enc)"/></g>
+      <circle r="6" fill="#e6e9ef"/>
+    </svg>
+    <div class="rumbos">
+      <div class="rumbo"><small><i style="background:var(--enc)"></i>Encoders</small>
+        <b id="r-enc">—</b><span class="sub">total <span id="r-total">—</span></span></div>
+      <div class="rumbo"><small><i style="background:var(--imu)"></i>IMU</small>
+        <b id="r-imu">—</b><span class="sub" id="r-imu-est">—</span></div>
+    </div>
+    <div class="nota mono" style="margin-top:6px">enc − imu: <b id="r-dif">—</b></div>
+    <div class="fila">
+      <button id="b-cero">Rumbo a 0</button>
+      <button id="b-calibrar">Calibrar IMU</button>
+    </div>
+  </div>
+
+  <!-- ===================== Ruedas ===================== -->
+  <div class="card z-ruedas">
+    <h2>Ruedas <span class="espacio"></span><span class="nota" style="text-transform:none;letter-spacing:0">vista de arriba, adelante ↑</span></h2>
+    <div class="chasis">
+      <div class="rueda" id="m-A" style="grid-column:1;grid-row:1"></div>
+      <div class="rueda" id="m-B" style="grid-column:1;grid-row:2"></div>
+      <div class="centro">
+        <span class="flecha">↑</span>
+        <span class="nota">izquierda</span><b id="c-izq">—</b>
+        <span class="nota">derecha</span><b id="c-der">—</b>
+        <span class="nota">rpm medidas</span>
+      </div>
+      <div class="rueda" id="m-C" style="grid-column:3;grid-row:1"></div>
+      <div class="rueda" id="m-D" style="grid-column:3;grid-row:2"></div>
+    </div>
+    <div class="leyenda">
+      <span><i style="background:var(--enc)"></i>rpm medida</span>
+      <span><i style="background:#fff;height:2px"></i>rpm pedida</span>
+      <span><i style="background:var(--warn)"></i>duty</span>
+      <span>escala ±<span id="escala"></span> rpm</span>
+    </div>
+  </div>
+
+  <!-- ===================== PID ===================== -->
+  <div class="card z-pid">
+    <h2>PID del lazo de rpm <span class="luz apagado" id="l-pid" style="text-transform:none;letter-spacing:0">sin datos</span>
+      <span class="espacio"></span>
+      <button id="b-deshacer" disabled>Deshacer <kbd>ESC</kbd></button>
+      <button class="b-aplicar" id="b-aplicar" disabled>Aplicar <kbd>ENTER</kbd></button></h2>
+    <div class="grupos">
+      <div class="grupo"><small>Por rueda (y velocidad del modo por lado)</small><div class="campos" id="g-rueda"></div></div>
+      <div class="grupo" id="grupo-w"><small>Sincronía entre lados <span id="w-nota"></span></small><div class="campos" id="g-sinc"></div></div>
+      <div class="grupo"><small>Corrección de rpm por lado</small><div class="campos" id="g-corr"></div>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="p-proteccion"> Protección de rueda trabada</label></div>
+    </div>
+    <details><summary>Valores para menuconfig (sdkconfig)</summary>
+      <pre class="kconfig" id="kconfig">—</pre>
+      <button class="boton-chico" id="b-copiar" style="margin-top:6px">Copiar</button></details>
+    <p class="nota">Los cambios se aplican en caliente y se pierden al reiniciar la ESP32 (vuelve a menuconfig,
+      salvo que esté corriendo <span class="mono">traccion_tuner.py</span>, que se los vuelve a mandar).</p>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ===================== Configuracion =====================
+const q = new URLSearchParams(location.search);
+const NS = (q.has("ns") ? q.get("ns") : "prometeo").replace(/^\/+|\/+$/g, "");
+const P = NS ? "/" + NS : "";
+const HOST = q.get("host") || location.hostname || "localhost";
+const WS_URL = `ws://${HOST}:${q.get("ws") || 9094}`;
+
+const T = {
+  cmdVel: P + "/cmd_vel", ruedas: P + "/traccion_test/ruedas", rumbo: P + "/traccion_test/rumbo",
+  estado: P + "/traccion_test/estado", cero: P + "/traccion_test/rumbo_cero",
+  calibrar: P + "/imu/calibrar", liberar: P + "/motores/liberar",
+  pidSet: P + "/traccion_test/pid/set", pidActual: P + "/traccion_test/pid/actual",
+};
+const TIPOS = { [T.ruedas]: "std_msgs/msg/Float32MultiArray", [T.rumbo]: "std_msgs/msg/Float32MultiArray",
+                [T.estado]: "std_msgs/msg/String", [T.pidActual]: "std_msgs/msg/Float32MultiArray" };
+const PUBLICA = { [T.cmdVel]: "geometry_msgs/msg/Twist", [T.cero]: "std_msgs/msg/Empty",
+                  [T.calibrar]: "std_msgs/msg/Empty", [T.liberar]: "std_msgs/msg/Empty",
+                  [T.pidSet]: "std_msgs/msg/Float32MultiArray" };
+
+const ENVIO_MS = 100;                     // cmd_vel mientras hay teclas (failsafe del firmware: 300 ms)
+const V_PASO = 0.05, V_MIN = 0.05, V_MAX = 1.0;   // m/s
+const W_PASO = 0.1,  W_MIN = 0.1,  W_MAX = 6.0;   // rad/s
+const RPM_ESCALA = 200;                   // LAZO_RPM_MAX del firmware
+const MOTORES = ["A", "B", "C", "D"];
+const NOMBRE = { A: "delantero izq", B: "trasero izq", C: "delantero der", D: "trasero der" };
+const IMU_ESTADOS = ["APAGADA", "SIN IMU", "CALIBRANDO", "LISTA", "PERDIDA"];
+const $ = id => document.getElementById(id);
+const ultimo = {};
+const vivo = (t, ms) => ultimo[t] !== undefined && Date.now() - ultimo[t] < ms;
+const fmt = (x, d = 2) => (x === null || x === undefined || !isFinite(x)) ? "—" : (x >= 0 ? " " : "") + x.toFixed(d);
+const limitar = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// Preferencias: velocidades elegidas (solo comodidad de este navegador)
+const pref = (() => { try { return JSON.parse(localStorage.getItem("traccion_vel") || "{}"); } catch { return {}; } })();
+let vSel = limitar(+pref.v || 0.20, V_MIN, V_MAX);
+let wSel = limitar(+pref.w || 1.0, W_MIN, W_MAX);
+function guardarPref() { try { localStorage.setItem("traccion_vel", JSON.stringify({ v: vSel, w: wSel })); } catch {} }
+
+// ===================== rosbridge =====================
+let ws = null, reintento = 1000;
+function enviar(o) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; }
+function publicar(topic, msg) { return enviar({ op: "publish", topic, msg }); }
+function conectar() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    reintento = 1000;
+    for (const t in PUBLICA) enviar({ op: "advertise", topic: t, type: PUBLICA[t] });
+    for (const t in TIPOS) enviar({ op: "subscribe", topic: t, type: TIPOS[t] });
+  };
+  ws.onmessage = ev => {
+    // rosbridge manda NaN/Infinity tal cual (no es JSON valido): el rumbo de la IMU es NaN hasta que calibra
+    const m = JSON.parse(ev.data.replace(/-?\b(?:NaN|Infinity)\b/g, "null"));
+    if (m.op === "publish") { ultimo[m.topic] = Date.now(); recibir(m.topic, m.msg); }
+  };
+  ws.onclose = () => { setTimeout(conectar, reintento); reintento = Math.min(reintento * 2, 5000); };
+  ws.onerror = () => ws.close();
+}
+
+// ===================== Recepcion =====================
+let estado = null;
+function recibir(topic, msg) {
+  if (topic === T.ruedas) pintarRuedas(msg.data);
+  else if (topic === T.rumbo) pintarRumbo(msg.data);
+  else if (topic === T.estado) { try { estado = JSON.parse(msg.data); } catch { estado = null; } }
+  else if (topic === T.pidActual) recibirPid(msg.data);
+}
+
+// ----- Ruedas -----
+function armarRuedas() {
+  for (const m of MOTORES) {
+    $("m-" + m).innerHTML = `
+      <div class="nombre"><b>${m}</b><span>${NOMBRE[m]}</span></div>
+      <div class="barra-v"><div class="cero"></div><div class="med" id="${m}-bm"></div><div class="obj" id="${m}-bo"></div></div>
+      <div class="nums">
+        <div class="grande" id="${m}-med">—</div>
+        <span>pedida <b id="${m}-obj">—</b></span>
+        <span>cruda <b id="${m}-raw">—</b></span>
+        <span>duty <b id="${m}-duty">—</b></span>
+        <div class="duty"><i id="${m}-bd"></i></div>
+      </div>`;
+  }
+  $("escala").textContent = RPM_ESCALA;
+}
+// fraccion -1..1 de la escala -> posicion vertical (%) desde arriba
+const yPct = f => 50 - limitar(f, -1, 1) * 50;
+function pintarRuedas(d) {
+  if (!d || d.length < 16) return;
+  MOTORES.forEach((m, i) => {
+    const obj = d[i], med = d[4 + i], duty = d[8 + i], raw = d[12 + i];
+    $(`${m}-med`).textContent = fmt(med, 0);
+    $(`${m}-obj`).textContent = fmt(obj, 0);
+    $(`${m}-raw`).textContent = fmt(raw, 0);
+    $(`${m}-duty`).textContent = isFinite(duty) ? (duty * 100).toFixed(0) + " %" : "—";
+    const f = (med || 0) / RPM_ESCALA, bm = $(`${m}-bm`);
+    bm.style.top = Math.min(50, yPct(f)) + "%";
+    bm.style.height = Math.abs(f) * 50 + "%";
+    $(`${m}-bo`).style.top = yPct((obj || 0) / RPM_ESCALA) + "%";
+    const bd = $(`${m}-bd`), u = limitar(duty || 0, -1, 1);
+    bd.style.left = (u < 0 ? 50 + u * 50 : 50) + "%";
+    bd.style.width = Math.abs(u) * 50 + "%";
+  });
+  $("c-izq").textContent = fmt((d[4] + d[5]) / 2, 0);
+  $("c-der").textContent = fmt((d[6] + d[7]) / 2, 0);
+}
+
+// ----- Rumbo -----
+function armarBrujula() {
+  let s = "";
+  for (let g = 0; g < 360; g += 15) {
+    const r1 = g % 90 === 0 ? 86 : 93, a = g * Math.PI / 180;
+    s += `<line x1="${Math.sin(a) * r1}" y1="${-Math.cos(a) * r1}" x2="${Math.sin(a) * 100}" y2="${-Math.cos(a) * 100}" stroke="#3a4458" stroke-width="${g % 90 ? 1 : 2}"/>`;
+  }
+  $("marcas").innerHTML = s;
+}
+// + = izquierda (antihorario): en pantalla la aguja rota al reves
+const girarAguja = (id, grados) => { $(id).style.transform = `rotate(${-grados}deg)`; };
+const normalizar = g => { g = ((g + 180) % 360 + 360) % 360 - 180; return g; };
+function pintarRumbo(d) {
+  if (!d || d.length < 6) return;
+  const enc = d[0], imu = d[1], total = d[2], v = d[3], w = d[4], est = d[5];
+  $("r-enc").textContent = fmt(enc, 1) + "°";
+  $("r-total").textContent = fmt(total, 1) + "°";
+  girarAguja("ag-enc", enc || 0);
+  const hayImu = imu !== null && isFinite(imu);
+  $("r-imu").textContent = hayImu ? fmt(imu, 1) + "°" : "—";
+  $("ag-imu").style.opacity = hayImu ? 1 : 0.15;
+  if (hayImu) girarAguja("ag-imu", imu);
+  $("r-dif").textContent = hayImu ? fmt(normalizar(enc - imu), 1) + "°" : "—";
+  const nombreImu = IMU_ESTADOS[est] || "?";
+  $("r-imu-est").textContent = nombreImu.toLowerCase();
+  $("med-v").textContent = fmt(v);
+  $("med-w").textContent = fmt(w);
+  luz("l-imu", "IMU " + nombreImu, est === 3 ? "ok" : est === 2 ? "medio" : "mal");
+}
+
+function luz(id, texto, clase) { const e = $(id); e.textContent = texto; e.className = "luz " + clase; }
+setInterval(() => {
+  const conectado = ws && ws.readyState === 1;
+  luz("l-ws", "rosbridge", conectado ? "ok" : "mal");
+  const esp = vivo(T.estado, 1500);
+  luz("l-esp", esp ? "ESP32" : "ESP32 sin datos", esp ? "ok" : "mal");
+  if (esp && estado) {
+    const e = estado.estado;
+    luz("l-estado", e + (estado.alarma >= 0 ? " (motor " + "ABCD"[estado.alarma] + ")" : ""),
+        e === "MOVIENDO" ? "ok" : e === "QUIETO" ? "apagado" : "mal");
+    $("modo-lazo").textContent = `lazo ${estado.modo} · ancho efect. ${estado.ancho_efect_mm} mm`;
+  } else { luz("l-estado", "—", "apagado"); }
+  if (!vivo(T.rumbo, 1500)) luz("l-imu", "IMU", "apagado");
+  const pidVivo = vivo(T.pidActual, 5000);
+  luz("l-pid", pidVivo ? "firmware al día" : "sin datos del firmware", pidVivo ? "ok" : "apagado");
+  const porLado = estado && estado.modo === "por_lado";
+  $("grupo-w").classList.toggle("inactivo", !!estado && !porLado);
+  $("w-nota").textContent = estado && !porLado ? "(solo modo por lado: no se usa)" : "";
+}, 300);
+
+// ===================== Teclado y manejo =====================
+const escribiendo = e => e.target.tagName === "INPUT" && e.target.type !== "checkbox";
+const MOVER = { w: "w", arrowup: "w", s: "s", arrowdown: "s", a: "a", arrowleft: "a", d: "d", arrowright: "d" };
+const apretadas = new Set();
+function mostrarVel() {
+  $("v-val").textContent = vSel.toFixed(2) + " m/s";
+  $("w-val").textContent = wSel.toFixed(1) + " rad/s";
+}
+function cambiarV(signo) { vSel = limitar(Math.round((vSel + signo * V_PASO) * 100) / 100, V_MIN, V_MAX); mostrarVel(); guardarPref(); }
+function cambiarW(signo) { wSel = limitar(Math.round((wSel + signo * W_PASO) * 10) / 10, W_MIN, W_MAX); mostrarVel(); guardarPref(); }
+function destello(id) { const e = $(id); e.classList.add("on"); setTimeout(() => e.classList.remove("on"), 150); }
+
+const twist = (v, w) => ({ linear: { x: v, y: 0, z: 0 }, angular: { x: 0, y: 0, z: w } });
+let moviendo = false;
+function parar() {
+  apretadas.clear();
+  for (let i = 0; i < 3; i++) setTimeout(() => publicar(T.cmdVel, twist(0, 0)), i * 50);   // best effort: por las dudas
+  moviendo = false;
+}
+
+document.addEventListener("keydown", e => {
+  if (escribiendo(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.code === "Space") { e.preventDefault(); parar(); return; }
+  if (MOVER[k]) { e.preventDefault(); apretadas.add(MOVER[k]); return; }
+  if (e.repeat) return;
+  if (k === "q") { cambiarV(-1); destello("k-q"); }
+  else if (k === "e") { cambiarV(+1); destello("k-e"); }
+  else if (k === "z") { cambiarW(-1); destello("k-z"); }
+  else if (k === "c") { cambiarW(+1); destello("k-c"); }
+});
+document.addEventListener("keyup", e => { const t = MOVER[e.key.toLowerCase()]; if (t) apretadas.delete(t); });
+window.addEventListener("blur", () => apretadas.clear());
+
+setInterval(() => {
+  for (const t of ["w", "a", "s", "d"]) $("k-" + t).classList.toggle("on", apretadas.has(t));
+  const v = (apretadas.has("w") ? vSel : 0) - (apretadas.has("s") ? vSel : 0);
+  const w = (apretadas.has("a") ? wSel : 0) - (apretadas.has("d") ? wSel : 0);
+  $("cmd-v").textContent = fmt(v);
+  $("cmd-w").textContent = fmt(w);
+  if (v || w) {
+    publicar(T.cmdVel, twist(v, w));
+    moviendo = true;
+    $("enviando").textContent = "enviando cmd_vel";
+  } else {
+    if (moviendo) parar();
+    $("enviando").textContent = "quieto";
+  }
+}, ENVIO_MS);
+
+
+// ===================== PID =====================
+// Mismo orden que traccion_test/pid/set (firmware: main_test_traccion.c). pid/actual trae ademas el id de arranque.
+const PID = [
+  { n: "kp",       g: "g-rueda", u: "duty/rpm",       paso: 0.0001, kc: "PROMETEO_LAZO_KP_E4", esc: 1e4 },
+  { n: "ki",       g: "g-rueda", u: "duty/(rpm·s)",   paso: 0.0001, kc: "PROMETEO_LAZO_KI_E4", esc: 1e4 },
+  { n: "kd",       g: "g-rueda", u: "duty·s/rpm",     paso: 0.0001, kc: "PROMETEO_LAZO_KD_E4", esc: 1e4 },
+  { n: "kff",      g: "g-rueda", u: "duty/rpm",       paso: 0.0001, kc: "PROMETEO_LAZO_KFF_E4", esc: 1e4 },
+  { n: "kp_w",     g: "g-sinc",  u: "salida/rpm",     paso: 0.001,  kc: "PROMETEO_LAZO_KP_W_E4", esc: 1e4 },
+  { n: "ki_w",     g: "g-sinc",  u: "salida/(rpm·s)", paso: 0.001,  kc: "PROMETEO_LAZO_KI_W_E4", esc: 1e4 },
+  { n: "corr_izq", g: "g-corr",  u: "%",              paso: 0.5,    kc: "PROMETEO_LAZO_CORR_IZQ_E1", esc: 10, min: -20, max: 20 },
+  { n: "corr_der", g: "g-corr",  u: "%",              paso: 0.5,    kc: "PROMETEO_LAZO_CORR_DER_E1", esc: 10, min: -20, max: 20 },
+];
+const I_PROTECCION = 8, PID_LEN = 9;
+let pidFw = null;                         // ultimos valores del firmware
+const num = v => +(+v).toPrecision(4);    // float32 -> lo que se ve (0.0020000000949 -> 0.002)
+
+function armarPid() {
+  for (const c of PID) {
+    const d = document.createElement("div");
+    d.className = "campo";
+    d.innerHTML = `<label for="p-${c.n}">${c.n}<span>${c.u}</span></label>
+      <input type="number" id="p-${c.n}" step="${c.paso}" min="${c.min ?? 0}" max="${c.max ?? 1}">
+      <div class="fw">fw: <span id="fw-${c.n}">—</span></div>`;
+    $(c.g).appendChild(d);
+    const inp = d.querySelector("input");
+    inp.addEventListener("input", () => { inp.classList.add("pendiente"); botonesPid(); });
+    inp.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); aplicarPid(); }
+      else if (e.key === "Escape") { e.preventDefault(); deshacerPid(); inp.blur(); }
+    });
+  }
+  $("p-proteccion").onchange = () => {
+    const datos = new Array(PID_LEN).fill(NaN);
+    datos[I_PROTECCION] = $("p-proteccion").checked ? 1 : 0;
+    publicarPid(datos);
+  };
+  $("b-aplicar").onclick = aplicarPid;
+  $("b-deshacer").onclick = deshacerPid;
+  $("b-copiar").onclick = () => { try { navigator.clipboard.writeText($("kconfig").textContent); } catch {} };
+}
+
+const pendientes = () => PID.filter(c => $("p-" + c.n).classList.contains("pendiente"));
+function botonesPid() {
+  const hay = pendientes().length > 0;
+  $("b-aplicar").disabled = !hay || !(ws && ws.readyState === 1);
+  $("b-deshacer").disabled = !hay;
+}
+
+// rosbridge lee el JSON con Python: NaN (= no cambiar) pasa tal cual, aunque no sea JSON estandar
+function publicarPid(datos) {
+  const msg = { op: "publish", topic: T.pidSet, msg: { layout: { dim: [], data_offset: 0 }, data: datos.map(v => isFinite(v) ? v : "__NAN__") } };
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg).replace(/"__NAN__"/g, "NaN")); return true; }
+  return false;
+}
+
+function aplicarPid() {
+  const datos = new Array(PID_LEN).fill(NaN);
+  let mal = false;
+  for (const c of pendientes()) {
+    const inp = $("p-" + c.n), v = parseFloat(inp.value);
+    if (!isFinite(v) || v < (c.min ?? 0) || v > (c.max ?? 1)) { mal = true; inp.focus(); continue; }
+    datos[PID.indexOf(c)] = v;
+  }
+  if (mal || datos.every(v => !isFinite(v))) return;
+  if (publicarPid(datos)) {
+    for (const c of PID) $("p-" + c.n).classList.remove("pendiente");
+    botonesPid();
+  }
+}
+
+function deshacerPid() {
+  for (const c of PID) {
+    const inp = $("p-" + c.n);
+    inp.classList.remove("pendiente");
+    if (pidFw) inp.value = num(pidFw[PID.indexOf(c)]);
+  }
+  botonesPid();
+}
+
+function recibirPid(d) {
+  if (!d || d.length < PID_LEN) return;
+  pidFw = d;
+  PID.forEach((c, i) => {
+    $("fw-" + c.n).textContent = num(d[i]);
+    const inp = $("p-" + c.n);
+    // no pisar lo que se esta escribiendo
+    if (!inp.classList.contains("pendiente") && document.activeElement !== inp) inp.value = num(d[i]);
+  });
+  $("p-proteccion").checked = d[I_PROTECCION] >= 0.5;
+  $("kconfig").textContent = PID.map((c, i) => `CONFIG_${c.kc}=${Math.round(d[i] * c.esc)}`).join("\n");
+  botonesPid();
+}
+
+// ===================== Botones =====================
+$("v-menos").onclick = () => cambiarV(-1);
+$("v-mas").onclick = () => cambiarV(+1);
+$("w-menos").onclick = () => cambiarW(-1);
+$("w-mas").onclick = () => cambiarW(+1);
+$("b-parar").onclick = parar;
+$("b-liberar").onclick = () => publicar(T.liberar, {});
+$("b-cero").onclick = () => publicar(T.cero, {});
+$("b-calibrar").onclick = () => publicar(T.calibrar, {});
+for (const b of document.querySelectorAll("button")) b.addEventListener("keydown", e => { if (e.code === "Space") e.preventDefault(); });
+
+armarRuedas();
+armarBrujula();
+armarPid();
+mostrarVel();
+conectar();
+</script>
+</body>
+</html>
