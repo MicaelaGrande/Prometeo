@@ -36,23 +36,26 @@ const char *stream_server_razon_reinicio(void)
 }
 
 // Estado de la placa en JSON: sirve para revisar la camara sin cable serie.
-//   curl http://192.168.4.1:81/status
+//   curl http://<ip-de-la-camara>:81/status
+// rssi_dbm: senal del router como la recibe la camara (mas cerca de 0 = mejor; por debajo
+// de -70 el video puede llegar lento). clientes_wifi queda en 0: era del hotspot, se deja
+// para no romper el panel.
 static esp_err_t status_handler(httpd_req_t *req)
 {
-    wifi_sta_list_t clientes = {0};
-    esp_wifi_ap_get_sta_list(&clientes);
+    wifi_ap_record_t router = {0};
+    int rssi = (esp_wifi_sta_get_ap_info(&router) == ESP_OK) ? router.rssi : 0;
 
-    char json[320];
+    char json[352];
     snprintf(json, sizeof(json),
              "{\"uptime_s\":%lld,\"ultimo_reinicio\":\"%s\",\"camara\":\"%s\","
              "\"camara_inicios_fallidos\":%u,\"camara_fallos_seguidos\":%u,"
-             "\"clientes_wifi\":%d,\"heap_libre\":%u}\n",
+             "\"clientes_wifi\":0,\"rssi_dbm\":%d,\"heap_libre\":%u}\n",
              (long long)(esp_timer_get_time() / 1000000),
              stream_server_razon_reinicio(),
              camera_manager_lista() ? "ok" : "error",
              camera_manager_inicios_fallidos(),
              camera_manager_fallos_seguidos(),
-             clientes.num,
+             rssi,
              (unsigned)esp_get_free_heap_size());
 
     httpd_resp_set_type(req, "application/json");
