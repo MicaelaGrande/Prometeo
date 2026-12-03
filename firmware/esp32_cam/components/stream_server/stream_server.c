@@ -8,6 +8,8 @@
 #include "esp_wifi.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "STREAM_SERVER";
 static httpd_handle_t server = NULL;          // /stream (puerto 80)
@@ -17,6 +19,11 @@ static httpd_handle_t status_server = NULL;   // /status (puerto 81)
     "multipart/x-mixed-replace;boundary=frame"
 
 #define STREAM_BOUNDARY "\r\n--frame\r\n"
+
+// Tope de imagenes por segundo del video: manda a ritmo parejo y no "lo mas rapido que
+// pueda" (menos trabajo y menos calor; el panel y la vision usan hasta 15).
+#define STREAM_FPS_MAX     15
+#define STREAM_PERIODO_US  (1000000 / STREAM_FPS_MAX)
 
 const char *stream_server_razon_reinicio(void)
 {
@@ -78,9 +85,21 @@ static esp_err_t stream_handler(httpd_req_t *req)
 
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
 
-    ESP_LOGI(TAG, "Cliente conectado al streaming");
+    ESP_LOGI(TAG, "Cliente conectado al streaming (tope %d img/s)", STREAM_FPS_MAX);
+
+    int64_t proxima_us = esp_timer_get_time();
 
     while (1) {
+        // Esperar el turno de la proxima imagen. Si la red viene atrasada no se acumulan
+        // turnos: se sigue desde ahora (sin rafagas para "recuperar").
+        int64_t ahora_us = esp_timer_get_time();
+        if (proxima_us > ahora_us) {
+            vTaskDelay(pdMS_TO_TICKS((proxima_us - ahora_us + 999) / 1000));
+        } else if (ahora_us - proxima_us > STREAM_PERIODO_US) {
+            proxima_us = ahora_us;
+        }
+        proxima_us += STREAM_PERIODO_US;
+
         camera_fb_t *frame = camera_manager_capture();
 
         if (frame == NULL) {
