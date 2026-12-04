@@ -34,10 +34,25 @@ class EstadoCamara(Node):
         self.espera_s = self.declare_parameter('espera_s', 1.5).value
         periodo_s = self.declare_parameter('periodo_s', 2.0).value
         self.pub = self.create_publisher(String, '/camara/estado', 10)
+        # La IP que usa buscar_camara (la cambia el panel o la encuentra sola): seguirla
+        self.create_subscription(String, '/camara/ip_actual', self.al_cambiar_ip, 10)
         self.respondia = None
         self.fallas = 0
         self.buscando = False
         self.create_timer(periodo_s, self.preguntar)
+
+    def al_cambiar_ip(self, msg):
+        try:
+            datos = json.loads(msg.data)
+        except ValueError:
+            return
+        ip = datos.get('ip')
+        if ip and datos.get('conectada'):
+            url = f'http://{ip}:81/status'
+            if url != self.url:
+                self.get_logger().info(f'La camara se conecto en {ip}')
+                self.url = url
+                self.fallas = 0
 
     def preguntar(self):
         try:

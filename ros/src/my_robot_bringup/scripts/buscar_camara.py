@@ -18,6 +18,13 @@ cambiar. Este programa:
      intentando para siempre con la IP vieja: se lo cierra y se vuelve a buscar.
      Lo mismo si camera_bridge se cierra solo, o si todavia no hay camara (cada 5 s).
 
+Cambio de IP en vivo (desde el panel, o a mano):
+    /camara/ip         (String)  la IP nueva, p. ej. "192.168.4.2". Se comprueba que ahi
+                                 conteste una ESP32-CAM; si es asi, se reconecta el video.
+    /camara/ip_actual  (String, JSON, cada 2 s)  {"ip": ..., "conectada": true/false,
+                                 "error": ...}  la IP en uso y por que se rechazo la ultima.
+    ros2 topic pub --once /camara/ip std_msgs/msg/String "{data: 192.168.4.2}"
+
 Para solo ver la IP, sin arrancar nada:
     ros2 run my_robot_bringup buscar_camara.py --solo-buscar
 """
@@ -30,6 +37,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -134,13 +142,87 @@ def sigue_ahi(ip, mac):
     return es_la_nuestra(ip, mac)
 
 
+# ---------- Cambio de IP en vivo (topics /camara/ip y /camara/ip_actual) ----------
+CAMBIO = threading.Event()   # se prende cuando piden otra IP: hay que reconectar
+ESTADO = {'ip': '', 'conectada': False, 'error': '', 'pedida': ''}
+CERROJO = threading.Lock()
+
+
+def ip_valida(texto):
+    """La IP (texto) si es una direccion IPv4 comun, o None."""
+    try:
+        return str(ipaddress.IPv4Address(texto.strip()))
+    except ValueError:
+        return None
+
+
+def pedir_ip(texto):
+    """Atiende un pedido de IP nueva. Devuelve '' si se acepta, o el motivo del rechazo.
+    No toca nada si la IP no es valida o ahi no contesta una ESP32-CAM."""
+    ip = ip_valida(texto)
+    if ip is None:
+        return f'"{texto.strip()}" no es una IP (ejemplo: 192.168.4.2)'
+    if not es_camara(ip, 1.5):
+        return f'en {ip} no contesta una ESP32-CAM (/status en el puerto 81)'
+    with CERROJO:
+        if ip == ESTADO['ip'] and ESTADO['conectada']:
+            return ''   # ya esta conectada ahi
+        ESTADO['pedida'] = ip
+    CAMBIO.set()
+    return ''
+
+
+def marcar(ip, conectada):
+    with CERROJO:
+        ESTADO['ip'] = ip
+        ESTADO['conectada'] = conectada
+        if conectada:
+            ESTADO['error'] = ''
+
+
+def escuchar_ros():
+    """Hilo con un nodo de ROS que recibe /camara/ip y publica /camara/ip_actual."""
+    try:
+        import rclpy
+        from std_msgs.msg import String
+    except ImportError:
+        print('[buscar_camara] Sin rclpy: no se puede cambiar la IP en vivo.', flush=True)
+        return
+    rclpy.init(args=[])
+    nodo = rclpy.create_node('buscar_camara')
+    pub = nodo.create_publisher(String, '/camara/ip_actual', 10)
+
+    def al_pedir(msg):
+        motivo = pedir_ip(msg.data)
+        with CERROJO:
+            ESTADO['error'] = motivo
+        if motivo:
+            print(f'[buscar_camara] Rechazo la IP pedida: {motivo}', flush=True)
+        else:
+            print(f'[buscar_camara] IP pedida desde el panel: {msg.data.strip()}', flush=True)
+
+    def publicar():
+        with CERROJO:
+            datos = {k: ESTADO[k] for k in ('ip', 'conectada', 'error')}
+        pub.publish(String(data=json.dumps(datos)))
+
+    nodo.create_subscription(String, '/camara/ip', al_pedir, 10)
+    nodo.create_timer(2.0, publicar)
+    try:
+        rclpy.spin(nodo)
+    except Exception:  # noqa: BLE001 (al cerrar, rclpy puede tirar cualquier cosa)
+        pass
+
+
 def correr_bridge(comando, ip, mac, fallas_max=3, cada_s=2.0):
-    """Corre camera_bridge hasta que se cierre o la camara deje de estar en `ip`."""
+    """Corre camera_bridge hasta que se cierre, la camara deje de estar en `ip`, o pidan otra IP."""
     proceso = subprocess.Popen(comando, start_new_session=True)
     fallas = 0
     try:
         while proceso.poll() is None:
-            time.sleep(cada_s)
+            if CAMBIO.wait(cada_s):   # duerme cada_s, pero se despierta si piden otra IP
+                print('[buscar_camara] Me pidieron otra IP. Reconecto.', flush=True)
+                break
             fallas = 0 if sigue_ahi(ip, mac) else fallas + 1
             if fallas >= fallas_max:
                 print(f'[buscar_camara] La camara ya no esta en {ip} (se reinicio y '
@@ -176,7 +258,16 @@ def main():
         if a.startswith('camara_mac:='):
             mac = a.split(':=', 1)[1]
 
+    if not solo_buscar:
+        threading.Thread(target=escuchar_ros, daemon=True).start()
+
     while True:
+        CAMBIO.clear()   # primero esto y despues leer el pedido: asi no se pierde ninguno
+        with CERROJO:
+            pedida, ESTADO['pedida'] = ESTADO['pedida'], ''
+        if pedida:
+            ip_preferida = pedida   # la que eligieron en el panel: se prueba primero
+        marcar(ip_preferida, False)
         print('[buscar_camara] Buscando la ESP32-CAM en la red...', flush=True)
         ip = buscar(ip_preferida, mac)
         if ip is None:
@@ -191,6 +282,7 @@ def main():
         if solo_buscar:
             return 0
         ip_preferida = ip   # si se corta, probar primero la misma
+        marcar(ip, True)
         comando = ['ros2', 'run', 'prometeo_camera_bridge', 'camera_bridge',
                    '--ros-args', '-p', f'stream_url:={url}']
         if calibracion:

@@ -192,6 +192,10 @@
     <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
     <div class="renglon" id="vision">Visión: —</div>
     <div class="renglon" id="hotspot">Hotspot: —</div>
+    <div class="fila" style="margin-top:6px"><span class="nota">IP de la cámara</span>
+      <input type="text" id="cam-ip" placeholder="192.168.4.2" inputmode="decimal" autocomplete="off" spellcheck="false">
+      <button class="boton-chico" id="cam-ip-usar">Usar</button>
+      <span class="nota" id="cam-ip-estado">—</span></div>
     <div class="fila" style="margin-top:6px"><span class="nota">Avisos</span><span class="espacio"></span>
       <button class="boton-chico" id="b-descargar">Descargar registro</button></div>
     <div class="caja-avisos"><div class="avisos" id="avisos"></div></div>
@@ -364,7 +368,7 @@ const T = {
   estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
-  deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
+  deteccion: "/vision/detections", camEstado: "/camara/estado", camIp: "/camara/ip", camIpActual: "/camara/ip_actual", monitor: "/monitor/topicos",
   relanzador: P + "/relanzador/estado", rosout: "/rosout",
   imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
 };
@@ -376,7 +380,7 @@ const TIPOS = {
   [T.frenoObst]: "std_msgs/msg/Bool", [T.imu]: "std_msgs/msg/Float32", [T.joy]: "sensor_msgs/msg/Joy",
   [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
-  [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
+  [T.camEstado]: "std_msgs/msg/String", [T.camIpActual]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
   [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
   [T.estadoMover]: "std_msgs/msg/String", [T.rosout]: "rcl_interfaces/msg/Log",
 };
@@ -385,6 +389,7 @@ const PUBLICA = {
   [T.seguridad]: "std_msgs/msg/Bool", [T.liberar]: "std_msgs/msg/Empty", [T.reiniciar]: "std_msgs/msg/Empty",
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
   [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
+  [T.camIp]: "std_msgs/msg/String",
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
 const VIVO_MS = { relanzador: 3000, selector: 3000, esp: 3000, distancias: 2000, vision: 3000, imu: 1500, imuEstado: 3000, joy: 1500, camEstado: 5000, monitor: 4000 };
@@ -462,7 +467,7 @@ function conectar() {
 const R = {   // lo ultimo que se sabe del robot
   modo: null, fuente: null, dist: null, v: 0, w: 0, estadoMot: null, frenoObst: null,
   ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
-  salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
+  salida: null, horaSalida: 0, decision: null, camEstado: null, camIp: null, vision: "", relanzador: null,
   imuEstado: null, mover: null,
 };
 let rastro = [];
@@ -509,6 +514,7 @@ function recibir(topic, msg) {
     case T.decision: R.decision = leerDecision(msg.data); pintarDecision(); break;
     case T.deteccion: mostrarVision(msg.detections || []); break;
     case T.camEstado: try { R.camEstado = JSON.parse(msg.data); } catch (e) {} break;
+    case T.camIpActual: try { R.camIp = JSON.parse(msg.data); } catch (e) {} pintarCamIp(); break;
     case T.relanzador:
       if (msg.data !== R.relanzador) anotar(`Autonomía: ${NOMBRE_RELANZADOR[msg.data] || msg.data}`,
                                             msg.data === "SE_CERRO_SOLA" ? "freno" : "");
@@ -617,6 +623,31 @@ async function vigilarCamara() {
 }
 conectarCamara();
 setInterval(vigilarCamara, 1000);
+
+// IP de la camara: se manda a /camara/ip y buscar_camara reconecta el video sin reiniciar nada.
+// Responde por /camara/ip_actual (la IP en uso y, si la rechazo, por que).
+let camIpPedida = "", camIpEditando = false, camIpAviso = "";
+function pintarCamIp() {
+  const c = R.camIp, e = $("cam-ip-estado");
+  if (!c) { e.textContent = "sin respuesta (buscar_camara.py no está corriendo)"; return; }
+  if (!camIpEditando && document.activeElement !== $("cam-ip") && c.ip) $("cam-ip").value = c.ip;
+  if (c.error) { e.innerHTML = `<b style="color:var(--bad)">${c.error}</b>`; return; }
+  if (c.conectada) e.innerHTML = `<b style="color:var(--ok)">conectada en ${c.ip}</b>`;
+  else e.innerHTML = `<b style="color:var(--warn, #e0b341)">buscando${c.ip ? " en " + c.ip : ""}…</b>`;
+  if (camIpPedida && c.conectada && c.ip === camIpPedida) { anotar(`Cámara conectada en ${c.ip}`); camIpPedida = ""; }
+}
+function usarCamIp() {
+  const ip = $("cam-ip").value.trim();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { $("cam-ip-estado").innerHTML = `<b style="color:var(--bad)">no es una IP (ej: 192.168.4.2)</b>`; return; }
+  if (!publicar(T.camIp, { data: ip })) { $("cam-ip-estado").innerHTML = `<b style="color:var(--bad)">sin conexión con el robot</b>`; return; }
+  camIpPedida = ip;
+  camIpEditando = false;
+  $("cam-ip-estado").textContent = "probando " + ip + "…";
+  anotar(`Cámara: pido la IP ${ip}`);
+}
+$("cam-ip-usar").onclick = usarCamIp;
+$("cam-ip").oninput = () => { camIpEditando = true; };
+$("cam-ip").onkeydown = ev => { if (ev.key === "Enter") usarCamIp(); ev.stopPropagation(); };
 
 // ===================== Luces de la barra =====================
 function luz(texto, estado, ayuda) { return `<span class="luz ${estado}" title="${ayuda || ""}">● ${texto}</span>`; }
