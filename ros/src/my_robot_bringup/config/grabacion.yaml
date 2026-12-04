@@ -1,0 +1,18 @@
+# Que graba grabador_recorrido en cada recorrido autonomo. Lo carga panel.launch.py.
+'/**':
+  ros__parameters:
+    dir_grabaciones: '~/prometeo_runs'
+    formato: 'mcap'          # mcap o sqlite3
+    grabar_video: false      # true: tambien la imagen anotada (pesa mucho)
+    topics_video: ['/vision/annotated/compressed']
+    # Con el namespace del robot adelante (/prometeo/...)
+    topics_ns: ['modo', 'modo_actual', 'cmd_vel', 'cmd_vel_auto', 'cmd_vel_manual',
+                'orden_enviada', 'estado_selector', 'freno_operador',
+                'distancias', 'velocidad_ruedas', 'velocidad', 'estado_motores',
+                'freno_emergencia', 'servos/estado', 'odom_laberinto',
+                'navegacion/estado_mover', 'navegacion/aviso', 'mapeo/libreta',
+                'imu/angulo', 'imu/estado', 'relanzador/estado',
+                'ultrasonido/izq', 'ultrasonido/der', 'ultrasonido/frente']
+    # Nombres fijos, sin namespace
+    topics_globales: ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',
+                      '/decision/estado', '/rosout']

@@ -5,6 +5,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, SetEn
 from launch.conditions import IfCondition
 from launch.substitutions import (EnvironmentVariable, LaunchConfiguration,
                                   PathJoinSubstitution, PythonExpression)
+from ament_index_python.packages import get_package_share_directory
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -23,6 +24,10 @@ def generate_launch_description():
         ros2 launch my_robot_bringup panel.launch.py sin_brazo:=false   (con la garra)
     Gazebo (topics sin namespace), con gazebo.launch.py ... joystick:=false:
         ros2 launch my_robot_bringup panel.launch.py ns:=/
+
+    Grabacion: cada recorrido autonomo (modo "auto" hasta "terminado") se guarda en
+    ~/prometeo_runs/<fecha_hora>/ (solo con grabar:=true; dir_grabaciones:=... para otra
+    carpeta, grabar_video:=true para sumar la imagen). Ver correr_autonomo.sh.
 
     Abrir http://localhost:8082 (o http://<ip-de-esta-compu>:8082 desde otra compu).
     Puertos: 8082 pagina, 9092 rosbridge, 8083 camara. No choca con test_motores
@@ -51,6 +56,12 @@ def generate_launch_description():
     prefijo = PythonExpression(["('/' + '", ns, "'.strip('/')) if '", ns, "'.strip('/') else ''"])
 
     arguments = [
+        DeclareLaunchArgument('grabar', default_value='false',
+                              description='true: graba cada recorrido autonomo (rosbag2)'),
+        DeclareLaunchArgument('dir_grabaciones', default_value='~/prometeo_runs',
+                              description='carpeta donde se guardan los recorridos grabados'),
+        DeclareLaunchArgument('grabar_video', default_value='false',
+                              description='true: graba tambien la imagen anotada (pesa mucho)'),
         DeclareLaunchArgument('ns', default_value='prometeo',
                               description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('web_port', default_value='8082', description='puerto de la pagina'),
@@ -206,6 +217,17 @@ def generate_launch_description():
                      'sin_brazo': ParameterValue(LaunchConfiguration('sin_brazo'), value_type=bool)}],
         output='screen')
 
+    # Graba cada recorrido autonomo (rosbag2) en dir_grabaciones. Vive aca y no en
+    # autonomia.launch.py para sobrevivir al Reiniciar y cerrar bien la grabacion en curso.
+    grabador = Node(
+        package='prometeo_navigation', executable='grabador_recorrido', name='grabador_recorrido',
+        namespace=ns,
+        parameters=[os.path.join(get_package_share_directory('my_robot_bringup'), 'config', 'grabacion.yaml'),
+                    {'ns': ns,
+                     'dir_grabaciones': LaunchConfiguration('dir_grabaciones'),
+                     'grabar_video': ParameterValue(LaunchConfiguration('grabar_video'), value_type=bool)}],
+        output='screen', condition=IfCondition(LaunchConfiguration('grabar')))
+
     # Servidor de la pagina. La raiz redirige al panel con el namespace y el puerto.
     servidor = (
         'import sys, functools, http.server as h\n'
@@ -239,5 +261,5 @@ def generate_launch_description():
     aviso_dominio = LogInfo(msg=['ROS_DOMAIN_ID = ', os.environ.get('ROS_DOMAIN_ID', '33 (por defecto: el del firmware)'),
                                  '. El agente micro-ROS tiene que usar el mismo.'])
 
-    return LaunchDescription(dominio + [aviso_dominio] + arguments + [rosbridge, web, aviso, monitor, relanzador,
+    return LaunchDescription(dominio + [aviso_dominio] + arguments + [rosbridge, web, aviso, monitor, relanzador, grabador,
                                           estado_camara, distancias] + camara + joystick)

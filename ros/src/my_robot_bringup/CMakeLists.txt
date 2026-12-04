@@ -18,4 +18,10 @@ install(
   DESTINATION lib/${PROJECT_NAME}
 )
 
+# Comando para arrancar un recorrido autonomo grabado (ros2 run my_robot_bringup correr_autonomo.sh)
+install(
+  PROGRAMS scripts/correr_autonomo.sh
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_package()

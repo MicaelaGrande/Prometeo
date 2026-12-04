@@ -38,6 +38,20 @@ Revisar datos: `ros2 node list`, `ros2 topic echo /prometeo/estado_selector`,
 Gazebo (sin robot): `cd ros && ./sim.sh` (o `./sim.sh laberinto`, `./sim.sh --mundos`).
 Con el panel: `panel.launch.py ns:=/` (ya abre la autonomía).
 
+**Grabar recorridos autónomos.** Con `panel.launch.py grabar:=true` se abre `grabador_recorrido`: cuando la llave
+pasa a `auto` empieza un rosbag2 en `~/prometeo_runs/<fecha_hora>/` y lo cierra al pasar a
+`terminado` o al apretar Reiniciar (deja también `meta.json`). Sirve arrancar con el panel, el
+joystick o:
+```bash
+ros2 run my_robot_bringup correr_autonomo.sh           # auto (y se graba si el panel tiene grabar:=true) (NS=/ en Gazebo)
+ros2 run my_robot_bringup correr_autonomo.sh --parar   # termina el recorrido
+ros2 bag info ~/prometeo_runs/<carpeta>                # ver qué quedó
+ros2 bag play ~/prometeo_runs/<carpeta>                # reproducir
+```
+Para grabar hay que arrancar con `panel.launch.py grabar:=true` (por defecto no graba). Opciones: `dir_grabaciones:=<carpeta>`, `grabar_video:=true` (suma la imagen anotada,
+pesa mucho). Los topics están en `my_robot_bringup/config/grabacion.yaml`. Es solo de la compu: no
+usa publicadores ni suscripciones de la ESP32. Hace falta `ros-jazzy-rosbag2-storage-mcap`. rosbag2 copia el QoS de cada publicador, así que también graba los best effort de la ESP32.
+
 Firmware: `cd firmware/micro_ros && idf.py build && idf.py -p /dev/ttyUSB0 flash monitor`.
 
 ---

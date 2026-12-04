@@ -35,6 +35,7 @@ setup(
             'detector_lugares = prometeo_navigation.detector_lugares:main',
             'mover = prometeo_navigation.mover:main',
             'mapeo = prometeo_navigation.mapeo:main',
+            'grabador_recorrido = prometeo_navigation.grabador_recorrido:main',
         ],
     },
 )
