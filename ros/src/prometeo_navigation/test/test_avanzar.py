@@ -226,6 +226,33 @@ def test_encoders_que_no_coinciden_con_el_frente_se_corrigen():
     assert abs(total - 20) < 4.5
 
 
+def test_eco_suelto_del_frente_despues_de_un_giro_no_mueve_la_posicion():
+    # 04/12 15:31: recien girado, el frente alternaba entre dos ecos (142 y 87) con las
+    # ruedas casi quietas: corregia 55 cm y el mapeo anotaba un lugar que no existia
+    d = Distancia(parametros(lecturas_testigo=5, correccion_max_testigo_cm=15.0))
+    total = 0.0
+    for frente in (142, 142, 87, 139, 134, 71, 59, 60, 61, 61, 60, 61):
+        total += d.paso(0.5, 0.0, float(frente))
+    assert abs(total - 6.0) < 1e-9          # solo lo de los encoders
+
+
+def test_correccion_grande_es_ruido_y_avisa_frente_dudoso():
+    d = Distancia(parametros(correccion_max_testigo_cm=15.0))
+    d.paso(0.0, 0.0, 142.0)
+    assert d.paso(0.0, 0.0, 87.0) == 0.0
+    assert 'dudoso' in d.aviso
+
+
+def test_con_mediana_sigue_corrigiendo_lo_que_si_es_real():
+    d = Distancia(parametros(lecturas_testigo=5, correccion_max_testigo_cm=15.0))
+    total, frente = 0.0, 100.0
+    for _ in range(20):          # los encoders dicen 1 por paso, el frente baja 2
+        frente -= 2
+        total += d.paso(1.0, 0.0, frente)
+    assert 'desconfiables' in d.aviso
+    assert total > 1.0 * 20 + 8
+
+
 # ===== Pared sin aviso =====
 
 def test_llega_a_la_pared_sin_aviso_y_pide_mirar_alrededor():

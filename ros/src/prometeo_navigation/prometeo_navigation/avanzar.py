@@ -68,6 +68,10 @@ class ParametrosAvance:
     max_contradicciones: int = 3               # ...salvo esto ventanas seguidas: ruedas patinando
     # Arranca a velocidad_min y llega a velocidad en esto (04/12: arrancaba muy fuerte). 0 = sin rampa
     rampa_s: float = 0.0
+    # Testigo de los encoders (Distancia). 04/12: justo despues de un giro el frente salto
+    # de 142 a 87 (dos ecos) y la posicion salto 55 cm: el mapeo creyo estar en otro lugar.
+    lecturas_testigo: int = 1                  # el frente del testigo es la mediana de esto
+    correccion_max_testigo_cm: float = math.inf  # una correccion mas grande es ruido: no corrige
 
 
 class AnchoAprendido:
@@ -191,6 +195,7 @@ class Distancia:
         self.aviso = ''
         self._tramo = None             # (frente al empezar, encoders sumados)
         self._sin_encoders = False     # True = ya aviso que no llegan
+        self._frentes = deque(maxlen=max(1, p.lecturas_testigo))
 
     def paso(self, encoders_cm, mandado_cm, frente):
         if encoders_cm is None:
@@ -204,7 +209,15 @@ class Distancia:
             self._sin_encoders = False
         if not hay_pared(frente) or frente > self.p.frente_testigo_max_cm:
             self._tramo = None
+            self._frentes.clear()
             return encoders_cm
+        # La mediana de las ultimas lecturas: un eco suelto no mueve el testigo. Recien
+        # empieza a comparar con la ventana llena (tambien despues de un giro: cada
+        # Avanzar arranca con una Distancia nueva)
+        self._frentes.append(frente)
+        if len(self._frentes) < self._frentes.maxlen:
+            return encoders_cm
+        frente = mediana(self._frentes)
         if self._tramo is None:
             self._tramo = (frente, 0.0)
             return encoders_cm
@@ -216,6 +229,10 @@ class Distancia:
             return encoders_cm
         self._tramo = (frente, 0.0)
         if abs(sumado - acercado) > self.p.tolerancia_testigo * max(abs(sumado), abs(acercado)):
+            if abs(acercado - sumado) > self.p.correccion_max_testigo_cm:
+                self.aviso = 'frente dudoso: %.0f cm contra %.0f de los encoders, no corrijo' % (
+                    acercado, sumado)
+                return encoders_cm
             self.aviso = 'encoders desconfiables: %.0f cm contra %.0f del frente' % (
                 sumado, acercado)
             return encoders_cm + (acercado - sumado)     # corrige el tramo con el frente

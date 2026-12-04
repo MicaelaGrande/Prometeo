@@ -112,6 +112,10 @@
     frente_testigo_max_cm: 200.0     # el frente sirve de testigo de los encoders si mide menos
     tramo_testigo_cm: 20.0           # cada cuanto compara encoders contra el frente
     tolerancia_testigo: 0.3          # mas de 30 % de diferencia: encoders desconfiables
+    correccion_max_testigo_cm: 15.0  # ...pero si la diferencia pasa esto es eco falso del frente: no corrige
+                                     #  (04/12: despues de un giro el frente salto 142 -> 87, la posicion
+                                     #  salto 55 cm y el mapeo anoto un lugar que no existia). El frente
+                                     #  se mira con la mediana de lecturas_mediana
     ventana_atascado_s: 2.0          # manda avanzar y en este tiempo...
     movimiento_minimo_cm: 1.0        # ...se mueve menos que esto: atascado
     encoders_seguro_cm: 10.0         # el frente no baja pero las ruedas suman esto en la ventana: se movio
