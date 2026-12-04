@@ -405,6 +405,7 @@
       <span class="luz apagado" id="e-ruedas">ruedas: sin dato</span>
       <span class="luz apagado" id="e-ancho">ancho del pasillo: —</span>
       <span class="luz apagado" id="e-orden">orden: —</span>
+      <span class="luz apagado" id="e-giro" title="+ = hacia la izquierda">giro real: —</span>
       <span class="luz apagado" id="e-mover">mover: —</span>
     </div>
     <div class="decision-caja">
@@ -537,6 +538,7 @@ const T = {
   seguridad: P + "/seguridad_habilitada", liberar: P + "/motores/liberar", reiniciar: P + "/reiniciar",
   distancias: P + "/distancias", odom: P + "/odom", aviso: P + "/navegacion/aviso", estadoMover: P + "/navegacion/estado_mover", libreta: P + "/mapeo/libreta",
   estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
+  velocidad: P + "/velocidad",
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
   lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
   deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
@@ -548,7 +550,7 @@ const TIPOS = {
   [T.orden]: "geometry_msgs/msg/Twist", [T.distancias]: "std_msgs/msg/Float32MultiArray",
   [T.odom]: "nav_msgs/msg/Odometry", [T.aviso]: "std_msgs/msg/String", [T.libreta]: "std_msgs/msg/String",
   [T.estadoMot]: "std_msgs/msg/String", [T.ruedas]: "std_msgs/msg/Float32MultiArray",
-  [T.frenoObst]: "std_msgs/msg/Bool", [T.imu]: "std_msgs/msg/Float32", [T.joy]: "sensor_msgs/msg/Joy",
+  [T.frenoObst]: "std_msgs/msg/Bool", [T.imu]: "std_msgs/msg/Float32", [T.velocidad]: "geometry_msgs/msg/Twist", [T.joy]: "sensor_msgs/msg/Joy",
   [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
   [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
@@ -646,8 +648,27 @@ const R = {   // lo ultimo que se sabe del robot
   ruedas: null, imu: null, pose: null, libreta: null, lugar: null, horaLugar: 0,
   salida: null, horaSalida: 0, decision: null, camEstado: null, vision: "", relanzador: null,
   imuEstado: null, mover: null,
+  giroImu: null, giroGrados: null, giroRuedas: 0,   // velocidad de giro real (rad/s, + = izquierda)
 };
 let rastro = [];
+
+// Velocidad de giro real con la IMU: cuanto cambio el angulo en el ultimo medio segundo.
+// Una ventana y no mensaje a mensaje: por la red los mensajes llegan amontonados y la
+// cuenta saltaria. La IMU manda al cambiar 1 grado o cada 200 ms, asi que quieto da 0.
+const GIRO_VENTANA_MS = 500, GIRO_CORTE_MS = 1500;
+const giroMuestras = [];   // [hora ms, grados acumulados sin el salto de 180 a -180]
+function medirGiroImu(grados) {
+  const ahora = Date.now();
+  const ult = giroMuestras[giroMuestras.length - 1];
+  if (ult && ahora - ult[0] > GIRO_CORTE_MS) giroMuestras.length = 0;   // hubo un corte: de nuevo
+  const prev = giroMuestras[giroMuestras.length - 1];
+  const acumulado = prev ? prev[1] + ((grados - R.giroGrados + 540) % 360 - 180) : 0;
+  R.giroGrados = grados;
+  giroMuestras.push([ahora, acumulado]);
+  while (giroMuestras.length > 2 && ahora - giroMuestras[0][0] > GIRO_VENTANA_MS) giroMuestras.shift();
+  const [t0, a0] = giroMuestras[0];
+  if (ahora - t0 >= 150) R.giroImu = (acumulado - a0) * Math.PI / 180 / ((ahora - t0) / 1000);
+}
 
 function recibir(topic, msg) {
   switch (topic) {
@@ -662,8 +683,9 @@ function recibir(topic, msg) {
       if (msg.data !== R.frenoObst && R.frenoObst !== null) anotar(msg.data ? "FRENO POR OBSTÁCULO activado" : "Freno por obstáculo liberado", msg.data ? "freno" : "");
       R.frenoObst = msg.data; break;
     case T.ruedas: R.ruedas = msg.data; break;
+    case T.velocidad: R.giroRuedas = msg.angular.z; break;
     case T.estadoMover: try { R.mover = JSON.parse(msg.data); } catch (e) {} break;
-    case T.imu: R.imu = msg.data; muestraRumbo(msg.data); break;
+    case T.imu: R.imu = msg.data; medirGiroImu(msg.data); muestraRumbo(msg.data); break;
     case T.imuEstado: try {
       const e = JSON.parse(msg.data);
       if (R.imuEstado && e.estado !== R.imuEstado.estado)
@@ -1098,6 +1120,12 @@ function dibujarRobot() {
   $("e-ancho").className = "luz " + (ancho ? "ok" : "apagado");
   $("e-orden").textContent = vivo(T.orden, 1000) ? `orden: ${R.v.toFixed(2)} m/s · ${R.w.toFixed(2)} rad/s` : "orden: —";
   $("e-orden").className = "luz " + (vivo(T.orden, 1000) ? "ok" : "apagado");
+  // Giro real: el de la IMU (lo que gira de verdad) y el que calculan las ruedas (patinan)
+  const giroImuVivo = vivo(T.imu, VIVO_MS.imu) && R.giroImu !== null, giroRuedasVivo = vivo(T.velocidad, 1000);
+  $("e-giro").textContent = !giroImuVivo && !giroRuedasVivo ? "giro real: —"
+    : "giro real: " + (giroImuVivo ? `IMU ${R.giroImu.toFixed(2)} rad/s (${(R.giroImu * 180 / Math.PI).toFixed(0)}°/s)` : "IMU —")
+      + " · " + (giroRuedasVivo ? `ruedas ${R.giroRuedas.toFixed(2)} rad/s` : "ruedas —");
+  $("e-giro").className = "luz " + (giroImuVivo || giroRuedasVivo ? "ok" : "apagado");
   // En que paso esta el mover (navegacion/estado_mover), con los nombres del codigo
   const m = moverVivo() ? R.mover : null;
   $("e-mover").textContent = !m ? "mover: no responde"

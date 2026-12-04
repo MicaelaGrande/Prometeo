@@ -15,6 +15,8 @@ install(
     scripts/camara_panel.py scripts/buscar_camara.py scripts/traccion_tuner.py
     scripts/monitor_topicos.py scripts/estado_camara.py scripts/relanzador_autonomia.py
     scripts/imu_sim.py scripts/ruedas_sim.py scripts/servidor_web.py
+    # PROVISORIOS (04/12/2026): medir factor de encoders y giro real. Borrar cuando se midio.
+    scripts/medir_avance.py scripts/medir_giro.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
