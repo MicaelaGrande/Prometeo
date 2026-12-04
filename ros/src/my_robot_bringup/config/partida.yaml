@@ -56,6 +56,9 @@
     sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
     max_sacudidas: 2
     tiempo_max_giro_s: 15.0          # presupuesto total de un giro: despues, BLOQUEADA
+    anticipo_giro_grados: 25.0       # al frenar sigue girando esto: frena ANTES (robot real 04/12: despues de un
+                                     #  giro de 90 seguia 22-35 grados, mediana 25). Es el valor del primer giro:
+                                     #  despues lo corrige solo con cada giro
     reintentos_giro: 2               # giro BLOQUEADO: lo reintenta esto; despues contesta BLOQUEADA y pide mirar alrededor
 
     # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
@@ -81,7 +84,8 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.25           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte)
+    velocidad_avance: 0.20           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte; con 0.25 las
+                                     #  ruedas llegaban a 0.46: el firmware se pasa)
     velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
                                      #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme)
     rampa_avance_s: 1.0              # arranca a velocidad_avance_min y llega a velocidad_avance en esto

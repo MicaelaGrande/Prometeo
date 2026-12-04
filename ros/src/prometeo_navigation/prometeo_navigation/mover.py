@@ -84,7 +84,7 @@ DECIMALES = (
     'tolerancia_giro_grados', 'tolerancia_aceptable_grados', 'espera_quieto_s', 'factor_suave',
     'ganancia_giro', 'giro_min', 'giro_max', 'margen_media_vuelta_grados',
     'sin_moverse_grados', 'sin_moverse_s', 'despegue_cm', 'velocidad_despegue',
-    'tiempo_max_despegue_s', 'sacudida_grados', 'tiempo_max_giro_s',
+    'tiempo_max_despegue_s', 'sacudida_grados', 'tiempo_max_giro_s', 'anticipo_giro_grados',
     # acomodarse
     'tolerancia_acomodo_cm', 'velocidad_acomodo', 'velocidad_acomodo_min',
     'paso_velocidad_acomodo', 'ganancia_acomodo', 'sin_moverse_acomodo_s',
@@ -222,7 +222,8 @@ class NodoMover(Node):
                       v['robot_largo_cm'] / 2, v['sensor_frente_adelante_cm'])
         return Conductor(geo, giro, acomodo, avance, acercar, garra,
                          v['separacion_efectiva_cm'], r(v['desvio_max_cardinal_grados']),
-                         v['reintentos_giro'], v['espera_imu_calibrando_s'])
+                         v['reintentos_giro'], v['espera_imu_calibrando_s'],
+                         anticipo_inicial=r(v['anticipo_giro_grados']))
 
     # --- lo que llega -------------------------------------------------------------
 

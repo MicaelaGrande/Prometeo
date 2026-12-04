@@ -511,3 +511,17 @@ def test_un_giro_con_la_imu_calibrando_a_mitad_termina_bien():
     correr(c, mundo, segundos=mundo.t + 30.0, hasta=lambda c: resultados(c))
     assert (7, Mover.Result.TERMINADA) in resultados(c)
     assert abs(mundo.rumbo - G(90)) <= G(5)
+
+
+def test_el_primer_giro_arranca_con_el_anticipo_de_partida():
+    # 04/12: el primer giro de cada largada se pasaba ~25 grados porque el anticipo
+    # arrancaba en 0 y recien se aprendia despues de pasarse
+    c = Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                  desvio_max_cardinal=G(20), anticipo_inicial=G(25))
+    mundo = Mundo(pared_x=30.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
+    correr(c, mundo, hasta=lambda c: c.etapa == GIRANDO)
+    assert abs(c._pieza.anticipo - G(25)) < 1e-9

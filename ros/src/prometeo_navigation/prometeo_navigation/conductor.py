@@ -83,7 +83,7 @@ class Conductor:
 
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
                  separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
-                 espera_imu_s=0.0):
+                 espera_imu_s=0.0, anticipo_inicial=0.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
@@ -101,7 +101,10 @@ class Conductor:
         self.posicion = PosicionLaberinto()
         self.ancho = AnchoAprendido(avance.lecturas_ancho, avance.variacion_ancho_cm, geo,
                                     avance.costado_max_pasillo_cm, avance.salto_ancho_cm)
-        self.anticipo = 0.0
+        # Cuanto sigue girando al frenar (rad). Arranca con lo medido en el robot real y
+        # despues lo corrige cada giro (giro.py). Antes arrancaba en 0: el primer giro de
+        # cada largada se pasaba ~25 grados (04/12)
+        self.anticipo = anticipo_inicial
         self.giro_por_empujon = 0.0    # rad que gira el empujon mas chico (giro.py)
         self.cardinal_guardado = None
         # El cardinal desde donde se cuenta el giro del pedido actual: se fija al llegar el
