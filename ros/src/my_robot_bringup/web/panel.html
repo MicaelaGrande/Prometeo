@@ -299,7 +299,7 @@
 
     <div class="card"><h2>Garra a mano</h2>
       <div class="nota" id="garra-texto">Cuando el robot llegue al cubo o al contenedor, acá aparece qué hacer. La garra la mueven ustedes; Decisión espera Listo / No pude.</div>
-      <div class="fila" style="margin-top:6px"><button id="garra-listo" disabled>Listo</button><button id="garra-nopude" disabled>No pude</button></div>
+      <div class="fila" style="margin-top:6px"><button id="garra-listo">Listo</button><button id="garra-nopude">No pude</button></div>
       <div class="nota" id="garra-bandeja" style="margin-top:4px"></div>
     </div>
 
@@ -624,16 +624,16 @@ function mostrarPedidoGarra(texto) {
   pedidoGarra = hay ? p : null;
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
-  $("garra-listo").disabled = $("garra-nopude").disabled = !hay || garraContestada === p.id;
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
 }
 function responderGarra(resultado) {
-  if (!pedidoGarra || garraContestada === pedidoGarra.id) return;
+  // Los botones estan siempre habilitados: sin pedido pendiente no se manda nada
+  if (!pedidoGarra) { anotar("Garra: no hay pedido pendiente, no se mandó nada"); return; }
+  if (garraContestada === pedidoGarra.id) { anotar("Garra: ese pedido ya estaba contestado"); return; }
   if (!publicar(T.garraRespuesta, { data: JSON.stringify({ id: pedidoGarra.id, resultado }) })) {
     anotar("No se pudo avisar a la garra: sin conexión", "freno"); return;
   }
   garraContestada = pedidoGarra.id;
-  $("garra-listo").disabled = $("garra-nopude").disabled = true;
   anotar(`Garra: ${resultado === "listo" ? "Listo" : "No pude"}`);
 }
 $("garra-listo").onclick = () => responderGarra("listo");
