@@ -42,6 +42,7 @@ SIN_IMU_S = 1.0           # la IMU manda al menos cada 200 ms: mas que esto es u
 INERCIA_S = 1.5           # despues de mandar 0, cuanto se espera para ver donde quedo
 PAUSA_S = 1.5             # entre un giro y el siguiente
 TRAMO_PAREJO = (0.3, 0.8)  # la velocidad se mide entre el 30 % y el 80 % del angulo
+ESPERA_S = 10.0           # al arrancar, cuanto espera el modo y los datos del robot
 
 
 def diferencia_grados(a, b):
@@ -182,6 +183,20 @@ class MedirGiro(Node):
         }
 
 
+class Salir(Exception):
+    """Salir temprano (falta algo) pasando igual por el cierre ordenado."""
+
+
+def esperar(condicion, segundos, que):
+    """Espera hasta que condicion() sea True. En la Jetson, con muchos nodos, ROS tarda
+    varios segundos en conectar un nodo nuevo con los demas: 1 s no alcanzaba (04/12)."""
+    fin = time.monotonic() + segundos
+    print('Esperando %s...' % que, flush=True)
+    while not condicion() and time.monotonic() < fin:
+        time.sleep(0.1)
+    return condicion()
+
+
 def main():
     rclpy.init()
     nodo = MedirGiro()
@@ -191,16 +206,20 @@ def main():
     hilo.start()
     resultados = []
     try:
-        time.sleep(1.0)        # que lleguen modo_actual y los primeros datos
         print('\n=== Giro pedido contra giro real con la IMU (PROVISORIO) ===')
         print('Velocidades %s rad/s, %.0f grados cada giro, izquierda y derecha.'
               % (nodo.giros, nodo.angulo))
+        esperar(lambda: nodo.modo is not None and nodo.hora_imu is not None and nodo.imu_estado is not None,
+                ESPERA_S, 'el modo del selector y la IMU')
+        if nodo.modo is None:
+            print('!! No recibo modo_actual: esta andando el selector? (jetson_stack.sh status). Salgo.')
+            raise Salir
         if nodo.modo != 'manual':
             print('!! El selector dice modo "%s": tiene que estar en MANUAL. Salgo.' % nodo.modo)
-            return
+            raise Salir
         if nodo.hora_imu is None:
             print('!! No llega /imu/angulo: esta prendida y conectada la ESP32? Salgo.')
-            return
+            raise Salir
         if nodo.imu_estado != 'LISTA':
             print('!! La IMU dice "%s" (no LISTA): las medidas pueden salir mal.' % nodo.imu_estado)
         input('Robot con espacio para girar. Enter para empezar (Ctrl+C corta)...')
@@ -214,6 +233,8 @@ def main():
                       % (r['imu'], math.degrees(r['imu']), r['ruedas'], r['se_paso']))
                 resultados.append(r)
                 time.sleep(PAUSA_S)
+    except Salir:
+        pass
     except (KeyboardInterrupt, EOFError):
         print('\nCortado.')
     finally:

@@ -40,6 +40,7 @@ DT_MAX_S = 0.3            # entre dos mensajes de ruedas: mas que esto es un cor
 SIN_RUEDAS_S = 1.0        # sin mensajes de ruedas por esto: frena y descarta la vuelta
 INERCIA_S = 1.5           # despues de mandar 0 sigue sumando: el robot sigue de largo
 ARRANQUE_S = 1.0          # la velocidad "de crucero" se mide despues de esto
+ESPERA_S = 10.0           # al arrancar, cuanto espera el modo y los datos del robot
 
 
 class MedirAvance(Node):
@@ -167,6 +168,20 @@ def pedir_numero(texto):
             print('  Escribi un numero (ej. 87.5) o Enter para descartar la vuelta')
 
 
+class Salir(Exception):
+    """Salir temprano (falta algo) pasando igual por el cierre ordenado."""
+
+
+def esperar(condicion, segundos, que):
+    """Espera hasta que condicion() sea True. En la Jetson, con muchos nodos, ROS tarda
+    varios segundos en conectar un nodo nuevo con los demas: 1 s no alcanzaba (04/12)."""
+    fin = time.monotonic() + segundos
+    print('Esperando %s...' % que, flush=True)
+    while not condicion() and time.monotonic() < fin:
+        time.sleep(0.1)
+    return condicion()
+
+
 def main():
     rclpy.init()
     nodo = MedirAvance()
@@ -176,15 +191,20 @@ def main():
     hilo.start()
     resultados = []
     try:
-        time.sleep(1.0)        # que lleguen modo_actual y los primeros datos
         print('\n=== Medir el factor de los encoders (PROVISORIO) ===')
         print('Velocidad %.2f m/s, frena cuando los encoders suman %.0f cm, %d vueltas.'
               % (nodo.v, nodo.distancia, nodo.vueltas))
+        esperar(lambda: nodo.modo is not None and nodo.hora_ruedas is not None, ESPERA_S,
+                'el modo del selector y los encoders')
+        if nodo.modo is None:
+            print('!! No recibo modo_actual: esta andando el selector? (jetson_stack.sh status). Salgo.')
+            raise Salir
         if nodo.modo != 'manual':
             print('!! El selector dice modo "%s": tiene que estar en MANUAL. Salgo.' % nodo.modo)
-            return
+            raise Salir
         if nodo.hora_ruedas is None:
-            print('!! No llegan datos de velocidad_ruedas: esta prendida y conectada la ESP32?')
+            print('!! No llegan datos de velocidad_ruedas: esta prendida y conectada la ESP32? Salgo.')
+            raise Salir
         for n in range(1, nodo.vueltas + 1):
             input('\nVuelta %d: pone el robot DERECHO en la marca y apreta Enter...' % n)
             r = nodo.una_vuelta()
@@ -198,6 +218,8 @@ def main():
             r['cinta'] = cinta
             r['factor'] = cinta / r['total'] if r['total'] > 0 else float('nan')
             resultados.append(r)
+    except Salir:
+        pass
     except (KeyboardInterrupt, EOFError):
         print('\nCortado.')
     finally:
