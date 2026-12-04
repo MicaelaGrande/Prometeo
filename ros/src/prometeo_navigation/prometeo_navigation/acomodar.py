@@ -272,7 +272,7 @@ class Acomodar:
         if actual is None:
             return 0.0, 0.0
         error = actual - self.objetivo_frente        # + = falta avanzar
-        if abs(error) <= self.p.tolerancia_cm:
+        if self._alcanza(actual):
             self._frentes.clear()
             return self._pasar(MIRANDO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
@@ -308,9 +308,18 @@ class Acomodar:
             return 0.0, 0.0
         if len(self._frentes) < self.p.lecturas_mediana:
             return 0.0, 0.0
-        if abs(mediana(self._frentes) - self.objetivo_frente) <= self.p.tolerancia_cm:
+        if self._alcanza(mediana(self._frentes)):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         return self._pasar(YENDO, avanzado_cm, ahora)
+
+    def _alcanza(self, frente):
+        """El frente esta a tolerancia del objetivo y, aunque la tolerancia sea grande,
+        deja girar sin tocar la pared de adelante (04/12: con tolerancia chica, como cada
+        paso mueve ~10 cm, iba y volvia; quedar unos cm corrido del medio no molesta: el
+        pasillo lo centra despues)."""
+        minimo = min(frente_minimo_para_girar(self.p, self.geo), self.objetivo_frente)
+        return (abs(frente - self.objetivo_frente) <= self.p.tolerancia_cm
+                and frente >= minimo)
 
     def _buscando_borde(self, frente, izquierda, derecha, avanzado_cm, ahora):
         if self._puerta_abierta(izquierda, derecha):

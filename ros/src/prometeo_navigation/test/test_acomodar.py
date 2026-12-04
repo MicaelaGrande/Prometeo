@@ -375,3 +375,23 @@ def test_con_frenado_nunca_se_acerca_mas_que_distancia_parar():
     a = acomodo(objetivo_frente=1.0, p=parametros_reales())   # un objetivo absurdo
     _, frente_min = correr_contando(a, pasillo)
     assert frente_min >= 3.0
+
+
+def test_tolerancia_grande_gira_donde_llego_sin_moverse():
+    """Robot real 04/12: llegaba a 9-17 cm del frente con objetivo 22 y, con tolerancia
+    5, iba y volvia 5-10 s. Con 12 gira donde llego."""
+    pasillo = PasilloConInercia(pared_x=14.25 + 12.0)    # frente en 12
+    a = acomodo(objetivo_frente=22.0, p=parametros_reales(tolerancia_cm=12.0))
+    cambios, _ = correr_contando(a, pasillo)
+    assert a.etapa == TERMINADO and a.aviso == ''
+    assert abs(pasillo.avanzado_cm) < 1.0 and cambios == 0
+
+
+def test_tolerancia_grande_nunca_acepta_menos_de_lo_que_deja_girar():
+    p = parametros(**parametros_reales(tolerancia_cm=12.0))
+    minimo = frente_minimo_para_girar(p, GEO)
+    pasillo = PasilloConInercia(pared_x=14.25 + minimo - 2.0)   # 2 cm mas cerca del minimo
+    a = acomodo(objetivo_frente=minimo, p=parametros_reales(tolerancia_cm=12.0))
+    correr_contando(a, pasillo)
+    assert a.etapa == TERMINADO
+    assert pasillo.frente() >= minimo - 0.5

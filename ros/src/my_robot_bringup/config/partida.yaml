@@ -50,7 +50,7 @@
     sin_moverse_grados: 2.0          # si manda girar y cambia menos que esto...
     sin_moverse_s: 1.5               # ...en este tiempo, esta trabado (el real a veces tarda 1-2 s en arrancar)
     despegue_cm: 3.0                 # trabado: retrocede esto y reintenta (viene de ahi: hay lugar)
-    velocidad_despegue: 0.15         # m/s hacia atras
+    velocidad_despegue: 0.10         # m/s hacia atras
     tiempo_max_despegue_s: 2.0       # si en este tiempo no logra retroceder, sigue la escalera
     max_despegues: 2
     sacudida_grados: 12.0            # sigue trabado: gira esto para el lado contrario
@@ -63,13 +63,16 @@
 
     # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
     # El radio de giro NO va aca: lo calcula el mover con robot_largo_cm y robot_ancho_cm.
-    tolerancia_acomodo_cm: 5.0       # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
+    tolerancia_acomodo_cm: 12.0      # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
                                      #  arrancar y sigue de largo; 1 cm no lo logra nunca. 04/12: con 3 cm iba y
-                                     #  volvia hasta 9 veces: el paso mas corto que puede dar ya es de ~6 cm)
+                                     #  volvia hasta 9 veces; con 5 todavia iba y volvia: cada paso mueve ~10 cm.
+                                     #  12: llega a 10-17 cm del frente con objetivo 22 y gira sin moverse.
+                                     #  Nunca acepta menos de lo que deja girar sin tocar la pared)
     frenado_acomodo_cm: 10.0         # lo que sigue de largo despues de mandar 0 (04/12: mediana 9, 1 de 4 > 11 cm): corta antes
-    espera_quieto_max_acomodo_s: 2.0  # al empezar y antes de medir, espera a quedar quieto hasta esto
-                                     #  (04/12: empezaba a enderezarse todavia rodando y se pegaba al frente)
-    velocidad_acomodo: 0.15          # m/s maxima (robot real 03/12: a 0.04 apenas se mueve, a los tirones)
+    espera_quieto_max_acomodo_s: 1.0  # al empezar y antes de medir, espera a quedar quieto hasta esto
+                                     #  (04/12: empezaba a enderezarse todavia rodando y se pegaba al frente.
+                                     #  Con 2 s esperaba siempre los 2: las ruedas tardan ~1 s en parar)
+    velocidad_acomodo: 0.10          # m/s maxima (robot real 03/12: a 0.04 apenas se mueve, a los tirones)
     velocidad_acomodo_min: 0.12      # m/s de arranque: se aprende (sube si no se mueve)
     paso_velocidad_acomodo: 0.01     # m/s que sube cada vez que no se mueve
     ganancia_acomodo: 0.01           # m/s por cm que falta
@@ -84,7 +87,7 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.20           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte; con 0.25 las
+    velocidad_avance: 0.15           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte; con 0.25 las
                                      #  ruedas llegaban a 0.46: el firmware se pasa)
     velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
                                      #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme)
