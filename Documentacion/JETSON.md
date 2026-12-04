@@ -123,6 +123,32 @@ Topics: `/vision/detections` y `/vision/annotated` (recuadros grises = lo que vi
 
 ---
 
+## 2.4 Arranque automatico y manejo de toda la pila
+
+`ros/jetson_stack.sh` (en la Jetson, fuera de los contenedores) hace los pasos de 2.1 y 2.2 y
+deja todo andando: agente micro-ROS, servidor YOLO (liberando antes el cache de RAM), el
+contenedor `prometeo` y `panel.launch.py` con la autonomia y la vision YOLO.
+
+```bash
+cd ~/Prometeo
+ros/jetson_stack.sh build      # una vez, y despues de cada git pull (colcon build en el contenedor)
+ros/jetson_stack.sh install    # una vez: restart=unless-stopped en los 3 contenedores + cron @reboot
+ros/jetson_stack.sh start      # arranca todo (es idempotente: no duplica el panel)
+ros/jetson_stack.sh status     # contenedores, YOLO, nodos (17), body (1) y modo del selector
+ros/jetson_stack.sh logs       # log del panel (ros/log/panel.log, no entra en git)
+ros/jetson_stack.sh stop       # para el panel y la autonomia (los contenedores quedan arriba)
+```
+
+- Al prender la Jetson: Docker levanta los contenedores (politica de reinicio) y 20 s despues
+  cron corre `jetson_stack.sh start`. El log del arranque queda en `~/prometeo_stack.log`.
+- El robot **no se mueve solo**: el panel arranca en MANUAL hasta que alguien lo pase a automatico.
+- `CAMARA_IP` (por defecto `192.168.4.3`), `VISION_MODE` (`yolo`/`opencv`) y `EXTRA_ARGS`
+  (p. ej. `EXTRA_ARGS="sin_brazo:=false"`) se pueden cambiar con variables de entorno. Fijar la
+  IP de la camara conviene: si no responde, el launch la busca en todas las redes de la Jetson,
+  incluida la Wi-Fi compartida con otras maquinas. Mejor reservarle la IP en el router.
+- Si cambias algo en el codigo ROS: `git pull`, `jetson_stack.sh build`, `jetson_stack.sh stop`,
+  `jetson_stack.sh start`. Si cambias `yolo_server.py`: ademas `docker restart yolo_server`.
+
 ## 3. Parametros utiles
 
 | Parametro | Donde | Para que |
