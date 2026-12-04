@@ -77,8 +77,8 @@ la GPU y el nodo de ROS le pide las detecciones por HTTP (`servidor_yolo:=...`).
 Archivos: `yolo_recognition.py` (el nodo ROS) y `yolo_detect.py` (la lógica, sin ROS, se puede
 probar con fotos sueltas).
 
-1. **YOLO detecta** cada flecha y cada cubo con su color (6 clases: `azul`, `roja`, `verde`,
-   `cubo_azul`, `cubo_rojo`, `cubo_verde`). Usa la imagen a 640 px, en CPU: ~90-100 ms por
+1. **YOLO detecta** cada flecha y cada cubo con su color (`azul`, `roja`, `verde`,
+   `cubo_azul`, `cubo_rojo`, `cubo_verde`), y la bandeja de depósito (`caja`, desde `best_v2.pt`). Usa la imagen a 640 px, en CPU: ~90-100 ms por
    imagen.
 2. **Un objeto, un color.** Si YOLO marca el mismo objeto con dos colores, queda uno solo. El
    filtro de color decide cuando la diferencia es clara; si no, gana el más seguro de YOLO. A los
@@ -91,7 +91,20 @@ probar con fotos sueltas).
 5. **Flecha que OpenCV no puede medir:** se publica igual con los puntos de YOLO, pero solo si
    YOLO está bastante seguro (`yolo.keypoint_min_confidence`, 0,65). La distancia sale del
    ultrasonido de adelante si hay lectura; si no, se estima y el largo queda vacío.
-6. **Zonas:** apagadas por defecto (ningún nodo las usa y ventanas con luz azulada parecían
+6. **Bandeja de depósito (`caja`):** hay **una sola**, en el **punto de partida** (zona verde), y
+   está pintada con 3 colores, uno por cubo (de frente: izquierda azul, medio verde, derecha
+   roja). Si YOLO marca más de una, queda solo la más segura. YOLO encuentra la bandeja y OpenCV busca **adentro
+   de su recuadro** dónde está cada color. Se publican en `/vision/detections` con `kind=box`:
+   - **la bandeja entera**, con `color` vacío: su centro en el piso (sale del borde de abajo del
+     recuadro, donde toca el piso, más medio lado de la bandeja, 30 cm);
+   - **una por cada parte que se ve**, con `color=blue|green|red`: el lugar del piso donde se suelta
+     ese cubo. Si un color no se distingue, esa parte no se publica.
+
+   Como los colores se miden, cada parte queda bien aunque la bandeja se vea de costado o de atrás.
+   Si las 3 aparecen en otro orden que azul-verde-rojo, se publican igual con la confianza a la
+   mitad. Las partes no se confunden con zonas. Solo en modo YOLO: el modo OpenCV no ve la
+   bandeja. Decisión y navegación todavía no la usan.
+7. **Zonas:** apagadas por defecto (ningún nodo las usa y ventanas con luz azulada parecían
    zonas). Se prenden con el parámetro `yolo.zones`.
 
 En el panel, los **recuadros grises** son lo que vio YOLO (con su confianza) y los **dibujos de
@@ -126,6 +139,9 @@ ros2 param set /prometeo/vision_node yolo.keypoint_min_confidence 0.7
 - Los rangos de color (`hsv.*` en `config/vision.yaml`) y la calibración son de la cámara
   anterior. Con la cámara nueva el verde se ve pálido y el cilindro negro pasa por azul:
   conviene recalibrar los dos.
+- Bandeja: confirmar con la cámara real que sus colores entran en los rangos `hsv.*` (los
+  mismos de los cubos), y que el piso verde de la zona de partida que la rodea no se mezcla con
+  su parte verde (el medio).
 - Reentrenar YOLO con fotos de la cámara del robot (a veces duda entre cubo verde y azul).
 
 ## Problemas comunes

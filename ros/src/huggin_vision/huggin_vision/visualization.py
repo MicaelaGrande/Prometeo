@@ -4,7 +4,7 @@ import numpy as np
 from geometry_msgs.msg import Point
 from visualization_msgs.msg import Marker, MarkerArray
 
-from huggin_vision.detections import ARROW, CUBE, ZONE
+from huggin_vision.detections import ARROW, BOX, CUBE, ZONE
 from huggin_vision.geometry import (
     CUBE_EDGES, cube_vertices, quaternion_to_rotation)
 
@@ -12,6 +12,15 @@ WHITE = (255, 255, 255)
 MARKER_ALPHA = 0.9
 ZONE_LINE_WIDTH = 0.01  # m
 NO_GO_COLOR = 'red'
+# RGB (0-1) of the whole deposit tray, which has no color of its own
+BOX_RGB = (1.0, 0.85, 0.0)
+BOX_PART_MARKER_SIZE = 0.05  # m, sphere where a cube is dropped
+BOX_SIZE_MARKER = 0.30  # m, the tray drawn in RViz
+
+
+def detection_rgb(detection, colors):
+    """RGB (0-1) to draw a detection; the whole tray has no color."""
+    return colors.get(detection.color, BOX_RGB)
 
 
 def draw_outlined_text(img, text, org, scale=0.45):
@@ -34,6 +43,9 @@ def label_lines(detection):
     if detection.kind == ARROW:
         return [f'{name} {detection.direction} {detection.length_class}',
                 f'x={x:+.2f} y={y:+.2f}']
+    if detection.kind == BOX:
+        partial = ' (partial)' if detection.partial else ''
+        return [f'{name.strip()}{partial}', f'x={x:+.2f} y={y:+.2f}']
     extra = ' NO-GO' if detection.color == NO_GO_COLOR else ''
     partial = ' (partial)' if detection.partial else ''
     return [f'{name}{extra}{partial}', f'x={x:+.2f} y={y:+.2f}']
@@ -59,7 +71,8 @@ def annotate_frame(frame, detections, camera_matrix, cube_size, colors):
     """Return a copy of frame (BGR) with every detection drawn on it."""
     out = frame.copy()
     for detection in detections:
-        bgr = tuple(int(255 * c) for c in colors[detection.color][::-1])
+        bgr = tuple(int(255 * c)
+                    for c in detection_rgb(detection, colors)[::-1])
         if detection.kind == CUBE:
             left, top = _draw_cube(out, detection, camera_matrix,
                                    cube_size, bgr)
@@ -112,8 +125,17 @@ def make_markers(detections, frame_id, stamp, cube_size, colors):
     clear.action = Marker.DELETEALL
     markers.markers.append(clear)
     for i, d in enumerate(detections):
-        rgb = colors[d.color]
-        if d.kind == CUBE:
+        rgb = detection_rgb(d, colors)
+        if d.kind == BOX:
+            m = _marker(d.kind, i, Marker.CUBE if not d.color
+                        else Marker.SPHERE, frame_id, stamp, rgb)
+            _set_position(m, d.position)
+            if d.color:   # a part: where that cube is dropped
+                m.scale.x = m.scale.y = m.scale.z = BOX_PART_MARKER_SIZE
+            else:         # the whole tray, flat on the floor
+                m.scale.x = m.scale.y = BOX_SIZE_MARKER
+                m.scale.z = 0.01
+        elif d.kind == CUBE:
             m = _marker(d.kind, i, Marker.CUBE, frame_id, stamp, rgb)
             _set_position(m, d.position)
             (m.pose.orientation.x, m.pose.orientation.y,

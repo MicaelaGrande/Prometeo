@@ -6,11 +6,12 @@ import numpy as np
 CUBE = 'cube'
 ARROW = 'arrow'
 ZONE = 'zone'
+BOX = 'box'  # deposit tray (YOLO class 'caja'), see yolo_detect.box_from_yolo
 
 
 @dataclass
 class Detection:
-    """A cube, arrow or zone, with its pose in the floor (output) frame.
+    """A cube, arrow, zone or tray (box), with its pose in the floor (output) frame.
 
     angle, polygon and the optional fields mean what they do in
     huggin_vision_msgs/Detection; the image-space ones are for drawing.

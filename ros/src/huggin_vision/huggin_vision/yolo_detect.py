@@ -12,6 +12,9 @@
   keypoints (arrow_from_keypoints).
 - OpenCV never adds a cube or arrow YOLO did not see. Zones are not in the
   model; detect_zones finds them in the color masks, if wanted.
+- The deposit tray (class 'caja') has three colored parts, one per cube
+  color. YOLO finds the tray; the color masks inside its box tell where each
+  part is (box_from_yolo).
 
 No ROS here, so it can be tested with plain images.
 """
@@ -23,7 +26,7 @@ import numpy as np
 
 from huggin_vision.arrow import angle_to_dir, class_from_length
 from huggin_vision.blobs import MIN_ARROW_CONFIDENCE, detect_arrow, detect_cube
-from huggin_vision.detections import ARROW, CUBE, Detection
+from huggin_vision.detections import ARROW, BOX, CUBE, Detection
 from huggin_vision.zone import detect_zone
 
 # Model class name -> (kind, color). Names of the trained model (best.pt)
@@ -34,6 +37,7 @@ CLASS_MAP = {
     'cubo_azul': (CUBE, 'blue'),
     'cubo_rojo': (CUBE, 'red'),
     'cubo_verde': (CUBE, 'green'),
+    'caja': (BOX, ''),   # deposit tray: no color of its own, see box_from_yolo
 }
 # Keypoints of the arrow classes, in model order (checked against the
 # OpenCV axis on real camera images: keypoint 0 is the tip)
@@ -60,6 +64,15 @@ COLOR_FILL_RATIO = 2.0
 MIN_COLOR_FILL = 0.05
 # A box this close (pixels) to the image edge holds a cut arrow
 BORDER_MARGIN = 2
+
+# Deposit tray (class 'caja'), 30 x 30 cm in the regulations
+BOX_SIZE = 0.30  # m
+# Its colored parts from left to right, seen from the front: each cube goes
+# on the part of its color
+BOX_ORDER = ('blue', 'green', 'red')
+# The parts seen in another order (from behind, or a mistake): the tray and
+# its parts are still published, with the confidence times this
+BOX_WRONG_ORDER_FACTOR = 0.5
 
 
 @dataclass
@@ -308,7 +321,9 @@ def detect_zones(color, mask, camera, config, boxes):
 
     A blob whose center is inside a YOLO box of the same color is the
     object YOLO saw (a nearby arrow can be as big as a zone), so it is
-    not tried as a zone.
+    not tried as a zone. Neither is a blob lying inside a tray box: it is
+    a colored part of the tray (the zone around the tray is bigger than the
+    tray box, so it is still found).
     """
     contours, _ = cv2.findContours(
         mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -321,7 +336,121 @@ def detect_zones(color, mask, camera, config, boxes):
         if any(b.color == color and b.box[0] <= cx <= b.box[2]
                and b.box[1] <= cy <= b.box[3] for b in boxes):
             continue
+        if any(b.kind == BOX and inside_box((x, y, x + w, y + h), b.box)
+               for b in boxes):
+            continue
         zone = detect_zone(color, contour, camera, mask.shape, config.zone)
         if zone is not None:
             found.append(zone)
     return found
+
+
+def _floor_point(camera, u, v):
+    """Floor point of pixel (u, v), or None if it does not reach the floor."""
+    point = camera.pixel_to_floor_plane(u, v)
+    if point is None or not np.all(np.isfinite(point)):
+        return None
+    return point
+
+
+def _floor_centroid(contour, camera):
+    """Center on the floor of a blob lying on it, or None.
+
+    The outline is projected to the floor and its area center taken there:
+    the center of the blob in the image would be too near, because the far
+    half of a floor patch looks smaller.
+    """
+    hull = cv2.convexHull(contour).reshape(-1, 2)
+    points = [_floor_point(camera, u, v) for u, v in hull]
+    if len(points) < 3 or any(p is None for p in points):
+        return None
+    xy = np.array([p[:2] for p in points])
+    x, y = xy[:, 0], xy[:, 1]
+    cross = x * np.roll(y, -1) - np.roll(x, -1) * y
+    area = cross.sum() / 2
+    if abs(area) < 1e-9:
+        return None
+    cx = ((x + np.roll(x, -1)) * cross).sum() / (6 * area)
+    cy = ((y + np.roll(y, -1)) * cross).sum() / (6 * area)
+    return np.array([cx, cy, 0.0])
+
+
+def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE):
+    """Return the whole tray and one detection per colored part seen.
+
+    [] if the tray YOLO found does not reach the floor.
+    - Whole tray (color ''): the bottom edge of the box is where the tray
+      touches the floor; its center is size / 2 further from the camera.
+      polygon is that front edge.
+    - Each part (BOX_ORDER colors): the biggest blob of that color inside
+      the box, not enlarged (so the floor zone around the tray, the green
+      start zone, is cut at the box). Its center on the floor is where
+      that cube is dropped.
+      A color too small or missing is left out.
+    Measuring the colors, and not cutting the box in thirds, keeps each
+    part right also when the tray is seen from a side or from behind.
+    """
+    x1, y1, x2, y2 = yolo.box
+    front = _floor_point(camera, (x1 + x2) / 2, y2)
+    if front is None:
+        return []
+    away = front - camera.translation
+    away[2] = 0.0
+    distance = float(np.linalg.norm(away))
+    if distance < 1e-6:
+        return []
+    partial = box_at_border(yolo.box, shape)
+    edge = [_floor_point(camera, x, y2) for x in (x1, x2)]
+    rectangle = np.array([[[x1, y1]], [[x2, y1]], [[x2, y2]], [[x1, y2]]],
+                         dtype=np.int32)
+    tray = Detection(
+        kind=BOX, color='', position=front + away / distance * size / 2,
+        polygon=[tuple(map(float, p)) for p in edge]
+        if all(p is not None for p in edge) else [],
+        confidence=yolo.confidence, partial=partial, contour=rectangle)
+
+    box_area = max((x2 - x1) * (y2 - y1), 1.0)
+    parts, columns = [], []
+    for color in BOX_ORDER:
+        if color not in masks:
+            continue
+        contour = blob_in_box(masks[color], yolo.box, padding=0.0)
+        if contour is None \
+                or cv2.contourArea(contour) < MIN_COLOR_FILL * box_area:
+            continue
+        moments = cv2.moments(contour)
+        if moments['m00'] <= 0:
+            continue
+        u = moments['m10'] / moments['m00']
+        point = _floor_centroid(contour, camera)
+        if point is None:
+            continue
+        parts.append(Detection(
+            kind=BOX, color=color, position=point,
+            confidence=yolo.confidence, partial=partial, contour=contour))
+        columns.append(u)
+    if columns != sorted(columns):
+        for detection in [tray] + parts:
+            detection.confidence *= BOX_WRONG_ORDER_FACTOR
+    return [tray] + parts
+
+
+def inside_box(rect, box, padding=BOX_PADDING):
+    """Whether rect (x1, y1, x2, y2) lies within box enlarged by padding."""
+    x1, y1, x2, y2 = box
+    pad_x, pad_y = padding * (x2 - x1), padding * (y2 - y1)
+    return (rect[0] >= x1 - pad_x and rect[1] >= y1 - pad_y
+            and rect[2] <= x2 + pad_x and rect[3] <= y2 + pad_y)
+
+
+def one_tray(boxes):
+    """Keep only the surest tray box: the field has a single deposit tray.
+
+    Another 'caja' YOLO finds elsewhere is a mistake (overlapping ones are
+    already merged by merge_same_object). Other boxes are left as they are.
+    """
+    trays = [b for b in boxes if b.kind == BOX]
+    if len(trays) < 2:
+        return boxes
+    best = max(trays, key=lambda b: b.confidence)
+    return [b for b in boxes if b.kind != BOX or b is best]

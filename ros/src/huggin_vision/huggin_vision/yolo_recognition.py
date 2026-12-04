@@ -19,11 +19,13 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 
+from huggin_vision.detections import BOX
 from huggin_vision.object_recognition import VisionNode
 from huggin_vision.segmentation import color_masks, preprocess
 from huggin_vision.yolo_detect import (
-    BOX_PADDING, KEYPOINT_ONLY_MIN_CONFIDENCE, boxes_from_records,
-    detect_zones, measure_box, merge_same_object, yolo_boxes)
+    BOX_PADDING, KEYPOINT_ONLY_MIN_CONFIDENCE, box_from_yolo,
+    boxes_from_records, detect_zones, measure_box, merge_same_object,
+    one_tray, yolo_boxes)
 
 YOLO_CONFIDENCE = 0.40  # boxes below this are dropped by YOLO itself
 YOLO_IMGSZ = 640  # input size of the network (the frame is 640x480)
@@ -119,12 +121,17 @@ class YoloVisionNode(VisionNode):
                             self._param('saturation_margin')) \
             if boxes or self._param('yolo.zones') else {}
 
-        boxes = merge_same_object(boxes, masks)
+        boxes = one_tray(merge_same_object(boxes, masks))
         config = self._detector_config()
         padding = self._param('yolo.box_padding')
         detections = []
         for box in boxes:
             try:
+                if box.kind == BOX:
+                    # The tray and its colored parts, from every mask
+                    detections += box_from_yolo(box, masks, camera,
+                                                frame.shape)
+                    continue
                 detection = measure_box(
                     box, masks[box.color], camera, config, padding,
                     self._param('yolo.keypoint_min_confidence'))
