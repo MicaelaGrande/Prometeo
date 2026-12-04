@@ -6,6 +6,8 @@
 La raiz ("/") redirige a <pagina> con lo que el panel necesita saber: el puerto de
 rosbridge (ws), el namespace (ns), el puerto del video (cam) y las unidades que
 arrancaron (u=nav,camara,...): asi el panel sabe que pestanas tienen algo andando.
+Ademas, "/v1" abre panel.html y "/v2" abre panel_v2.html con esos mismos datos: los dos
+paneles se pueden abrir desde cualquier compu de la red (http://<ip>:<puerto>/v2).
 No escribe nada en la terminal por cada pedido: es lo mas liviano posible.
 """
 
@@ -16,11 +18,14 @@ import sys
 
 class Manejador(http.server.SimpleHTTPRequestHandler):
     redireccion = '/'
+    atajos = {}   # '/v1' -> '/panel.html?ws=...'
 
     def do_GET(self):
-        if self.path.split('?')[0] in ('', '/', '/index.html'):
+        ruta = self.path.split('?')[0]
+        destino = self.redireccion if ruta in ('', '/', '/index.html') else self.atajos.get(ruta.rstrip('/'))
+        if destino:
             self.send_response(302)
-            self.send_header('Location', self.redireccion)
+            self.send_header('Location', destino)
             self.end_headers()
         else:
             super().do_GET()
@@ -39,7 +44,9 @@ def main():
         sys.exit(__doc__)
     puerto, carpeta, ws, ns, cam, pagina = sys.argv[1:7]
     unidades = sys.argv[7] if len(sys.argv) > 7 else ''
-    Manejador.redireccion = f'/{pagina}?ws={ws}&ns={ns}&cam={cam}&u={unidades}'
+    datos = f'ws={ws}&ns={ns}&cam={cam}&u={unidades}'
+    Manejador.redireccion = f'/{pagina}?{datos}'
+    Manejador.atajos = {'/v1': f'/panel.html?{datos}', '/v2': f'/panel_v2.html?{datos}'}
     try:
         http.server.ThreadingHTTPServer(
             ('', int(puerto)), functools.partial(Manejador, directory=carpeta)).serve_forever()

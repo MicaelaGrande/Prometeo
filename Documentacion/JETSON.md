@@ -141,6 +141,11 @@ ros/jetson_stack.sh stop       # para el panel y la autonomia (los contenedores 
 
 - Al prender la Jetson: Docker levanta los contenedores (politica de reinicio) y 20 s despues
   cron corre `jetson_stack.sh start`. El log del arranque queda en `~/prometeo_stack.log`.
+- **Los dos paneles, desde cualquier compu de la red** (mismo servidor, mismos nodos):
+  `http://<ip-de-la-jetson>:8082/v1` es el panel de una pantalla (`/` tambien lo abre) y
+  `http://<ip-de-la-jetson>:8082/v2` el de pestanas. Cada uno tiene un link al otro arriba a
+  la derecha. Usan los puertos 8082 (pagina), 9092 (rosbridge) y 8083 (video): tienen que estar
+  abiertos hacia la Jetson. La IP de la camara se cambia en vivo desde el panel v1.
 - El robot **no se mueve solo**: el panel arranca en MANUAL hasta que alguien lo pase a automatico.
 - `CAMARA_IP` (por defecto `192.168.4.3`), `VISION_MODE` (`yolo`/`opencv`) y `EXTRA_ARGS`
   (p. ej. `EXTRA_ARGS="sin_brazo:=false"`) se pueden cambiar con variables de entorno. Fijar la

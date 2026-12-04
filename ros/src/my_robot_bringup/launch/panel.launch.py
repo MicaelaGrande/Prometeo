@@ -30,6 +30,8 @@ def generate_launch_description():
     carpeta, grabar_video:=true para sumar la imagen). Ver correr_autonomo.sh.
 
     Abrir http://localhost:8082 (o http://<ip-de-esta-compu>:8082 desde otra compu).
+    Hay dos paneles con los mismos nodos: /v1 (panel.html, una pantalla) y /v2 (panel_v2.html,
+    con pestanas). "/" abre el v1. Cada uno tiene un link al otro arriba a la derecha.
     Puertos: 8082 pagina, 9092 rosbridge, 8083 camara. No choca con test_motores
     (8081/9091) ni con el dashboard (8080/9090).
 
@@ -229,26 +231,16 @@ def generate_launch_description():
                      'grabar_video': ParameterValue(LaunchConfiguration('grabar_video'), value_type=bool)}],
         output='screen', condition=IfCondition(LaunchConfiguration('grabar')))
 
-    # Servidor de la pagina. La raiz redirige al panel con el namespace y el puerto.
-    servidor = (
-        'import sys, functools, http.server as h\n'
-        'class H(h.SimpleHTTPRequestHandler):\n'
-        '    def do_GET(self):\n'
-        '        if self.path.split("?")[0] in ("", "/", "/index.html"):\n'
-        '            self.send_response(302)\n'
-        '            self.send_header("Location", "/panel.html?ws=" + sys.argv[3] + "&ns=" + sys.argv[4] + "&cam=" + sys.argv[5])\n'
-        '            self.end_headers()\n'
-        '        else:\n'
-        '            super().do_GET()\n'
-        'try:\n'
-        '    h.test(HandlerClass=functools.partial(H, directory=sys.argv[2]), port=int(sys.argv[1]))\n'
-        'except OSError as e:\n'
-        '    print(f"[web] No pude usar el puerto {sys.argv[1]} ({e}). Hay otro panel andando? "\n'
-        '          "Cerrarlo, o usar web_port:=<otro>.", flush=True)\n'
-    )
-    web = ExecuteProcess(
-        cmd=['python3', '-c', servidor, LaunchConfiguration('web_port'), web_dir,
-             LaunchConfiguration('ws_port'), ns, LaunchConfiguration('cam_port')],
+    # Servidor de la pagina (el mismo de panel_v2.launch.py). La raiz abre panel.html;
+    # /v1 y /v2 abren cada panel. Escucha en todas las interfaces: se entra por IP.
+    unidades = PythonExpression([
+        "'nav,monitor' + (',joystick' if '", LaunchConfiguration('joystick'), "' == 'true' else '')"
+        " + (',camara' + (',vision' if '", LaunchConfiguration('vision'), "' == 'true' else '')"
+        " if '", LaunchConfiguration('camara'), "' == 'true' else '')"])
+    web = Node(
+        package='my_robot_bringup', executable='servidor_web.py', name='servidor_web',
+        arguments=[LaunchConfiguration('web_port'), web_dir, LaunchConfiguration('ws_port'), ns,
+                   LaunchConfiguration('cam_port'), 'panel.html', unidades],
         output='screen',
     )
 
