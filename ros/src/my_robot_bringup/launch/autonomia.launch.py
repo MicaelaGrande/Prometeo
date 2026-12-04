@@ -3,6 +3,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import UnlessCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -20,6 +21,8 @@ def generate_launch_description():
       - mover:            atiende /mover (avanzar, girar) y publica cmd_vel_auto
       - mapeo:            la libreta, y Exploracion cuando no hay flecha
       - nodo_decision:    elige la salida con las flechas (Natasha)
+      - garra_manual:     (con sin_brazo:=false) atiende /brazo: espera los botones
+                          Listo / No pude del panel, la garra la mueven los operadores
       - selector_modo:    la llave MANUAL -> AUTO -> TERMINADO (de una sola via). Deja
                           pasar el panel y el joystick en MANUAL y cmd_vel_auto en AUTO.
 
@@ -53,7 +56,8 @@ def generate_launch_description():
         DeclareLaunchArgument('ns', default_value='prometeo',
                               description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('sin_brazo', default_value='true',
-                              description='true: Decision hace de cuenta que agarro el cubo'),
+                              description='true: Decision hace de cuenta que agarro el cubo. '
+                                          'false: garra a mano (garra_manual + botones del panel)'),
     ]
 
     nodos = [
@@ -77,6 +81,10 @@ def generate_launch_description():
                  ('/prometeo/freno_operador', [prefijo, '/freno_operador']),
              ],
              output='screen'),
+        # Garra a mano: atiende /brazo y espera los botones Listo / No pude del panel
+        Node(package='prometeo_decision', executable='garra_manual',
+             parameters=[reloj, partida], output='screen',
+             condition=UnlessCondition(LaunchConfiguration('sin_brazo'))),
     ]
 
     # El selector con la llave (venia de panel.launch.py). Esta aca porque la llave tiene

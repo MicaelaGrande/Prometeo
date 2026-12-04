@@ -34,6 +34,7 @@ setup(
         'console_scripts': [
             'nodo_decision = prometeo_decision.nodo_decision:main',
             'navegacion_falsa = prometeo_decision.navegacion_falsa:main',
+            'garra_manual = prometeo_decision.garra_manual:main',
         ],
     },
 )

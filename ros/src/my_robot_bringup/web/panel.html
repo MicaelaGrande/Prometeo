@@ -298,9 +298,9 @@
     </div>
 
     <div class="card"><h2>Garra a mano</h2>
-      <div class="nota" id="garra-texto">Cuando el robot llegue al cubo o al contenedor, acá aparece qué hacer.</div>
+      <div class="nota" id="garra-texto">Cuando el robot llegue al cubo o al contenedor, acá aparece qué hacer. La garra la mueven ustedes; Decisión espera Listo / No pude.</div>
       <div class="fila" style="margin-top:6px"><button id="garra-listo" disabled>Listo</button><button id="garra-nopude" disabled>No pude</button></div>
-      <div class="nota" style="margin-top:4px">Falta el nodo que atiende /brazo (garra_manual). Por ahora los botones no hacen nada.</div>
+      <div class="nota" id="garra-bandeja" style="margin-top:4px"></div>
     </div>
 
     <div class="card"><h2>ESP32</h2>
@@ -373,7 +373,8 @@ const T = {
   estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
   velocidad: P + "/velocidad",
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
-  lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado",
+  lugar: "/navegacion/lugar", salida: "/navegacion/salida_tomada", decision: "/decision/estado", bandeja: "/decision/bandeja",
+  garraPedido: "/garra/pedido", garraRespuesta: "/garra/respuesta",
   deteccion: "/vision/detections", camEstado: "/camara/estado", camIp: "/camara/ip", camIpActual: "/camara/ip_actual", monitor: "/monitor/topicos",
   relanzador: P + "/relanzador/estado", rosout: "/rosout",
   imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
@@ -385,7 +386,7 @@ const TIPOS = {
   [T.estadoMot]: "std_msgs/msg/String", [T.ruedas]: "std_msgs/msg/Float32MultiArray",
   [T.frenoObst]: "std_msgs/msg/Bool", [T.imu]: "std_msgs/msg/Float32", [T.velocidad]: "geometry_msgs/msg/Twist", [T.joy]: "sensor_msgs/msg/Joy",
   [T.lugar]: "prometeo_interfaces/msg/Lugar", [T.salida]: "std_msgs/msg/String",
-  [T.decision]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
+  [T.decision]: "std_msgs/msg/String", [T.bandeja]: "prometeo_interfaces/msg/Bandeja", [T.garraPedido]: "std_msgs/msg/String", [T.deteccion]: "huggin_vision_msgs/msg/DetectionArray",
   [T.camEstado]: "std_msgs/msg/String", [T.camIpActual]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
   [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
   [T.estadoMover]: "std_msgs/msg/String", [T.rosout]: "rcl_interfaces/msg/Log",
@@ -394,7 +395,7 @@ const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
   [T.seguridad]: "std_msgs/msg/Bool", [T.liberar]: "std_msgs/msg/Empty", [T.reiniciar]: "std_msgs/msg/Empty",
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
-  [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
+  [T.garraRespuesta]: "std_msgs/msg/String", [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
   [T.camIp]: "std_msgs/msg/String",
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
@@ -530,6 +531,8 @@ function recibir(topic, msg) {
     case T.lugar:
       R.lugar = msg; R.horaLugar = Date.now();
       anotar(`Lugar: ${msg.tipo} [${msg.salidas.join(", ")}]`); break;
+    case T.garraPedido: mostrarPedidoGarra(msg.data); break;
+    case T.bandeja: mostrarBandeja(msg); break;
     case T.salida: R.salida = msg.data; R.horaSalida = Date.now(); anotar(`Toma la salida: ${msg.data}`); break;
     case T.aviso: {
       const ayuda = /^\s*AYUDA/i.test(msg.data);
@@ -608,8 +611,44 @@ function pintarDecision() {
   $("decision").textContent = textoDecision() + (faltan.length ? ` · faltan ${faltan.join(", ")}` : "");
 }
 
+// ===================== Garra a mano =====================
+// garra_manual publica en /garra/pedido que hay que hacer (lo repite cada segundo).
+// Los operadores mueven la garra y contestan con Listo / No pude en /garra/respuesta.
+let pedidoGarra = null, garraContestada = null;   // pedido pendiente / id ya contestado
+const TEXTO_GARRA_LIBRE = "Cuando el robot llegue al cubo o a la bandeja, acá aparece qué hacer.";
+function mostrarPedidoGarra(texto) {
+  let p; try { p = JSON.parse(texto); } catch (e) { return; }
+  const hay = !!p.accion;
+  const nuevo = hay && (!pedidoGarra || pedidoGarra.id !== p.id);
+  if (!hay && pedidoGarra && garraContestada !== pedidoGarra.id) anotar("Garra: nadie contestó a tiempo, cuenta como No pude", "freno");
+  pedidoGarra = hay ? p : null;
+  $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
+  $("garra-texto").style.fontWeight = hay ? "bold" : "";
+  $("garra-listo").disabled = $("garra-nopude").disabled = !hay || garraContestada === p.id;
+  if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
+}
+function responderGarra(resultado) {
+  if (!pedidoGarra || garraContestada === pedidoGarra.id) return;
+  if (!publicar(T.garraRespuesta, { data: JSON.stringify({ id: pedidoGarra.id, resultado }) })) {
+    anotar("No se pudo avisar a la garra: sin conexión", "freno"); return;
+  }
+  garraContestada = pedidoGarra.id;
+  $("garra-listo").disabled = $("garra-nopude").disabled = true;
+  anotar(`Garra: ${resultado === "listo" ? "Listo" : "No pude"}`);
+}
+$("garra-listo").onclick = () => responderGarra("listo");
+$("garra-nopude").onclick = () => responderGarra("no_pude");
+// /decision/bandeja: donde ve Decision la parte de la bandeja del cubo que lleva
+function mostrarBandeja(msg) {
+  const cm = v => Math.round(Math.abs(v) * 100);
+  const costado = Math.abs(msg.y) < 0.03 ? "derecho adelante" : `${cm(msg.y)} cm a la ${msg.y > 0 ? "izquierda" : "derecha"}`;
+  $("garra-bandeja").textContent = `Bandeja: ve la parte ${msg.lado.toUpperCase()} (${COLOR[msg.color] || msg.color}) a ${cm(msg.x)} cm, ${costado}`;
+  R.horaBandeja = Date.now();
+}
+setInterval(() => { if (R.horaBandeja && Date.now() - R.horaBandeja > 2000) { $("garra-bandeja").textContent = ""; R.horaBandeja = 0; } }, 1000);
+
 // ===================== Vision =====================
-const KIND = { cube: "cubo", arrow: "flecha", zone: "zona" };
+const KIND = { cube: "cubo", arrow: "flecha", zone: "zona", box: "bandeja" };
 const DIRECCION = { left: "←", right: "→", up: "↑", down: "↓", forward: "↑" };
 function mostrarVision(dets) {
   const texto = dets.map(d => `${KIND[d.kind] || d.kind} ${COLOR[d.color] || d.color}${d.direction ? " " + (DIRECCION[d.direction] || d.direction) : ""} (${(d.confidence * 100).toFixed(0)}%)`).join(" · ");

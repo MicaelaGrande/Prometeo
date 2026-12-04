@@ -16,6 +16,9 @@
 #     igual sigue con el proximo color.
 #   - Si no hay flecha de su color, o no se entiende hacia donde apunta,
 #     decide Exploracion.
+#   - Mientras vuelve con el cubo (y mientras esperan que lo suelten), busca en la
+#     bandeja de deposito la parte de su color y le avisa a Navegacion donde esta
+#     (ver_bandeja), para que acomode el robot frente a ella.
 #
 # Es Python comun, sin nodos de ROS, asi se puede probar sin robot y sin simulador.
 # Solo usa las constantes de prometeo_interfaces (hay que compilarlo y hacer
@@ -30,7 +33,7 @@ from typing import Optional
 # (Lugar.msg y Mover.action). Aca se usan esas constantes: asi navegacion y
 # Decision no pueden escribirlos distinto.
 from prometeo_interfaces.action import Mover
-from prometeo_interfaces.msg import Lugar
+from prometeo_interfaces.msg import Bandeja, Lugar
 
 # --- Estados ---------------------------------------------------------------
 # En que parte de la mision esta el robot.
@@ -56,6 +59,17 @@ ORDEN_DE_COLORES = [ROJO, VERDE, AZUL]
 # --- Tipos de deteccion (campo kind de Detection.msg) ----------------------
 FLECHA = 'arrow'
 CUBO = 'cube'
+BANDEJA = 'box'   # la bandeja de deposito (color '' = la bandeja entera)
+
+# --- La bandeja de deposito --------------------------------------------------
+# Hay una sola, en el punto de partida, pintada de 3 colores. Vista de frente:
+# azul a la izquierda, verde en el medio y rojo a la derecha. Cada cubo se suelta
+# en la parte de su color.
+LADO_EN_LA_BANDEJA = {
+    AZUL: Bandeja.IZQUIERDA,
+    VERDE: Bandeja.MEDIO,
+    ROJO: Bandeja.DERECHA,
+}
 
 # --- Tipos de lugar (los avisa Navegacion alta por /navegacion/lugar) ------
 CURVA = Lugar.CURVA
@@ -87,6 +101,14 @@ MINIMO_FLECHA = 2
 # y va hacia el cubo), y en la competencia el fondo azul parecia un cubo azul.
 IMAGENES_CUBO = 5
 MINIMO_CUBO = 4
+
+# Parte de la bandeja: al menos 3 de las ultimas 5. Equivocarse no es tan grave
+# (Navegacion solo se acomoda), pero un reflejo no deberia moverla.
+IMAGENES_BANDEJA = 5
+MINIMO_BANDEJA = 3
+# Una parte de la bandeja mas lejos que esto (metros) no se cree: la bandeja
+# mide 30 cm y vision no la ve bien tan lejos.
+DISTANCIA_MAX_BANDEJA = 2.0
 
 # --- Distancia creible de un cubo (metros) ---------------------------------
 # La camara no mide la distancia: la adivina por el tamaño, suponiendo que
@@ -131,6 +153,17 @@ class Orden:
     # Solo para IR_A_SALIDA: el largo de la flecha ('close', 'normal' o 'far').
     # No sirve para elegir; Navegacion alta lo usa para anticipar la proxima curva.
     length_class: Optional[str] = None
+
+
+@dataclass
+class ParteDeBandeja:
+    """Donde ve la camara la parte de la bandeja del color del cubo que lleva."""
+
+    color: str        # el del cubo: red, green o blue
+    lado: str         # en que parte de la bandeja esta: izquierda, medio o derecha
+    x: float          # metros hacia adelante del robot
+    y: float          # metros hacia la izquierda (negativo = a la derecha)
+    confianza: float  # la de la camara
 
 
 def clave(d):
@@ -179,6 +212,9 @@ class Decision:
         # Las claves de lo que se vio en las ultimas imagenes. Guarda las que
         # hacen falta para el filtro mas largo y tira la mas vieja sola.
         self.ultimas = deque(maxlen=max(IMAGENES_FLECHA, imagenes_cubo))
+        # En cuales de las ultimas imagenes vio la parte de la bandeja de su color
+        # (True o False por imagen), para el filtro de ver_bandeja.
+        self.bandeja_vista = deque(maxlen=IMAGENES_BANDEJA)
         # Cuantas veces intento agarrar el cubo que tiene adelante.
         self.intentos = 0
         # Cuantas veces intento soltar el cubo en el deposito.
@@ -296,6 +332,40 @@ class Decision:
 
         return None
 
+    def ver_bandeja(self, detecciones):
+        """Busca en la bandeja de deposito la parte del color del cubo que lleva.
+
+        Solo mientras vuelve con el cubo (VOLVIENDO) o espera que lo suelten
+        (SOLTANDO). Mira las detecciones de la bandeja (kind 'box') de su color,
+        confiables, adelante del robot y a menos de DISTANCIA_MAX_BANDEJA. Si hay
+        varias, se queda con la mas confiable.
+
+        Devuelve una ParteDeBandeja si la vio en al menos MINIMO_BANDEJA de las
+        ultimas IMAGENES_BANDEJA imagenes (incluida esta), o None si no.
+        """
+        if self.estado not in (VOLVIENDO, SOLTANDO) or self.color_actual is None:
+            return None
+
+        candidatas = [
+            d for d in detecciones
+            if d.kind == BANDEJA and d.color == self.color_actual
+            and d.confidence >= self.confianza_minima
+            and d.pose.position.x > 0
+            and math.hypot(d.pose.position.x, d.pose.position.y) <= DISTANCIA_MAX_BANDEJA
+        ]
+        self.bandeja_vista.append(bool(candidatas))
+        if not candidatas or sum(self.bandeja_vista) < MINIMO_BANDEJA:
+            return None
+
+        mejor = max(candidatas, key=lambda d: d.confidence)
+        return ParteDeBandeja(
+            color=self.color_actual,
+            lado=LADO_EN_LA_BANDEJA[self.color_actual],
+            x=mejor.pose.position.x,
+            y=mejor.pose.position.y,
+            confianza=mejor.confidence,
+        )
+
     # -----------------------------------------------------------------------
     # Lo que llega de Navegacion alta
     # -----------------------------------------------------------------------
@@ -392,6 +462,7 @@ class Decision:
             return None
 
         self.estado = VOLVIENDO
+        self.bandeja_vista.clear()   # la bandeja se empieza a buscar de cero
         return Orden(VOLVER)
 
     def cubo_no_agarrado(self):
@@ -432,6 +503,7 @@ class Decision:
         self.color_actual = None
         self.flecha_pendiente = None
         self.ultimas.clear()
+        self.bandeja_vista.clear()
         self.intentos = 0
         self.ignorar_cubos = False
         if not self.cubos_faltantes:
@@ -491,6 +563,7 @@ class Decision:
         self.color_actual = None
         self.flecha_pendiente = None
         self.ultimas.clear()  # el color nuevo empieza a contar de cero
+        self.bandeja_vista.clear()
         self.ignorar_cubos = False
         self.intentos = 0
         self.intentos_soltar = 0

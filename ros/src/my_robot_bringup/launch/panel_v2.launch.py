@@ -98,8 +98,9 @@ def generate_launch_description():
         DeclareLaunchArgument('cam_port', default_value='8083', description='puerto del video'),
         DeclareLaunchArgument('navegacion', default_value='true',
                               description='la autonomia (detector, mover, mapeo, Decision, llave)'),
-        DeclareLaunchArgument('sin_brazo', default_value='true',
-                              description='true: Decision hace de cuenta que agarro el cubo'),
+        DeclareLaunchArgument('sin_brazo', default_value='false',
+                              description='false: garra a mano (botones Listo / No pude). '
+                                          'true: Decision hace de cuenta que agarro el cubo'),
         DeclareLaunchArgument('joystick', default_value='true', description='el joystick Xbox'),
         DeclareLaunchArgument('camara', default_value='true', description='la ESP32-CAM'),
         DeclareLaunchArgument('vision', default_value='true',

@@ -88,10 +88,18 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
   rosbridge, la cámara, visión, el joystick y el monitor no se reinician. El panel muestra
   la luz "Autonomía" (verde corriendo, amarilla reiniciando, roja si se cerró sola).
   Se lanza todo con `panel.launch.py` (ya no hace falta `autonomia.launch.py` aparte).
-- [ ] **`garra_manual.py`**: un nodo que atiende la acción `/brazo` (AGARRAR / SOLTAR →
-  LISTO / FALLO) y espera los botones Listo / No pude del panel. Si no contestan en 20 s,
-  cuenta como No pude. Se lanza con `sin_brazo:=false`. Micaela dijo que capaz lo escribe ella.
-  Después activar los botones de la garra en el panel (hoy están desactivados).
+- [x] **`garra_manual.py`** (hecho 04/12, Natasha, en `prometeo_decision`): atiende la acción
+  `/brazo` (AGARRAR / SOLTAR → LISTO / FALLO) y espera los botones Listo / No pude del panel
+  (`/garra/pedido` y `/garra/respuesta`, los dos JSON). Si no contestan en `tiempo_max_brazo_s`
+  (ahora 60 s), cuenta como No pude. Lo lanza `autonomia.launch.py` con `sin_brazo:=false`,
+  que ahora es el valor por defecto de `panel.launch.py` y `panel_v2.launch.py` (la garra nunca
+  va a ser autónoma). Los botones de los dos paneles ya están conectados. Falta probarlo con el
+  robot. Al soltar, el panel dice en qué parte de la bandeja (azul izquierda, verde medio, rojo
+  derecha).
+- [ ] **Usar `/decision/bandeja`** (`prometeo_interfaces/msg/Bandeja.msg`, Natasha 04/12): mientras
+  vuelve con el cubo y mientras esperan que lo suelten, Decisión publica dónde ve la parte de la
+  bandeja de su color (`lado` y `x`, `y` en metros). Navegación lo puede usar para acomodar el
+  robot frente a esa parte antes de soltar.
 - [ ] **Chequeo antes de largar**: cada nodo avisa que está vivo, el panel lo muestra y la
   llave no deja pasar a AUTO si falta alguno.
 - [ ] Sacar `pedido_operador` y `freno_operador` de `gazebo.launch.py` y `autonomia.launch.py`

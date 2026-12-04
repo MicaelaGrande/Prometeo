@@ -20,8 +20,8 @@ def generate_launch_description():
     quedarian todos los nodos repetidos.
 
     Robot real (firmware de navegacion_bajo, topics en /prometeo):
-        ros2 launch my_robot_bringup panel.launch.py
-        ros2 launch my_robot_bringup panel.launch.py sin_brazo:=false   (con la garra)
+        ros2 launch my_robot_bringup panel.launch.py   (garra a mano: botones Listo / No pude)
+        ros2 launch my_robot_bringup panel.launch.py sin_brazo:=true    (sin operadores: hace de cuenta)
     Gazebo (topics sin namespace), con gazebo.launch.py ... joystick:=false:
         ros2 launch my_robot_bringup panel.launch.py ns:=/
 
@@ -68,9 +68,10 @@ def generate_launch_description():
                               description="namespace del robot: 'prometeo' (real) o '/' (Gazebo, sin namespace)"),
         DeclareLaunchArgument('web_port', default_value='8082', description='puerto de la pagina'),
         DeclareLaunchArgument('ws_port', default_value='9092', description='puerto de rosbridge'),
-        DeclareLaunchArgument('sin_brazo', default_value='true',
-                              description='true: Decision hace de cuenta que agarro el cubo '
-                                          '(se lo pasa a autonomia.launch.py)'),
+        DeclareLaunchArgument('sin_brazo', default_value='false',
+                              description='false: garra a mano, Decision espera los botones '
+                                          'Listo / No pude (garra_manual). true: hace de cuenta '
+                                          'que agarra y suelta (se lo pasa a autonomia.launch.py)'),
         DeclareLaunchArgument('joystick', default_value='true',
                               description='arrancar el joystick Xbox'),
         DeclareLaunchArgument('camara', default_value='true',

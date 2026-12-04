@@ -11,6 +11,7 @@ from prometeo_decision.logica import (
     DERECHA, Decision, EXPLORAR, IR_A_SALIDA, IZQUIERDA, ADELANTE,
     MAXIMO_DE_INTENTOS, RETOMAR, SEGUIR, SIGUIENDO, TERMINADO, VOLVER, VOLVIENDO,
     VOLVIENDO_SIN_CUBO, SOLTANDO, SOLTAR, MAXIMO_DE_INTENTOS_SOLTAR,
+    LADO_EN_LA_BANDEJA,
 )
 
 
@@ -697,3 +698,109 @@ def test_despues_de_soltar_los_intentos_empiezan_de_cero():
 
     assert d.intentos == 1
     assert d.intentos_soltar == 0
+
+
+# --- 12. La bandeja de deposito: avisarle a Navegacion donde esta su color ----
+# La bandeja esta en la partida, pintada de 3 colores: de frente, azul a la
+# izquierda, verde en el medio y rojo a la derecha.
+
+def parte_de_bandeja(color, confianza=0.9, x=0.5, y=0.0):
+    # Una parte de color de la bandeja, como la publica vision (kind 'box').
+    # color '' = la bandeja entera.
+    return SimpleNamespace(kind='box', color=color, direction='', length_class='',
+                           confidence=confianza,
+                           pose=SimpleNamespace(position=SimpleNamespace(x=x, y=y)))
+
+
+def bandeja_completa(x=0.5):
+    """La bandeja vista de frente: la entera y sus 3 partes."""
+    return [parte_de_bandeja(''), parte_de_bandeja('blue', x=x, y=0.10),
+            parte_de_bandeja('green', x=x, y=0.0), parte_de_bandeja('red', x=x, y=-0.10)]
+
+
+def ver_bandeja_varias(d, detecciones, veces=3):
+    parte = None
+    for _ in range(veces):
+        parte = d.ver_bandeja(detecciones)
+    return parte
+
+
+def test_volviendo_avisa_donde_esta_la_parte_de_su_color():
+    d = volviendo_con_el_cubo_rojo()
+    parte = ver_bandeja_varias(d, bandeja_completa())
+
+    assert parte.color == 'red'
+    assert parte.lado == 'derecha'
+    assert (parte.x, parte.y) == (0.5, -0.10)
+
+
+def test_cada_color_tiene_su_lado_fijo():
+    assert LADO_EN_LA_BANDEJA == {'blue': 'izquierda', 'green': 'medio', 'red': 'derecha'}
+
+
+def test_la_bandeja_se_cree_recien_repetida():
+    d = volviendo_con_el_cubo_rojo()
+    assert d.ver_bandeja(bandeja_completa()) is None   # 1 de 3: todavia no
+    assert d.ver_bandeja(bandeja_completa()) is None   # 2 de 3
+    assert d.ver_bandeja(bandeja_completa()) is not None
+
+
+def test_si_no_ve_su_color_no_avisa():
+    d = volviendo_con_el_cubo_rojo()
+    sin_rojo = [p for p in bandeja_completa() if p.color != 'red']
+    assert ver_bandeja_varias(d, sin_rojo, veces=5) is None
+
+
+def test_una_parte_dudosa_no_cuenta():
+    d = volviendo_con_el_cubo_rojo()
+    assert ver_bandeja_varias(d, [parte_de_bandeja('red', confianza=0.3)]) is None
+
+
+def test_una_parte_lejisimos_o_atras_no_cuenta():
+    d = volviendo_con_el_cubo_rojo()
+    assert ver_bandeja_varias(d, [parte_de_bandeja('red', x=2.5)]) is None
+    assert ver_bandeja_varias(d, [parte_de_bandeja('red', x=-0.3)]) is None
+
+
+def test_si_hay_dos_se_queda_con_la_mas_confiable():
+    d = volviendo_con_el_cubo_rojo()
+    dos = [parte_de_bandeja('red', confianza=0.7, y=0.3),
+           parte_de_bandeja('red', confianza=0.95, y=-0.1)]
+    assert ver_bandeja_varias(d, dos).y == -0.1
+
+
+def test_esperando_que_lo_suelten_sigue_avisando():
+    d = volviendo_con_el_cubo_rojo()
+    d.llegue_al_deposito()
+    assert d.estado == SOLTANDO
+    assert ver_bandeja_varias(d, bandeja_completa()).lado == 'derecha'
+
+
+def test_buscando_o_siguiendo_flechas_no_mira_la_bandeja():
+    d = Decision()
+    assert ver_bandeja_varias(d, bandeja_completa()) is None   # buscando color
+    ver_varias(d, [flecha('red')])
+    assert ver_bandeja_varias(d, bandeja_completa()) is None   # siguiendo
+
+
+def test_con_el_proximo_color_avisa_el_lado_nuevo_y_cuenta_de_cero():
+    d = volviendo_con_el_cubo_rojo()
+    ver_bandeja_varias(d, bandeja_completa())
+    d.llegue_al_deposito()
+    d.cubo_soltado()
+
+    # Ahora el verde: va a buscarlo, lo agarra y vuelve
+    ver_varias(d, [flecha('green')])
+    ver_varias(d, [cubo('green')])
+    d.llegue_al_cubo()
+    d.cubo_agarrado()
+    assert d.ver_bandeja(bandeja_completa()) is None   # empieza de cero
+    assert ver_bandeja_varias(d, bandeja_completa()).lado == 'medio'
+
+
+def test_la_bandeja_no_cambia_lo_que_decide():
+    """Ver la bandeja mientras sigue flechas no frena ni desvia al robot."""
+    d = Decision()
+    ver_varias(d, [flecha('red')])
+    orden = ver_varias(d, bandeja_completa())
+    assert orden is None and d.estado == SIGUIENDO

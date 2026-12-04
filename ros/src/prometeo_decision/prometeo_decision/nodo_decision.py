@@ -24,8 +24,13 @@
 #                        con cubo, al terminar -> logica.llegue_al_deposito() -> soltar
 #   /brazo               accion: agarrar o soltar el cubo (Brazo.action). Contesta
 #                        listo o fallo. Si no contesta en tiempo_max_brazo_s, es fallo.
-#                        Con sin_brazo:=true (por defecto) no se usa: hace de cuenta
-#                        que agarra y suelta enseguida.
+#                        La atiende garra_manual: la garra la mueven los operadores
+#                        y avisan con los botones Listo / No pude del panel.
+#                        Con sin_brazo:=true no se usa: hace de cuenta que agarra y
+#                        suelta enseguida (para probar sin operadores, por ejemplo en Gazebo).
+#   /decision/bandeja    mientras vuelve con el cubo y mientras esperan que lo suelten:
+#                        donde ve la parte de la bandeja de su color (Bandeja.msg),
+#                        para que Navegacion acomode el robot frente a ella.
 #   /decision/explorar   timbre para que Exploracion elija por donde ir
 #   /decision/retomar    timbre: abandono el color, Navegacion vuelve al ultimo lugar
 #   /prometeo/seguridad_habilitada  false = modo recoger (sin freno) para acercarse al cubo
@@ -43,7 +48,7 @@ from std_msgs.msg import Bool, Empty, String
 
 from huggin_vision_msgs.msg import DetectionArray
 from prometeo_interfaces.action import Brazo, Mover, Volver
-from prometeo_interfaces.msg import Lugar, Modo
+from prometeo_interfaces.msg import Bandeja, Lugar, Modo
 
 from prometeo_decision.logica import (
     ACERCARSE, AGARRAR, DISTANCIA_MAX_CUBO, DISTANCIA_MIN_CUBO, Decision, EXPLORAR,
@@ -57,8 +62,9 @@ class NodoDecision(Node):
     def __init__(self):
         super().__init__('decision')
 
-        # Mientras no este el brazo, hace de cuenta que agarra y suelta el cubo
-        # enseguida. Con el brazo (o brazo_falso): --ros-args -p sin_brazo:=false
+        # sin_brazo:=true hace de cuenta que agarra y suelta el cubo enseguida (para
+        # probar sin operadores). En el robot real va en false: la garra la mueven
+        # los operadores y avisan por /brazo (garra_manual) con los botones del panel.
         self.sin_brazo = self.declare_parameter('sin_brazo', True).value
         confianza = self.declare_parameter('confianza_minima', 0.6).value
         # Filtro del cubo: lo tiene que ver en minimo_cubo de las ultimas
@@ -134,6 +140,8 @@ class NodoDecision(Node):
         self.pub_retomar = self.create_publisher(Empty, '/decision/retomar', 10)
         self.pub_seguridad = self.create_publisher(Bool, topic_seguridad, 10)
         self.pub_estado = self.create_publisher(String, '/decision/estado', 10)
+        # Donde esta la parte de la bandeja de su color (para Navegacion)
+        self.pub_bandeja = self.create_publisher(Bandeja, '/decision/bandeja', 10)
         # Para pedirle a la llave que termine la ronda (PEDIR_PARAR)
         self.pub_modo = self.create_publisher(String, '/prometeo/modo', 10)
         self.mover = ActionClient(self, Mover, '/mover')
@@ -166,6 +174,18 @@ class NodoDecision(Node):
         if not self.puede_decidir():
             return
         self.hacer(self.logica.ver(msg.detections))
+        parte = self.logica.ver_bandeja(msg.detections)
+        if parte is not None:
+            self.publicar_bandeja(msg.header, parte)
+
+    def publicar_bandeja(self, header, parte):
+        """Le avisa a Navegacion donde ve la parte de la bandeja de su color."""
+        aviso = Bandeja()
+        aviso.header = header
+        aviso.color, aviso.lado = parte.color, parte.lado
+        aviso.x, aviso.y = float(parte.x), float(parte.y)
+        aviso.confianza = float(parte.confianza)
+        self.pub_bandeja.publish(aviso)
 
     def al_llegar_a_lugar(self, msg):
         if not self.puede_decidir():
