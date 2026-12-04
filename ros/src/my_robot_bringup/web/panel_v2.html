@@ -68,6 +68,10 @@
   .cam .sin { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
               background: repeating-linear-gradient(45deg,#1b2130,#1b2130 10px,#1f2636 10px,#1f2636 20px); }
   .cam.grande { position: fixed; inset: 20px; z-index: 20; aspect-ratio: auto; cursor: zoom-out; box-shadow: 0 0 0 100vmax #000c; }
+  .cam-servo { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .cam-servo input[type=range] { flex: 1; min-width: 60px; }
+  .cam-servo b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .cam-servo.error b { color: #e5534b; }
   .z-camara { display: flex; flex-direction: column; }
   /* los avisos llenan el lugar libre y se scrollean adentro: la caja de afuera ocupa el
      espacio y la lista va "flotando" adentro, asi no estira la fila por mas avisos que haya */
@@ -505,6 +509,14 @@
   <div class="card" id="cam-card"><h2>Cámara <span class="espacio"></span>
       <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>T</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
     <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
+    <div class="cam-servo" title="Servo conectado a la ESP32-CAM (GPIO 14)">
+      <span class="nota">Servo ESP32-CAM</span>
+      <button data-sv="-10">−</button>
+      <input type="range" id="sv-r" min="0" max="180" step="1" value="90">
+      <button data-sv="10">+</button>
+      <button id="sv-c" title="Centrar (90°)">⌖</button>
+      <b id="sv-v">90°</b>
+    </div>
   </div>
 </div>
 
@@ -1540,6 +1552,33 @@ setInterval(() => {
   $("cam-ang").textContent = camAngulo.toFixed(0) + "°";
   publicar(T.camara, { data: camAngulo });
 }, CAM_TICK_MS);
+
+// Servo de la ESP32-CAM (GPIO 14): posicion absoluta 0-180. Va por camara_panel
+// (http://<compu>:8083/servo?angulo=N), que se lo pasa a la placa. Es otro servo que el de T / R.
+const CAM_SERVO = CAM_URL.replace(/\/stream$/, "/servo");
+let svEnviando = false, svPendiente = null;
+function svAngulo(v) { return Math.min(180, Math.max(0, Math.round(v))); }
+async function svEnviar(grados) {
+  if (!U.has("camara")) return;
+  if (svEnviando) { svPendiente = grados; return; }   // de a una orden: la ultima gana
+  svEnviando = true;
+  const caja = document.querySelector(".cam-servo");
+  try {
+    const r = await fetch(`${CAM_SERVO}?angulo=${grados}`, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error(r.status);
+    caja.classList.remove("error");
+  } catch (e) { caja.classList.add("error"); anotar("Servo de la ESP32-CAM: sin respuesta"); }
+  svEnviando = false;
+  if (svPendiente !== null) { const g = svPendiente; svPendiente = null; svEnviar(g); }
+}
+function svPonerValor(v) { $("sv-r").value = v; $("sv-v").textContent = v + "°"; }
+$("sv-r").oninput = () => { const g = svAngulo($("sv-r").value); svPonerValor(g); svEnviar(g); };
+document.querySelectorAll("[data-sv]").forEach(b => b.onclick = () => {
+  const g = svAngulo(+$("sv-r").value + +b.dataset.sv); svPonerValor(g); svEnviar(g); });
+$("sv-c").onclick = () => { svPonerValor(90); svEnviar(90); };
+// Al abrir la pagina, mostrar donde esta el servo de verdad (no suponer 90)
+if (U.has("camara")) fetch(CAM_SERVO, { cache: "no-store", signal: AbortSignal.timeout(3000) })
+  .then(r => r.json()).then(j => { if (Number.isFinite(j.angulo)) svPonerValor(svAngulo(j.angulo)); }).catch(() => {});
 
 // ===================== Brazo (control a mano) =====================
 // /brazo/cmd = [base, hombro, codo, pinza] en grados. Se mandan SIEMPRE los 4 valores.

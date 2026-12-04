@@ -9,11 +9,21 @@ sirve como video MJPEG (una seguidilla de fotos JPEG) en:
 
 El panel la muestra con un <img>, sin rosbridge: mandar fotos por rosbridge seria
 muy pesado.
+
+Tambien le pasa a la ESP32-CAM la orden del servo de la camara (el navegador no llega
+directo a la placa: otra red / otra IP):
+
+    http://<ip-de-esta-compu>:8083/servo?angulo=120   -> http://<ip-camara>:81/servo?angulo=120
+
+La IP de la camara la sigue de /camara/ip_actual (la publica buscar_camara.py).
 """
 
 import json
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -24,6 +34,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from std_msgs.msg import String
 
 
 class CamaraPanel(Node):
@@ -32,7 +43,7 @@ class CamaraPanel(Node):
         super().__init__('camara_panel')
         p = {nombre: self.declare_parameter(nombre, valor).value for nombre, valor in [
             ('topic_vision', '/vision/annotated'), ('topic_camara', '/camera/image_raw'),
-            ('puerto', 8083), ('ancho', 480), ('fps', 15.0), ('calidad_jpeg', 70)]}
+            ('puerto', 8083), ('camara_ip', '192.168.4.1'), ('ancho', 480), ('fps', 15.0), ('calidad_jpeg', 70)]}
         self.p = p
         self.bridge = CvBridge()
         self.candado = threading.Lock()   # la imagen la escribe ROS y la lee el servidor web
@@ -49,10 +60,33 @@ class CamaraPanel(Node):
             self.create_subscription(Image, p['topic_vision'], self.imagen_vision, qos)
             self.create_subscription(Image, p['topic_camara'], self.imagen_camara, qos)
 
+        self.ip_camara = p['camara_ip']
+        self.create_subscription(String, '/camara/ip_actual', self.al_cambiar_ip, 10)
+
         servidor = ThreadingHTTPServer(('0.0.0.0', p['puerto']), self.manejador())
         servidor.daemon_threads = True
         threading.Thread(target=servidor.serve_forever, daemon=True).start()
         self.get_logger().info(f'Camara del panel en http://localhost:{p["puerto"]}/stream')
+
+    def al_cambiar_ip(self, mensaje):
+        try:
+            datos = json.loads(mensaje.data)
+        except ValueError:
+            return
+        if datos.get('ip') and datos.get('conectada'):
+            self.ip_camara = datos['ip']
+
+    def mover_servo(self, angulo):
+        """Manda el angulo (0-180) al servo de la ESP32-CAM. Devuelve (codigo http, dict)."""
+        url = f'http://{self.ip_camara}:81/servo'
+        if angulo is not None:
+            url += '?' + urllib.parse.urlencode({'angulo': angulo})
+        try:
+            with urllib.request.urlopen(url, timeout=2.0) as r:
+                return 200, json.loads(r.read().decode())
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            self.get_logger().warn(f'Servo de la camara ({url}): {error}', throttle_duration_sec=5.0)
+            return 502, {'error': 'la camara no responde'}
 
     def imagen_vision(self, mensaje):
         self.hora_vision = time.monotonic()
@@ -107,6 +141,25 @@ class CamaraPanel(Node):
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.send_header('Access-Control-Allow-Origin', '*')   # el panel esta en otro puerto
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(cuerpo)))
+                    self.end_headers()
+                    self.wfile.write(cuerpo)
+                    return
+                if self.path.startswith('/servo'):
+                    consulta = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                    angulo = None
+                    if 'angulo' in consulta:
+                        try:
+                            angulo = max(0, min(180, int(float(consulta['angulo'][0]))))
+                        except ValueError:
+                            self.send_error(400, 'angulo invalido')
+                            return
+                    codigo, cuerpo = nodo.mover_servo(angulo)
+                    cuerpo = json.dumps(cuerpo).encode()
+                    self.send_response(codigo)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Access-Control-Allow-Origin', '*')
                     self.send_header('Cache-Control', 'no-store')
                     self.send_header('Content-Length', str(len(cuerpo)))
                     self.end_headers()

@@ -1,8 +1,10 @@
 
 #include "stream_server.h"
 #include "camera_manager.h"
+#include "servo_camara.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -52,20 +54,52 @@ static esp_err_t status_handler(httpd_req_t *req)
     wifi_ap_record_t router = {0};
     int rssi = (esp_wifi_sta_get_ap_info(&router) == ESP_OK) ? router.rssi : 0;
 
-    char json[352];
+    char json[384];
     snprintf(json, sizeof(json),
              "{\"uptime_s\":%lld,\"ultimo_reinicio\":\"%s\",\"camara\":\"%s\","
              "\"camara_inicios_fallidos\":%u,\"camara_fallos_seguidos\":%u,"
-             "\"clientes_wifi\":0,\"rssi_dbm\":%d,\"heap_libre\":%u}\n",
+             "\"clientes_wifi\":0,\"rssi_dbm\":%d,\"heap_libre\":%u,\"servo\":%d}\n",
              (long long)(esp_timer_get_time() / 1000000),
              stream_server_razon_reinicio(),
              camera_manager_lista() ? "ok" : "error",
              camera_manager_inicios_fallidos(),
              camera_manager_fallos_seguidos(),
              rssi,
-             (unsigned)esp_get_free_heap_size());
+             (unsigned)esp_get_free_heap_size(),
+             servo_camara_get());
 
     httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, json);
+}
+
+// Servo de la camara:
+//   curl "http://<ip-de-la-camara>:81/servo?angulo=120"   mueve a 120 grados (0-180)
+//   curl  http://<ip-de-la-camara>:81/servo               solo informa el ultimo angulo pedido
+// Siempre contesta {"angulo":N}. Va en el puerto 81 para que ande mientras se mira el video.
+static esp_err_t servo_handler(httpd_req_t *req)
+{
+    char query[48];
+    char valor[12];
+
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "angulo", valor, sizeof(valor)) == ESP_OK) {
+        char *fin = NULL;
+        long grados = strtol(valor, &fin, 10);
+
+        if (fin == valor || *fin != '\0') {
+            httpd_resp_set_status(req, "400 Bad Request");
+            return httpd_resp_sendstr(req, "angulo invalido (entero 0-180)\n");
+        }
+        if (servo_camara_set((int)grados) != ESP_OK) {
+            httpd_resp_set_status(req, "503 Service Unavailable");
+            return httpd_resp_sendstr(req, "servo no disponible\n");
+        }
+    }
+
+    char json[32];
+    snprintf(json, sizeof(json), "{\"angulo\":%d}\n", servo_camara_get());
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     return httpd_resp_sendstr(req, json);
 }
 
@@ -211,9 +245,17 @@ esp_err_t stream_server_start(void)
         .user_ctx = NULL
     };
 
+    httpd_uri_t servo_uri = {
+        .uri = "/servo",
+        .method = HTTP_GET,
+        .handler = servo_handler,
+        .user_ctx = NULL
+    };
+
     if (httpd_start(&status_server, &cfg_status) == ESP_OK &&
-        httpd_register_uri_handler(status_server, &status_uri) == ESP_OK) {
-        ESP_LOGI(TAG, "Estado disponible en el puerto 81: /status");
+        httpd_register_uri_handler(status_server, &status_uri) == ESP_OK &&
+        httpd_register_uri_handler(status_server, &servo_uri) == ESP_OK) {
+        ESP_LOGI(TAG, "Estado y servo disponibles en el puerto 81: /status, /servo");
     } else {
         ESP_LOGW(TAG, "No se pudo iniciar /status (el video sigue funcionando)");
     }

@@ -8,6 +8,7 @@
 #include "camera_manager.h"
 #include "wifi_manager.h"
 #include "stream_server.h"
+#include "servo_camara.h"
 
 static const char *TAG = "PROMETEO";
 
@@ -128,6 +129,11 @@ void app_main(void)
         return;
     } else if (err != ESP_OK) {
         reiniciar_en("Error iniciando el Wi-Fi", 3);
+    }
+
+    // Servo en home (90 grados). Si falla, el video sigue: solo no hay servo
+    if (servo_camara_init() != ESP_OK) {
+        ESP_LOGW(TAG, "No se pudo iniciar el servo (el video sigue funcionando)");
     }
 
     // 2. Servidor de video y de estado (la camara puede no estar lista todavia: /stream
