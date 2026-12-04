@@ -63,7 +63,7 @@
     tolerancia_acomodo_cm: 5.0       # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
                                      #  arrancar y sigue de largo; 1 cm no lo logra nunca. 04/12: con 3 cm iba y
                                      #  volvia hasta 9 veces: el paso mas corto que puede dar ya es de ~6 cm)
-    frenado_acomodo_cm: 8.0          # lo que sigue de largo despues de mandar 0 (04/12: 8-11 cm): corta antes
+    frenado_acomodo_cm: 10.0         # lo que sigue de largo despues de mandar 0 (04/12: mediana 9, 1 de 4 > 11 cm): corta antes
     espera_quieto_max_acomodo_s: 2.0  # al empezar y antes de medir, espera a quedar quieto hasta esto
                                      #  (04/12: empezaba a enderezarse todavia rodando y se pegaba al frente)
     velocidad_acomodo: 0.15          # m/s maxima (robot real 03/12: a 0.04 apenas se mueve, a los tirones)
