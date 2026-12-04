@@ -60,8 +60,12 @@
 
     # --- Acomodarse en el punto de giro (lo usa: mover.py, con acomodar.py) ------
     # El radio de giro NO va aca: lo calcula el mover con robot_largo_cm y robot_ancho_cm.
-    tolerancia_acomodo_cm: 3.0       # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
-                                     #  arrancar y sigue de largo; 1 cm no lo logra nunca)
+    tolerancia_acomodo_cm: 5.0       # a lo largo del pasillo, +- esto alcanza (robot real 03/12: tarda ~0.7 s en
+                                     #  arrancar y sigue de largo; 1 cm no lo logra nunca. 04/12: con 3 cm iba y
+                                     #  volvia hasta 9 veces: el paso mas corto que puede dar ya es de ~6 cm)
+    frenado_acomodo_cm: 8.0          # lo que sigue de largo despues de mandar 0 (04/12: 8-11 cm): corta antes
+    espera_quieto_max_acomodo_s: 2.0  # al empezar y antes de medir, espera a quedar quieto hasta esto
+                                     #  (04/12: empezaba a enderezarse todavia rodando y se pegaba al frente)
     velocidad_acomodo: 0.15          # m/s maxima (robot real 03/12: a 0.04 apenas se mueve, a los tirones)
     velocidad_acomodo_min: 0.12      # m/s de arranque: se aprende (sube si no se mueve)
     paso_velocidad_acomodo: 0.01     # m/s que sube cada vez que no se mueve
@@ -77,10 +81,11 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.30           # m/s por el pasillo
+    velocidad_avance: 0.25           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte)
     velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
                                      #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme)
-    frenar_sin_ancho_cm: 40.0        # sin ancho aprendido, empieza a frenar con el frente a esto
+    rampa_avance_s: 1.0              # arranca a velocidad_avance_min y llega a velocidad_avance en esto
+    frenar_sin_ancho_cm: 60.0        # sin ancho aprendido, empieza a frenar con el frente a esto (04/12: era 40)
                                      #  (con ancho aprendido frena desde un ancho de pasillo)
     pared_max_firmware_cm: 50.0      # OJO: TIENE QUE COINCIDIR con CENTRADO_PARED_MAX_MM del firmware
                                      #  (Kconfig). Mas lejos que esto el firmware deja de centrar y

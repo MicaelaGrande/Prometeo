@@ -90,8 +90,10 @@ DECIMALES = (
     'paso_velocidad_acomodo', 'ganancia_acomodo', 'sin_moverse_acomodo_s',
     'tiempo_max_acomodo_s', 'distancia_parar_cm', 'costado_minimo_cm', 'margen_giro_cm',
     'angulo_recentrar_grados', 'umbral_abierto_sin_ancho_cm',
+    'frenado_acomodo_cm', 'espera_quieto_max_acomodo_s',
     # avanzar
-    'velocidad_avance', 'velocidad_avance_min', 'frenar_sin_ancho_cm', 'pared_max_firmware_cm',
+    'velocidad_avance', 'velocidad_avance_min', 'rampa_avance_s', 'frenar_sin_ancho_cm',
+    'pared_max_firmware_cm',
     'ganancia_seguir', 'ganancia_seguir_d', 'giro_max_seguir', 'variacion_ancho_cm',
     'frente_testigo_max_cm', 'tramo_testigo_cm', 'tolerancia_testigo', 'ventana_atascado_s',
     'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
@@ -196,7 +198,8 @@ class NodoMover(Node):
             v['espera_quieto_s'], v['sin_moverse_acomodo_s'], v['tiempo_max_acomodo_s'],
             v['distancia_parar_cm'], v['costado_minimo_cm'], radio_giro, v['margen_giro_cm'],
             r(v['angulo_recentrar_grados']), v['max_recentrados'],
-            v['umbral_abierto_sin_ancho_cm'])
+            v['umbral_abierto_sin_ancho_cm'], frenado_cm=v['frenado_acomodo_cm'],
+            espera_quieto_max_s=v['espera_quieto_max_acomodo_s'])
         avance = ParametrosAvance(
             v['velocidad_avance'], v['velocidad_avance_min'], v['distancia_parar_cm'],
             v['frenar_sin_ancho_cm'], v['pared_max_firmware_cm'], v['ganancia_seguir'],
@@ -205,7 +208,7 @@ class NodoMover(Node):
             v['tolerancia_testigo'], v['ventana_atascado_s'], v['movimiento_minimo_cm'],
             v['despegue_avance_cm'], v['max_intentos_atascado'], v['costado_max_pasillo_cm'],
             v['salto_ancho_cm'], v['frente_pegado_cm'], v['segundos_pegado'],
-            v['encoders_seguro_cm'], v['max_contradicciones'])
+            v['encoders_seguro_cm'], v['max_contradicciones'], rampa_s=v['rampa_avance_s'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),

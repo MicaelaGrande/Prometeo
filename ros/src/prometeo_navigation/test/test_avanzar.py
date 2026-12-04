@@ -471,3 +471,22 @@ def test_en_el_pasillo_nuevo_hasta_aprender_usa_el_anterior():
     for _ in range(5):
         ancho.medir(23, 23)                # todavia no alcanza para aprender
     assert ancho.valor == 40
+
+
+# ===== Robot real 04/12: arrancaba muy fuerte =====
+
+def test_rampa_arranca_despacio_y_sube_hasta_la_velocidad():
+    a = avanzar(parametros(velocidad=0.25, velocidad_min=0.15, rampa_s=1.0))
+    ordenes, v = [], 0.0
+    for t in range(30):                       # encoders que suman lo mandado: se esta moviendo
+        v = a.paso(0.0, math.inf, 13.0, 13.0, v * DT * 100, t * DT, DT)[0]   # sin pared adelante
+        ordenes.append(v)
+    assert math.isclose(ordenes[0], 0.15)                       # sale a velocidad_min
+    assert 0.15 < ordenes[10] < 0.25                            # a los 0,5 s, en el medio
+    assert math.isclose(ordenes[-1], 0.25)                      # al segundo, la del pasillo
+    assert all(b >= a_ - 1e-9 for a_, b in zip(ordenes, ordenes[1:]))   # nunca baja
+
+
+def test_sin_rampa_sale_directo():
+    a = avanzar(parametros(velocidad=0.25, velocidad_min=0.15))
+    assert math.isclose(a.paso(0.0, math.inf, 13.0, 13.0, 0.0, 0.0, DT)[0], 0.25)

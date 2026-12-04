@@ -66,6 +66,8 @@ class ParametrosAvance:
     segundos_pegado: float = 0.0               # ...y sigue sin eco al menos esto (0 = enseguida)
     encoders_seguro_cm: float = math.inf       # frente quieto y ruedas que suman esto: se movio
     max_contradicciones: int = 3               # ...salvo esto ventanas seguidas: ruedas patinando
+    # Arranca a velocidad_min y llega a velocidad en esto (04/12: arrancaba muy fuerte). 0 = sin rampa
+    rampa_s: float = 0.0
 
 
 class AnchoAprendido:
@@ -312,6 +314,7 @@ class Avanzar:
         self._sin_eco_desde = None                 # hora de la primera lectura sin eco seguida
         self._avanzado_al_liberar = 0.0            # avanzado_cm al terminar la ultima liberacion
         self._etapa_antes_sin_sensores = AVANZANDO  # a que etapa vuelve al volver los sensores
+        self._rampa_desde = None                   # hora en que arranco (None = esta parado)
 
     def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False):
         """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
@@ -359,7 +362,7 @@ class Avanzar:
             self.eventos.append(MIRAR_ALREDEDOR)
             self.avisos.append('llegue a una pared sin aviso de lugar: pido mirar alrededor')
             return 0.0, 0.0
-        avance = velocidad_de_avance(frente, self.ancho.valor, self.p)
+        avance = self._con_rampa(velocidad_de_avance(frente, self.ancho.valor, self.p), ahora)
         if self.ve_si_se_mueve and self.atascado.paso(avance > 0, encoders_cm, frente, ahora,
                                                       self._frenado):
             return self._empezar_a_liberarse()
@@ -367,6 +370,18 @@ class Avanzar:
             self.intentos = 0                      # ya paso por donde se trababa
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
         return avance, giro
+
+    def _con_rampa(self, avance, ahora):
+        """Arranque suave: sale a velocidad_min y sube parejo hasta velocidad en rampa_s.
+        Cada vez que queda en 0 (freno, pared) la rampa empieza de nuevo."""
+        if avance <= 0 or self.p.rampa_s <= 0:
+            self._rampa_desde = None
+            return avance
+        if self._rampa_desde is None:
+            self._rampa_desde = ahora
+        fraccion = min(1.0, (ahora - self._rampa_desde) / self.p.rampa_s)
+        tope = self.p.velocidad_min + (self.p.velocidad - self.p.velocidad_min) * fraccion
+        return min(avance, tope)
 
     def _pegado(self, frente, ahora):
         """True si quedo tan cerca de la pared que el ultrasonido no la mide.

@@ -9,12 +9,18 @@
 # VERIFICA con los sensores donde quedo de verdad.
 #
 # Etapas:
+#   0. ESPERANDO_QUIETO (con espera_quieto_max_s): llega rodando del pasillo; frena y
+#      espera a que los encoders dejen de sumar antes de hacer nada (04/12).
 #   1. ENDEREZANDO: si llego torcido, se endereza al cardinal con la IMU (un Giro con
 #      giro 0). Asi avanza/retrocede paralelo a las paredes y no se va contra un costado.
 #   2. A lo largo del pasillo, una de dos:
 #      - YENDO: hay eco adelante -> hasta que el frente (mediana de varias lecturas,
 #        por el ruido) mida el objetivo. Esquina/callejon: frente_para_girar(ancho);
 #        puerta con F0/F1: frente_en_el_medio_de_la_puerta.
+#        Con frenado_cm (04/12): no va "hasta que mida el objetivo" (se pasaba e iba y
+#        volvia): corta cuando falta lo que sigue de largo, MIRANDO mide ya quieto, y si
+#        hace falta da otro paso mas corto. Y no avanza si lo que sigue de largo lo deja
+#        a distancia_parar del frente.
 #      - Puerta SIN eco adelante (encoders + ultrasonido del costado):
 #        BUSCANDO_BORDE: retrocede hasta que el costado de la puerta se abre: el sensor
 #          esta en el borde de adelante de la puerta (una marca de la pista, segura).
@@ -58,12 +64,16 @@ BUSCANDO_BORDE = 'buscando_borde'
 TRAMO = 'tramo'
 AJUSTE = 'ajuste'
 VERIFICANDO = 'verificando'
+ESPERANDO_QUIETO = 'esperando_quieto'   # llega rodando del pasillo: primero que pare
 RECENTRANDO = 'recentrando'
 TERMINADO = 'terminado'
 
 # Lado de la puerta
 IZQUIERDA = 'izquierda'
 DERECHA = 'derecha'
+
+QUIETO_CM = 0.5          # los encoders suman menos que esto en espera_quieto_s: esta quieto
+PASO_MINIMO_CM = 1.0     # con frenado_cm, el paso mas corto: arranca y corta enseguida
 
 
 @dataclass
@@ -85,6 +95,10 @@ class ParametrosAcomodo:
     angulo_recentrar: float       # rad
     max_recentrados: int
     umbral_abierto_sin_ancho_cm: float   # costado "abierto" si no hay ancho aprendido
+    # Robot real 04/12: despues de mandar 0 sigue de largo 8-11 cm, y llegaba al punto de
+    # giro todavia rodando. Con 0 se comporta como antes (lo usan las pruebas viejas).
+    frenado_cm: float = 0.0          # lo que sigue de largo: YENDO corta antes por esto
+    espera_quieto_max_s: float = 0.0  # al empezar y al MIRAR espera quieto hasta esto
 
 
 # --- Cuentas ----------------------------------------------------------------------
@@ -195,7 +209,12 @@ class Acomodar:
         self._frentes = deque(maxlen=p.lecturas_mediana)
         self._giro = None
         self._despues_del_giro = None
-        self._empezar_enderezar(ahora)
+        self._yendo_falta = None     # cuanto faltaba al empezar este tramo de YENDO (cm)
+        self._quieto_ref = None      # (avanzado_cm, hora) desde que los encoders no cambian
+        if p.espera_quieto_max_s > 0:
+            self._pasar(ESPERANDO_QUIETO, 0.0, ahora)
+        else:
+            self._empezar_enderezar(ahora)
 
     def termino(self):
         return self.etapa == TERMINADO
@@ -213,13 +232,29 @@ class Acomodar:
             return self._terminar('se acabo el tiempo de acomodarse: giro donde quede')
         if self._giro is not None:
             return self._girando(angulo, avanzado_cm, ahora)
-        etapa = {YENDO: self._yendo, MIRANDO: self._mirando,
+        etapa = {ESPERANDO_QUIETO: self._esperando_quieto, YENDO: self._yendo, MIRANDO: self._mirando,
                  BUSCANDO_BORDE: self._buscando_borde, TRAMO: self._tramo,
                  AJUSTE: self._ajuste, VERIFICANDO: self._verificando,
                  RECENTRANDO: self._retrocediendo_inclinado}[self.etapa]
         return etapa(frente, izquierda, derecha, avanzado_cm, ahora)
 
     # --- etapas ---------------------------------------------------------------------
+
+    def _esperando_quieto(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        """Llega rodando del pasillo (robot real 04/12: empezaba a enderezarse con las
+        ruedas a ~80 rpm y se pegaba a la pared de adelante). Frena y espera a parar."""
+        if self._quieto(avanzado_cm, ahora):
+            self._frentes.clear()                 # las lecturas de mientras rodaba no sirven
+            self._empezar_enderezar(ahora)
+        return 0.0, 0.0
+
+    def _quieto(self, avanzado_cm, ahora):
+        """True cuando los encoders no suman en espera_quieto_s (o pasaron
+        espera_quieto_max_s desde que empezo la etapa: no espera para siempre)."""
+        if self._quieto_ref is None or abs(avanzado_cm - self._quieto_ref[0]) > QUIETO_CM:
+            self._quieto_ref = (avanzado_cm, ahora)
+        return (ahora - self._quieto_ref[1] >= self.p.espera_quieto_s
+                or ahora - self._desde >= self.p.espera_quieto_max_s)
 
     def _empezar_enderezar(self, ahora):
         self._girar_a(self.cardinal, ahora, despues=self._empezar_a_lo_largo, etapa=ENDEREZANDO)
@@ -244,6 +279,19 @@ class Acomodar:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         if error > 0 and actual <= self.p.distancia_parar_cm:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)   # no se acerca mas
+        if self.p.frenado_cm > 0:
+            if self._yendo_falta is None:
+                self._yendo_falta = abs(error)
+            # Red de seguridad: con el frente crudo (la mediana llega tarde), si lo que
+            # sigue de largo lo deja a distancia_parar o menos, no se acerca mas.
+            if (error > 0 and frente is not None and math.isfinite(frente)
+                    and frente - self.p.frenado_cm <= self.p.distancia_parar_cm):
+                return self._pasar(VERIFICANDO, avanzado_cm, ahora)
+            # Frenar antes: corta cuando lo que falta es lo que sigue de largo. MIRANDO
+            # espera quieto, vuelve a medir y, si hace falta, da otro paso mas corto.
+            movido = abs(avanzado_cm - self._desde_cm)
+            if movido >= max(self._yendo_falta - self.p.frenado_cm, PASO_MINIMO_CM):
+                return self._pasar(MIRANDO, avanzado_cm, ahora)
         if self._aprender_velocidad(actual, avanzado_cm, ahora, atras=error < 0):
             return self._trabado(avanzado_cm, ahora)
         velocidad = min(max(self.p.ganancia * abs(error), self.velocidad_min),
@@ -251,8 +299,14 @@ class Acomodar:
         return math.copysign(velocidad, error), 0.0
 
     def _mirando(self, frente, izquierda, derecha, avanzado_cm, ahora):
-        if (ahora - self._desde < self.p.espera_quieto_s
-                or len(self._frentes) < self.p.lecturas_mediana):
+        if self.p.espera_quieto_max_s > 0:
+            # Mide recien con el robot quieto: lo que leyo mientras seguia de largo no vale
+            if not self._quieto(avanzado_cm, ahora):
+                self._frentes.clear()
+                return 0.0, 0.0
+        elif ahora - self._desde < self.p.espera_quieto_s:
+            return 0.0, 0.0
+        if len(self._frentes) < self.p.lecturas_mediana:
             return 0.0, 0.0
         if abs(mediana(self._frentes) - self.objetivo_frente) <= self.p.tolerancia_cm:
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
@@ -351,6 +405,8 @@ class Acomodar:
         self._desde = ahora
         self._desde_cm = avanzado_cm
         self._ref = None
+        self._yendo_falta = None
+        self._quieto_ref = None
         return 0.0, 0.0
 
     def _terminar(self, aviso):

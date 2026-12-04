@@ -295,3 +295,83 @@ def test_para_atras_contra_una_pared_no_sube_la_velocidad():
     assert 'trabado' in a.aviso
     assert a.velocidad_min == parametros().velocidad_min_inicial
     assert t < 3.0                                    # se dio cuenta rapido
+
+
+# ===== Robot real 04/12: sigue de largo despues de mandar 0 =====
+
+class PasilloConInercia(Pasillo):
+    """La velocidad real sigue a la pedida con retraso (tau_s): despues de mandar 0
+    sigue de largo ~velocidad x tau (a 0,15 m/s y 0,4 s, ~6 cm), como el robot real.
+    velocidad_inicial: llega rodando del pasillo."""
+
+    def __init__(self, tau_s=0.4, velocidad_inicial=0.0, **kw):
+        super().__init__(**kw)
+        self.tau_s = tau_s
+        self.v = velocidad_inicial
+
+    def mover(self, avance, giro):
+        self.v += (avance - self.v) * DT / self.tau_s
+        super().mover(self.v, giro)
+
+
+def parametros_reales(**cambios):
+    """Como partida.yaml del robot real (04/12)."""
+    valores = dict(tolerancia_cm=5.0, velocidad_max=0.15, velocidad_min_inicial=0.12,
+                   paso_velocidad=0.01, ganancia=0.01, frenado_cm=6.0, espera_quieto_max_s=2.0)
+    valores.update(cambios)
+    return valores
+
+
+def correr_contando(acomodo, pasillo, segundos=30.0):
+    """Corre y cuenta las veces que cambia de adelante a atras (el vaiven)."""
+    t, signo, cambios, frente_min = 0.0, 0, 0, math.inf
+    while not acomodo.termino() and t < segundos:
+        orden = acomodo.paso(pasillo.rumbo, pasillo.frente(), pasillo.izquierda(),
+                             pasillo.derecha(), pasillo.avanzado_cm, t)
+        if abs(orden[0]) > 0.01:
+            nuevo = 1 if orden[0] > 0 else -1
+            cambios += signo != 0 and nuevo != signo
+            signo = nuevo
+        pasillo.mover(*orden)
+        frente_min = min(frente_min, pasillo.frente())
+        t += DT
+    return cambios, frente_min
+
+
+def test_con_inercia_y_frenado_llega_sin_ir_y_venir():
+    pasillo = PasilloConInercia(pared_x=70.0)
+    a = acomodo(objetivo_frente=20.0, p=parametros_reales())
+    cambios, frente_min = correr_contando(a, pasillo)
+    assert a.etapa == TERMINADO and a.aviso == ''
+    assert abs(pasillo.frente() - 20.0) <= 5.0
+    assert cambios <= 1 and frente_min > 3.0
+
+
+def test_si_se_paso_retrocede_con_inercia():
+    pasillo = PasilloConInercia(pared_x=14.25 + 8.0)     # frente en 8: le faltan 12 para atras
+    a = acomodo(objetivo_frente=20.0, p=parametros_reales())
+    correr_contando(a, pasillo)
+    assert a.etapa == TERMINADO and abs(pasillo.frente() - 20.0) <= 5.0
+
+
+def test_llega_rodando_espera_quieto_antes_de_enderezarse():
+    """Robot real 04/12: empezaba a enderezarse con las ruedas todavia andando."""
+    pasillo = PasilloConInercia(pared_x=70.0, rumbo=G(10), velocidad_inicial=0.3)
+    a = acomodo(objetivo_frente=20.0, p=parametros_reales())
+    assert a.etapa == 'esperando_quieto'
+    t = 0.0
+    while a.etapa == 'esperando_quieto' and t < 5:
+        orden = a.paso(pasillo.rumbo, pasillo.frente(), pasillo.izquierda(),
+                       pasillo.derecha(), pasillo.avanzado_cm, t)
+        assert orden == (0.0, 0.0)                    # frenado mientras espera
+        pasillo.mover(*orden)
+        t += DT
+    assert abs(pasillo.v) < 0.02                      # recien quieto empieza a enderezarse
+    assert t < 2.0 + DT                               # y no espera mas que espera_quieto_max_s
+
+
+def test_con_frenado_nunca_se_acerca_mas_que_distancia_parar():
+    pasillo = PasilloConInercia(pared_x=70.0)
+    a = acomodo(objetivo_frente=1.0, p=parametros_reales())   # un objetivo absurdo
+    _, frente_min = correr_contando(a, pasillo)
+    assert frente_min >= 3.0
