@@ -52,11 +52,15 @@ static esp_err_t camera_iniciar(void)
         .pixel_format = PIXFORMAT_JPEG,
         .frame_size = FRAMESIZE_VGA,
         .jpeg_quality = 12,
-        // 2 buffers + "la ultima": la camara saca la foto siguiente mientras se manda la
-        // anterior (con 1 buffer esperaba a que la red confirmara cada foto: ~5 img/s)
+        // 2 buffers, "cuando este vacio": saca la foto siguiente mientras se manda la
+        // anterior, y cuando los 2 estan llenos para y descansa, asi el tope de img/s
+        // del video (stream_server) limita tambien el trabajo de la camara.
+        // 04/12: con 2 buffers + CAMERA_GRAB_LATEST sacaba fotos sin parar (aun con el
+        // tope), calentaba mas y salian rayitas blancas. Con 1 buffer no habia rayitas
+        // pero iba lento (saca, manda y espera la confirmacion de cada foto).
         .fb_count = 2,
         .fb_location = CAMERA_FB_IN_PSRAM,
-        .grab_mode = CAMERA_GRAB_LATEST
+        .grab_mode = CAMERA_GRAB_WHEN_EMPTY
     };
 
     esp_err_t err = esp_camera_init(&config);
