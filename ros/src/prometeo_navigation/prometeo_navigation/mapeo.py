@@ -307,7 +307,8 @@ class NodoMapeo(Node):
             self.avisar(f'AYUDA: no se volver desde el lugar {hoja.numero} (la libreta quedo '
                         f'partida). Llevalo a mano hasta un lugar conocido')
             return
-        self.camino = [numero for numero, _ in pasos]
+        # Con la largada al final: el panel dibuja tambien el ultimo tramo (07/12)
+        self.camino = [numero for numero, _ in pasos] + [LARGADA]
         self.publicar()
         _, direccion = pasos[0]
         ultimo = len(pasos) == 1
@@ -315,7 +316,7 @@ class NodoMapeo(Node):
             largada = [s for s in hoja.salidas if s.lleva_a == LARGADA]
             self.segundos_final = largada[0].segundos if largada else None
         self.get_logger().info(
-            f'Vuelta: {" -> ".join(map(str, self.camino))} -> largada. Salgo al {direccion}')
+            f'Vuelta: {" -> ".join(str(n) for n, _ in pasos)} -> largada. Salgo al {direccion}')
         self.pedir_mover(salida_hacia(orientacion, direccion), ultimo)
 
     def pedir_mover(self, salida, ultimo, al_final=None, intentos=6, siempre=False):

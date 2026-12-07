@@ -1171,7 +1171,7 @@ function dibujarMapa() {
   const pend = lugares.flatMap(l => (l.salidas || []).filter(s => s.estado !== "probada" && s.lleva_a == null).map(s => `lugar ${l.numero} (${s.direccion})`));
   $("mapa-info").textContent = lib
     ? `${lugares.length} lugares (con la largada) · salidas pendientes: ${pend.length}${pend.length ? " · " + pend.join(", ") : ""}` +
-      (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero).join(" → ")}` : "")
+      (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero === 0 ? "largada" : l.numero).join(" → ")}` : "")
     : "Todavía no llega la libreta (Mapeo arranca al pasar a automático). Se dibuja el rastro de la odometría.";
 }
 
