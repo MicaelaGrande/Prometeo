@@ -28,6 +28,12 @@ from prometeo_navigation.libreta import (
 ORDEN_DE_PRUEBA = (AvisoLugar.ADELANTE, AvisoLugar.DERECHA, AvisoLugar.IZQUIERDA)
 
 
+def exploro_todo(libreta):
+    """True si ya anoto algun lugar y no queda ninguna salida sin probar en ninguno:
+    no hay nada mas para explorar (07/12: antes daba media vuelta y seguia andando)."""
+    return bool(libreta.lugares) and not any(tiene_pendientes(h) for h in libreta.todas_las_hojas())
+
+
 def tiene_pendientes(hoja):
     return any(s.estado == PENDIENTE for s in hoja.salidas)
 

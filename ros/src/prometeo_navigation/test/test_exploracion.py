@@ -5,7 +5,7 @@ import math
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar as AvisoLugar
-from prometeo_navigation.exploracion import elegir_salida
+from prometeo_navigation.exploracion import elegir_salida, exploro_todo
 from prometeo_navigation.libreta import Libreta
 
 NORTE, OESTE, SUR, ESTE = 0.0, math.pi / 2, math.pi, -math.pi / 2   # orientaciones
@@ -131,3 +131,33 @@ def test_sin_nada_pendiente_en_toda_la_libreta_da_media_vuelta():
     libreta.tomar_salida(NORTE, AvisoLugar.IZQUIERDA)
     libreta.anotar('callejon', -1.0, 0.0, OESTE, [])
     assert elegir_salida(libreta, OESTE) == Mover.Goal.VUELTA
+
+
+# ===== Exploro todo (07/12): no queda ninguna salida sin probar -> vuelve solo =====
+
+def test_sin_lugares_no_exploro_todo():
+    assert not exploro_todo(Libreta())
+
+
+def test_con_una_salida_pendiente_no_exploro_todo():
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    libreta.tomar_salida(NORTE, AvisoLugar.DERECHA)
+    libreta.anotar('callejon', 1.0, 0.0, ESTE, [])
+    assert not exploro_todo(libreta)              # la izquierda de la bifurcacion falta
+
+
+def test_probo_todas_las_salidas_exploro_todo():
+    # Bifurcacion con dos callejones: va a uno, vuelve, va al otro, vuelve.
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
+    libreta.tomar_salida(NORTE, AvisoLugar.DERECHA)                 # al este
+    libreta.anotar('callejon', 1.0, 0.0, ESTE, [])
+    libreta.tomar_salida(ESTE, Mover.Goal.VUELTA)
+    libreta.anotar('bifurcacion', 0.0, 0.0, OESTE, [AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA])
+    assert not exploro_todo(libreta)
+    libreta.tomar_salida(OESTE, AvisoLugar.ADELANTE)                # al oeste
+    libreta.anotar('callejon', -1.0, 0.0, OESTE, [])
+    libreta.tomar_salida(OESTE, Mover.Goal.VUELTA)
+    libreta.anotar('bifurcacion', 0.0, 0.0, ESTE, [AvisoLugar.ADELANTE, AvisoLugar.DERECHA])
+    assert exploro_todo(libreta)

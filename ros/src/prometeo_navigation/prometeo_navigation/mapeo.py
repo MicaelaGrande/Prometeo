@@ -68,9 +68,9 @@ from std_msgs.msg import Empty, String
 
 from prometeo_interfaces.action import Mover, Volver
 from prometeo_interfaces.msg import Lugar as AvisoLugar
-from prometeo_navigation.exploracion import elegir_salida
+from prometeo_navigation.exploracion import elegir_salida, exploro_todo
 from prometeo_navigation.libreta import LARGADA, Libreta, salida_hacia
-from prometeo_navigation.modos import AUTO
+from prometeo_navigation.modos import AUTO, PEDIR_PARAR
 from prometeo_navigation.vuelta import camino_a_la_largada
 
 # Si no se sabe cuanto tardo el primer tramo (la largada), avanza esto antes de frenar
@@ -111,6 +111,9 @@ class NodoMapeo(Node):
         # Durante la media vuelta en el pasillo del cubo no se anotan lugares: el cilindro
         # esta cerca y el detector podria creer que es un callejon.
         self.ignorar_lugares = False
+        # Exploro todo: vuelve solo a la largada (sin que Decision pida /volver) y al
+        # llegar pasa la llave a TERMINADO.
+        self.vuelta_propia = False
 
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(AvisoLugar, '/navegacion/lugar', self.al_llegar, 10)
@@ -122,6 +125,7 @@ class NodoMapeo(Node):
         self.pub_libreta = self.create_publisher(String, 'mapeo/libreta', guardado)
         self.mover = ActionClient(self, Mover, '/mover')
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
+        self.pub_modo = self.create_publisher(String, 'modo', 10)   # "parar" al terminar
         self.pub_posicion = self.create_publisher(Odometry, '/navegacion/poner_posicion', 10)
         ActionServer(self, Volver, '/volver', self.ejecutar_volver,
                      cancel_callback=self.al_cancelar_volver)
@@ -191,6 +195,13 @@ class NodoMapeo(Node):
     def al_pedir_explorar(self, _mensaje):
         if not self.activo or self.orientacion is None:
             return
+        if self.volviendo is not None:
+            # Volviendo a la largada: Decision no sabe que exploro todo y sigue pidiendo
+            # explorar en cada lugar. La vuelta manda.
+            return
+        if exploro_todo(self.libreta):
+            self.volver_por_mi_cuenta()
+            return
         salida = elegir_salida(self.libreta, self.orientacion)
         if salida is None:
             self.get_logger().warning('Explorar: no hay lugar actual en la libreta')
@@ -237,6 +248,28 @@ class NodoMapeo(Node):
         elif self.libreta.actual is not None and self.orientacion is not None:
             self.dar_paso(self.libreta.actual, self.orientacion)
         # Si no: espera a que el detector avise un lugar
+
+    def volver_por_mi_cuenta(self):
+        """No queda nada sin probar: vuelve a la largada con la misma vuelta de /volver
+        (Dijkstra), sin que nadie la pida. Al llegar, la llave pasa a TERMINADO."""
+        self.get_logger().info('Explore todo: vuelvo a la largada')
+        self.avisar('Explore todo: vuelvo a la largada')
+        self.vuelta_propia = True
+        self.volviendo = 'exploro todo'      # cualquier cosa distinta de None: esta volviendo
+        self.fin_volver = Future()
+        self.fin_volver.add_done_callback(self.al_terminar_vuelta_propia)
+        self.arrancar_volver()
+
+    def al_terminar_vuelta_propia(self, futuro):
+        self.vuelta_propia = False
+        self.volviendo = None
+        self.camino = []
+        self.publicar()
+        if futuro.result() == Volver.Result.TERMINADA:
+            self.get_logger().info('Llegue a la largada: termine')
+            self.avisar('Llegue a la largada: termine')
+            self.pub_modo.publish(String(data=PEDIR_PARAR))
+        # BLOQUEADA: ya pidio AYUDA en al_terminar_media_vuelta_en_la_largada
 
     def al_retomar(self, _mensaje):
         """Abandonaron el color: deja de volver y regresa al ultimo lugar."""
