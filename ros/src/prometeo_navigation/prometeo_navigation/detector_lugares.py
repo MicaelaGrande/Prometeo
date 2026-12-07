@@ -67,7 +67,10 @@ class NodoDetectorLugares(Node):
             # ...pero nunca mas lejos de la pared que esto: con F0 grande (pared lejos,
             # adelante sigue el pasillo) espera a ver cerrarse el costado (la puerta).
             # Con F0 ~28 (esquina comun) 28 * 0.65 = 18 < 20: no cambia nada.
-            ('frente_esquina_max_cm', 20.0),
+            # 07/12: con 20 avisaba siempre a ~19 cm y el robot (0,27 m/s reales) seguia de
+            # largo 5-12 cm: quedaba a 7-15 del frente (objetivo 18) y en el 1 giraba pegado.
+            # 28 = 20 + lo que sigue de largo.
+            ('frente_esquina_max_cm', 28.0),
             # Puerta: el costado tiene que quedar abierto al menos esto (F0 - F1). Menos es
             # un parpadeo del sensor (en la curva 2 de Gazebo: 1,4 cm -> salio bifurcacion).
             ('ancho_puerta_min_cm', 15.0),
