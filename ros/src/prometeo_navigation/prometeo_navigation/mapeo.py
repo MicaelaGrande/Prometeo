@@ -68,8 +68,8 @@ from std_msgs.msg import Empty, String
 
 from prometeo_interfaces.action import Mover, Volver
 from prometeo_interfaces.msg import Lugar as AvisoLugar
-from prometeo_navigation.exploracion import elegir_salida, exploro_todo
-from prometeo_navigation.libreta import LARGADA, Libreta, salida_hacia
+from prometeo_navigation.exploracion import camino_hacia_pendiente, elegir_salida, exploro_todo
+from prometeo_navigation.libreta import LARGADA, PENDIENTE, Libreta, salida_hacia
 from prometeo_navigation.modos import AUTO, PEDIR_PARAR
 from prometeo_navigation.vuelta import camino_a_la_largada
 
@@ -77,15 +77,17 @@ from prometeo_navigation.vuelta import camino_a_la_largada
 SEGUNDOS_LARGADA_SI_NO_SE_SABE = 3.0
 
 
-def libreta_a_json(libreta, camino=()):
+def libreta_a_json(libreta, camino=(), camino_pendiente=()):
     """La libreta como texto JSON, en el formato que dibuja el panel.
 
     camino: los numeros de lugar de la vuelta (el panel la dibuja en verde).
+    camino_pendiente: los del camino hacia una salida sin probar (en naranja).
     """
     return json.dumps({
         'lugares': [asdict(hoja) for hoja in libreta.todas_las_hojas()],
         'actual': libreta.actual.numero if libreta.actual is not None else None,
         'camino': list(camino),
+        'camino_pendiente': list(camino_pendiente),
     })
 
 
@@ -105,6 +107,7 @@ class NodoMapeo(Node):
         self.volviendo = None     # el pedido en curso, o None
         self.fin_volver = None
         self.camino = []          # para el panel
+        self.camino_pendiente = []   # para el panel: hacia una salida sin probar
         self.ignorar_salida = False   # la media vuelta en el pasillo no es salir de un lugar
         self.segundos_final = None    # cuanto avanzar desde el primer lugar hasta la largada
         self.temporizador = None
@@ -207,6 +210,7 @@ class NodoMapeo(Node):
             self.get_logger().warning('Explorar: no hay lugar actual en la libreta')
             return
         self.get_logger().info(f'Explorar: elijo {salida}')
+        self.marcar_camino_pendiente()
         if not self.mover.server_is_ready():
             self.get_logger().warning('/mover todavia no responde, mando igual')
         self.mover.send_goal_async(Mover.Goal(accion=Mover.Goal.IR_A_SALIDA, salida=salida))
@@ -215,6 +219,7 @@ class NodoMapeo(Node):
 
     async def ejecutar_volver(self, pedido):
         self.volviendo = pedido
+        self.camino_pendiente = []
         self.fin_volver = Future()
         self.get_logger().info(f'Volver a la largada (cubo: "{pedido.request.color}")')
         self.arrancar_volver()
@@ -249,12 +254,30 @@ class NodoMapeo(Node):
             self.dar_paso(self.libreta.actual, self.orientacion)
         # Si no: espera a que el detector avise un lugar
 
+    def marcar_camino_pendiente(self):
+        """Para el panel: si va a buscar una salida sin probar a otro lugar, por donde
+        (Dijkstra, exploracion.py). Vacio si la prueba aca mismo."""
+        hoja = self.libreta.actual
+        camino = None
+        if hoja is not None and not any(s.estado == PENDIENTE for s in hoja.salidas):
+            camino = camino_hacia_pendiente(self.libreta, hoja)
+        if camino:
+            pasos, destino = camino
+            self.camino_pendiente = [n for n, _ in pasos] + [destino]
+            self.get_logger().info(
+                f'Hacia el pendiente del {destino}: '
+                f'{" -> ".join(map(str, self.camino_pendiente))}')
+        else:
+            self.camino_pendiente = []
+        self.publicar()
+
     def volver_por_mi_cuenta(self):
         """No queda nada sin probar: vuelve a la largada con la misma vuelta de /volver
         (Dijkstra), sin que nadie la pida. Al llegar, la llave pasa a TERMINADO."""
         self.get_logger().info('Explore todo: vuelvo a la largada')
         self.avisar('Explore todo: vuelvo a la largada')
         self.vuelta_propia = True
+        self.camino_pendiente = []
         self.volviendo = 'exploro todo'      # cualquier cosa distinta de None: esta volviendo
         self.fin_volver = Future()
         self.fin_volver.add_done_callback(self.al_terminar_vuelta_propia)
@@ -431,7 +454,8 @@ class NodoMapeo(Node):
         return self.get_clock().now().nanoseconds / 1e9
 
     def publicar(self):
-        self.pub_libreta.publish(String(data=libreta_a_json(self.libreta, self.camino)))
+        self.pub_libreta.publish(String(data=libreta_a_json(
+            self.libreta, self.camino, self.camino_pendiente)))
 
 
 def main():

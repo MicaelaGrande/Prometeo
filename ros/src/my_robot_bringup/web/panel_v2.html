@@ -18,7 +18,7 @@
   :root {
     --bg: #0f1218; --card: #171c25; --line: #2a3140; --text: #e6e9ef; --muted: #8b93a5;
     --accent: #4c8dff; --ok: #2ecc71; --warn: #f5a623; --bad: #ff5b5b;
-    --probada: #9aa3b5; --pendiente: #6b9cff; --camino: #2ecc71;
+    --probada: #9aa3b5; --pendiente: #6b9cff; --camino: #2ecc71; --camino-pendiente: #ff9f43;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -1382,6 +1382,10 @@ function dibujarMapa() {
       }
     }
   }
+  // Hacia una salida sin probar en otro lugar (Dijkstra, mapeo 07/12): en naranja
+  const haciaPend = ((lib && lib.camino_pendiente) || []).map(n => porNumero.get(n)).filter(Boolean);
+  if (haciaPend.length > 1) el("polyline", { points: haciaPend.map(l => S(l.x, l.y).join(",")).join(" "), fill: "none",
+    stroke: css("--camino-pendiente"), "stroke-width": 9, "stroke-opacity": .55, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
   const camino = ((lib && lib.camino) || []).map(n => porNumero.get(n)).filter(Boolean);
   if (camino.length > 1) el("polyline", { points: camino.map(l => S(l.x, l.y).join(",")).join(" "), fill: "none",
     stroke: css("--camino"), "stroke-width": 9, "stroke-opacity": .5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
@@ -1403,6 +1407,7 @@ function dibujarMapa() {
   const pend = lugares.flatMap(l => (l.salidas || []).filter(s => s.estado !== "probada" && s.lleva_a == null).map(s => `lugar ${l.numero} (${s.direccion})`));
   $("mapa-info").textContent = lib
     ? `${lugares.length} lugares (con la largada) · salidas pendientes: ${pend.length}${pend.length ? " · " + pend.join(", ") : ""}` +
+      (haciaPend.length > 1 ? ` · hacia el pendiente del ${haciaPend[haciaPend.length - 1].numero}: ${haciaPend.map(l => l.numero).join(" → ")}` : "") +
       (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero === 0 ? "largada" : l.numero).join(" → ")}` : "")
     : "Todavía no llega la libreta (Mapeo arranca al pasar a automático). Se dibuja el rastro de la odometría.";
 }

@@ -5,7 +5,7 @@ import math
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar as AvisoLugar
-from prometeo_navigation.exploracion import elegir_salida, exploro_todo
+from prometeo_navigation.exploracion import camino_hacia_pendiente, elegir_salida, exploro_todo
 from prometeo_navigation.libreta import Libreta
 
 NORTE, OESTE, SUR, ESTE = 0.0, math.pi / 2, math.pi, -math.pi / 2   # orientaciones
@@ -161,3 +161,44 @@ def test_probo_todas_las_salidas_exploro_todo():
     libreta.tomar_salida(OESTE, Mover.Goal.VUELTA)
     libreta.anotar('bifurcacion', 0.0, 0.0, ESTE, [AvisoLugar.ADELANTE, AvisoLugar.DERECHA])
     assert exploro_todo(libreta)
+
+
+# ===== Hacia el pendiente por el camino mas rapido (07/12) =====
+
+def test_va_al_pendiente_por_el_camino_mas_rapido_y_no_el_de_menos_lugares():
+    # El mismo dibujo de test_vuelta: de D a A hay dos caminos, directo pero lento
+    # (20 s), o por C y B (3 + 3 + 3 s). A tiene el oeste sin probar.
+    #        B ─── C
+    #        │     │
+    #  ini ─ A ─── D ─ (callejon al este)
+    libreta = Libreta()
+    a, _ = libreta.anotar('bifurcacion', 0.0, 0.0, NORTE,
+                          [AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA],
+                          ahora_s=0.0)
+    libreta.tomar_salida(NORTE, AvisoLugar.DERECHA, ahora_s=0.0)           # este, lento
+    d, _ = libreta.anotar('bifurcacion', 2.0, 0.0, ESTE,
+                          [AvisoLugar.IZQUIERDA], ahora_s=20.0)            # D: norte
+    libreta.tomar_salida(ESTE, AvisoLugar.IZQUIERDA, ahora_s=20.0)         # norte
+    libreta.anotar('curva', 2.0, 1.0, NORTE, [AvisoLugar.IZQUIERDA], ahora_s=23.0)  # C
+    libreta.tomar_salida(NORTE, AvisoLugar.IZQUIERDA, ahora_s=23.0)        # oeste
+    libreta.anotar('curva', 0.0, 1.0, OESTE, [AvisoLugar.IZQUIERDA], ahora_s=26.0)  # B
+    libreta.tomar_salida(OESTE, AvisoLugar.IZQUIERDA, ahora_s=26.0)        # sur
+    libreta.anotar('bifurcacion', 0.0, 0.05, SUR,
+                   [AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA],
+                   ahora_s=29.0)                                         # A otra vez
+    # Desde A va al este por el tramo lento hasta D
+    libreta.tomar_salida(SUR, AvisoLugar.IZQUIERDA, ahora_s=29.0)          # este
+    libreta.anotar('bifurcacion', 2.0, 0.0, ESTE, [AvisoLugar.IZQUIERDA], ahora_s=49.0)
+    assert libreta.actual is d
+    pasos, destino = camino_hacia_pendiente(libreta, d)
+    assert destino == 1
+    # A (lugar 1) es el unico con pendientes (el oeste): D -> C -> B -> A
+    assert [n for n, _ in pasos] == [2, 3, 4]
+    assert pasos[0] == (2, 'norte')
+    assert elegir_salida(libreta, ESTE) == AvisoLugar.IZQUIERDA           # el norte
+
+
+def test_sin_pendientes_alcanzables_no_hay_camino():
+    libreta = Libreta()
+    a, _ = libreta.anotar('curva', 0.0, 0.0, NORTE, [AvisoLugar.IZQUIERDA])
+    assert camino_hacia_pendiente(libreta, a) is None

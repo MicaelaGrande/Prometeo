@@ -9,17 +9,18 @@
 #      zona que estaba explorando antes de volver hacia la largada (decidido por
 #      Micaela, 02/12/2026: antes iba al mas cercano en lugares y, al terminar de rodear
 #      la isla, volvia por donde habia venido a una bifurcacion vieja). Empate: el mas
-#      cercano.
-#   3. Si no queda ninguna en toda la libreta, dar media vuelta (volverse por donde
-#      vino; en una isla, por ejemplo, es la unica forma de volver).
+#      cercano. Va por el camino MAS RAPIDO (Dijkstra con lo que tardo cada tramo, como
+#      la vuelta a la largada; 07/12: antes, por el de menos lugares).
+#   3. Si no queda ninguna en toda la libreta: exploro todo. Mapeo no llega a pedir
+#      esto (vuelve solo a la largada, ver exploro_todo); si se usa, da media vuelta.
 # Asi, al rodear una isla y volver a un lugar conocido, no repite la vuelta.
 
-from collections import deque
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar as AvisoLugar
 from prometeo_navigation.libreta import (
     LARGADA, PENDIENTE, direccion_de_salida, salida_hacia)
+from prometeo_navigation.vuelta import armar_pasos, tiempos_desde
 
 # El orden en que prueba las salidas pendientes. Adelante primero: no hay que
 # acomodarse ni girar (lo mas rapido y con menos riesgo). La libreta despues hace que
@@ -38,37 +39,33 @@ def tiene_pendientes(hoja):
     return any(s.estado == PENDIENTE for s in hoja.salidas)
 
 
-def primer_paso_hacia_pendiente(libreta, desde):
-    """Por que direccion salir de 'desde' para llegar al lugar con pendientes elegido.
+def camino_hacia_pendiente(libreta, desde):
+    """El camino hasta el lugar con pendientes elegido: ([(numero, direccion), ...],
+    numero del elegido). Los pasos como camino_a_la_largada (el ultimo sale del lugar
+    anterior al elegido).
 
-    Recorre la libreta por los caminos ya conocidos (las salidas con lleva_a), de a un
-    lugar por vez y empezando por los mas cercanos: es una busqueda en anchura (BFS).
-    De los lugares con pendientes a los que se puede llegar, elige el visitado mas
-    recientemente (libreta.ultima_visita); si empatan, el primero que encontro (el que
-    esta a menos lugares). Devuelve el punto cardinal, o None si no hay ninguno.
+    Adonde: de los lugares con pendientes a los que se puede llegar por caminos
+    conocidos, el visitado mas recientemente (libreta.ultima_visita); si empatan, el
+    que esta a menos tiempo.
+    Por donde: Dijkstra con lo que tardo cada tramo, como la vuelta a la largada
+    (07/12: antes era el de menos lugares, aunque tardara mas). No pasa por la largada.
+    None si no hay ninguno.
     """
     ultima = getattr(libreta, 'ultima_visita', {})
-    mejor = None    # (visita, primer_paso)
-    por_numero = {hoja.numero: hoja for hoja in libreta.lugares}
-    visitados = {desde.numero}
-    # Cada elemento: (hoja, direccion del primer paso desde 'desde')
-    cola = deque()
-    visitados.add(LARGADA)   # la largada no es un lugar de la libreta
-    for camino in desde.salidas:
-        if camino.lleva_a is not None and camino.lleva_a not in visitados:
-            visitados.add(camino.lleva_a)
-            cola.append((por_numero[camino.lleva_a], camino.direccion))
-    while cola:
-        hoja, primer_paso = cola.popleft()
-        if tiene_pendientes(hoja):
-            visita = ultima.get(hoja.numero, 0)
-            if mejor is None or visita > mejor[0]:
-                mejor = (visita, primer_paso)
-        for camino in hoja.salidas:
-            if camino.lleva_a is not None and camino.lleva_a not in visitados:
-                visitados.add(camino.lleva_a)
-                cola.append((por_numero[camino.lleva_a], primer_paso))
-    return mejor[1] if mejor is not None else None
+    tiempos, de_donde = tiempos_desde(libreta, desde, sin_pasar_por=(LARGADA,))
+    candidatos = [h for h in libreta.lugares
+                  if h.numero != desde.numero and h.numero in tiempos and tiene_pendientes(h)]
+    if not candidatos:
+        return None
+    elegido = max(candidatos, key=lambda h: (ultima.get(h.numero, 0), -tiempos[h.numero]))
+    return armar_pasos(de_donde, elegido.numero), elegido.numero
+
+
+def primer_paso_hacia_pendiente(libreta, desde):
+    """Por que punto cardinal salir de 'desde' para ir al lugar con pendientes
+    (camino_hacia_pendiente). None si no hay ninguno."""
+    camino = camino_hacia_pendiente(libreta, desde)
+    return camino[0][0][1] if camino else None
 
 
 def elegir_salida(libreta, orientacion):

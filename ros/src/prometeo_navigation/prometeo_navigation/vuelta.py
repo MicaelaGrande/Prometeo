@@ -25,18 +25,34 @@ def camino_a_la_largada(libreta, desde):
     None si no hay camino conocido (por ejemplo, la libreta quedo partida porque
     no se aviso un lugar).
     """
+    return camino_mas_rapido(libreta, desde, LARGADA)
+
+
+def camino_mas_rapido(libreta, desde, hasta):
+    """Dijkstra de 'desde' (hoja) al lugar numero 'hasta': [(numero, direccion), ...]
+    como camino_a_la_largada. None si no se puede llegar por caminos conocidos.
+    Tambien lo usa Exploracion para ir al lugar con salidas pendientes (07/12)."""
+    tiempos, de_donde = tiempos_desde(libreta, desde)
+    if hasta not in tiempos:
+        return None
+    return armar_pasos(de_donde, hasta)
+
+
+def tiempos_desde(libreta, desde, sin_pasar_por=()):
+    """Dijkstra completo desde 'desde': ({numero: segundos para llegar}, de_donde).
+    sin_pasar_por: lugares a los que se puede llegar pero no seguir de largo."""
     por_numero = {hoja.numero: hoja for hoja in libreta.todas_las_hojas()}
     mejor = {desde.numero: 0.0}
     de_donde = {}            # lugar -> (lugar anterior, direccion por la que se salio)
     cola = [(0.0, desde.numero)]
     while cola:
         tiempo, numero = heapq.heappop(cola)
-        if numero == LARGADA:
-            return _armar_pasos(de_donde, numero)
         if tiempo > mejor.get(numero, float('inf')):
             continue                      # ya se llego antes por un camino mas rapido
+        if numero in sin_pasar_por and numero != desde.numero:
+            continue
         for camino in por_numero[numero].salidas:
-            if camino.lleva_a is None:
+            if camino.lleva_a is None or camino.lleva_a not in por_numero:
                 continue
             nuevo = tiempo + (camino.segundos if camino.segundos is not None
                               else SEGUNDOS_SI_NO_SE_SABE)
@@ -44,10 +60,10 @@ def camino_a_la_largada(libreta, desde):
                 mejor[camino.lleva_a] = nuevo
                 de_donde[camino.lleva_a] = (numero, camino.direccion)
                 heapq.heappush(cola, (nuevo, camino.lleva_a))
-    return None
+    return mejor, de_donde
 
 
-def _armar_pasos(de_donde, llegada):
+def armar_pasos(de_donde, llegada):
     pasos = []
     while llegada in de_donde:
         anterior, direccion = de_donde[llegada]
