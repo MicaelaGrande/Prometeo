@@ -74,6 +74,7 @@ DERECHA = 'derecha'
 
 QUIETO_CM = 0.5          # los encoders suman menos que esto en espera_quieto_s: esta quieto
 PASO_MINIMO_CM = 1.0     # con frenado_cm, el paso mas corto: arranca y corta enseguida
+LECTURAS_PARED = 3       # BUSCANDO_BORDE: lecturas "pared" seguidas para creer que la vio
 
 
 @dataclass
@@ -211,6 +212,8 @@ class Acomodar:
         self._despues_del_giro = None
         self._yendo_falta = None     # cuanto faltaba al empezar este tramo de YENDO (cm)
         self._quieto_ref = None      # (avanzado_cm, hora) desde que los encoders no cambian
+        self._vio_pared = False      # BUSCANDO_BORDE: ya vio pared del lado de la puerta
+        self._cerradas_seguidas = 0
         if p.espera_quieto_max_s > 0:
             self._pasar(ESPERANDO_QUIETO, 0.0, ahora)
         else:
@@ -322,7 +325,17 @@ class Acomodar:
                 and frente >= minimo)
 
     def _buscando_borde(self, frente, izquierda, derecha, avanzado_cm, ahora):
-        if self._puerta_abierta(izquierda, derecha):
+        # El borde es donde la pared se termina: solo vale despues de haber visto pared.
+        # 07/12, lugar 16: dos pasillos pegados, separados por una maderita de 1 cm. Si
+        # el robot frena con el sensor ya en la boca del segundo, "abierto" de entrada no
+        # es un borde: sigue para atras, ve la punta como pared y toma el borde de ahi.
+        if self._lectura_cerrada(izquierda, derecha):
+            self._cerradas_seguidas += 1
+        elif self._puerta_abierta(izquierda, derecha):
+            self._cerradas_seguidas = 0
+        if self._cerradas_seguidas >= LECTURAS_PARED:
+            self._vio_pared = True
+        if self._vio_pared and self._puerta_abierta(izquierda, derecha):
             self._borde_cm = avanzado_cm             # el sensor esta en el borde de adelante
             return self._pasar(TRAMO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
@@ -429,6 +442,11 @@ class Acomodar:
             return False
         umbral = self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
         return lectura > umbral
+
+    def _lectura_cerrada(self, izquierda, derecha):
+        """True si el costado de la puerta ve pared (una lectura de verdad, no None)."""
+        lectura = izquierda if self.lado_puerta == IZQUIERDA else derecha
+        return lectura is not None and not self._puerta_abierta(izquierda, derecha)
 
     def _muy_cerca_de_un_costado(self, izquierda, derecha):
         return any(c is not None and c < self.p.costado_minimo_cm for c in (izquierda, derecha))

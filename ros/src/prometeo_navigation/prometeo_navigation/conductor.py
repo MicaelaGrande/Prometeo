@@ -29,7 +29,7 @@ from prometeo_interfaces.msg import Lugar
 from prometeo_navigation.acercar import TERMINADO as ACERCO, Acercar, parada_del_cubo
 from prometeo_navigation.acomodar import (
     IZQUIERDA as PUERTA_IZQUIERDA, DERECHA as PUERTA_DERECHA, Acomodar,
-    costado_necesario, objetivo_esquina, objetivo_puerta)
+    costado_necesario, objetivo_esquina)
 from prometeo_navigation.avanzar import CALLEJON, MIRAR_ALREDEDOR, AnchoAprendido, Avanzar
 from prometeo_navigation.giro import (
     FUENTE_ENCODERS, FUENTE_IMU, TERMINADO as GIRO, Giro, elegir_fuente,
@@ -425,14 +425,14 @@ class Conductor:
             if frente is not None and not math.isinf(frente):
                 kw['objetivo_frente'] = objetivo_esquina(self.ancho.valor, self.pa, self.geo)
         else:
-            objetivo = objetivo_puerta(self.lugar.frente_inicial, self.lugar.frente_final,
-                                       self.geo)
-            if objetivo is not None:
-                kw['objetivo_frente'] = objetivo
-            else:
-                kw['lado_puerta'] = (PUERTA_IZQUIERDA if salida == Lugar.IZQUIERDA
-                                     else PUERTA_DERECHA)
-                kw['ancho'] = self.ancho.valor
+            # Puerta: siempre con el borde del costado + encoders, nunca con F0/F1.
+            # 07/12, lugar 16 (dos pasillos pegados, separados por una maderita de 1 cm):
+            # el frente saltaba (17, 154, 23, 121 en medio segundo), el medio de la
+            # puerta con F0/F1 cayo al lado de la punta y al girar la tuvo a 17 cm.
+            # El borde del costado es una marca firme y los encoders miden bien el tramo.
+            kw['lado_puerta'] = (PUERTA_IZQUIERDA if salida == Lugar.IZQUIERDA
+                                 else PUERTA_DERECHA)
+            kw['ancho'] = self.ancho.valor
         self._acomodar(salida, **kw)
 
     def _acomodar(self, salida, **kw):
