@@ -198,6 +198,9 @@ class Decision:
         # Los colores cuyo cubo todavia no se deposito.
         # set(...) hace una copia: si no, se borrarian colores de TODOS_LOS_COLORES.
         self.cubos_faltantes = set(TODOS_LOS_COLORES)
+        # Los colores que abandono sin depositar (3 fallos de la garra o el boton
+        # Abandonar). Sirve para que el panel muestre "abandonado" y no "listo".
+        self.colores_abandonados = set()
 
         # El color que esta siguiendo. None significa que todavia no eligio.
         self.color_actual = None
@@ -500,6 +503,7 @@ class Decision:
         if self.color_actual is None or self.estado not in (SIGUIENDO, ACERCANDO, VOLVIENDO):
             return None
         self.cubos_faltantes.discard(self.color_actual)
+        self.colores_abandonados.add(self.color_actual)
         self.color_actual = None
         self.flecha_pendiente = None
         self.ultimas.clear()

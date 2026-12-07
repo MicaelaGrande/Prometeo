@@ -409,6 +409,7 @@ def test_falla_3_veces_y_abandona_el_color():
     assert d.estado == BUSCANDO_COLOR
     assert d.color_actual is None
     assert d.cubos_faltantes == {'green', 'blue'}  # el rojo quedo descartado
+    assert d.colores_abandonados == {'red'}        # el panel lo muestra abandonado, no listo
 
 
 def test_despues_de_abandonar_sigue_con_el_verde():

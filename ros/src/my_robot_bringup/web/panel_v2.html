@@ -771,7 +771,7 @@ $("b-reiniciar").onclick = () => {
 };
 
 // ===================== Decision =====================
-// /decision/estado: "estado=siguiendo color=red faltan=['blue', 'green'] decide=si cubos_descartados=[]"
+// /decision/estado: "estado=siguiendo color=red faltan=['blue', 'green'] decide=si cubos_descartados=0 abandonados=['red']"
 function leerDecision(texto) {
   const d = {};
   for (const m of texto.matchAll(/(\w+)=(\[[^\]]*\]|\S+(?: \([^)]*\))?)/g)) d[m[1]] = m[2];
@@ -1306,10 +1306,11 @@ function pintarDecisionCaja(ahora) {
     $("d-sigue").textContent = color ? "sigue " + color.toUpperCase() : "sin color elegido";
     $("d-sigue").style.color = COLOR_CSS[d.color] || "";
     $("d-estado").textContent = (ESTADO_DECISION[d.estado] || d.estado || "") + (d.decide ? ` · decide: ${d.decide}` : "");
-    const faltan = listaColores(d.faltan), descartados = listaColores(d.cubos_descartados);
+    // abandonados: colores que dejo sin depositar (antes se mostraban como "listo").
+    const faltan = listaColores(d.faltan), abandonados = listaColores(d.abandonados);
     $("d-colores").innerHTML = ["red", "green", "blue"].map(c => {
-      const estado = descartados.includes(c) ? "descartado" : faltan.includes(c) ? (c === d.color ? "siguiendo" : "falta") : "listo";
-      const clase = estado === "listo" ? "ok" : estado === "descartado" ? "mal" : estado === "siguiendo" ? "medio" : "apagado";
+      const estado = abandonados.includes(c) ? "abandonado" : faltan.includes(c) ? (c === d.color ? "siguiendo" : "falta") : "listo";
+      const clase = estado === "listo" ? "ok" : estado === "abandonado" ? "mal" : estado === "siguiendo" ? "medio" : "apagado";
       return `<span class="bolita ${clase}">${COLOR[c]}: ${estado}</span>`;
     }).join("");
   }

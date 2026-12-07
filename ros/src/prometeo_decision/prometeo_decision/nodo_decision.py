@@ -387,7 +387,8 @@ class NodoDecision(Node):
         decide = 'si' if self.puede_decidir() else f'no (modo {self.modo})'
         texto = (f'estado={l.estado} color={l.color_actual} '
                  f'faltan={sorted(l.cubos_faltantes)} decide={decide} '
-                 f'cubos_descartados={l.cubos_descartados}')
+                 f'cubos_descartados={l.cubos_descartados} '
+                 f'abandonados={sorted(l.colores_abandonados)}')
         self.pub_estado.publish(String(data=texto))
 
 
