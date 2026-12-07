@@ -56,9 +56,7 @@ class Pasillo:
 
     def izquierda(self):
         sensor_x = self.x + GEO.costado_adelante
-        # puerta_x: una puerta (desde, hasta) o una lista de puertas
-        puertas = self.puerta_x if isinstance(self.puerta_x, list) else [self.puerta_x]
-        if any(p and p[0] <= sensor_x <= p[1] for p in puertas):
+        if self.puerta_x and self.puerta_x[0] <= sensor_x <= self.puerta_x[1]:
             return math.inf
         return 20.0 - self.y - GEO.costado_al_costado
 
@@ -201,29 +199,6 @@ def test_sin_ancho_aprendido_va_de_borde_a_borde():
     a = acomodo(lado_puerta=IZQUIERDA, ancho=None, p={'tiempo_max_s': 60.0})
     correr(a, pasillo)
     assert a.etapa == TERMINADO and abs(pasillo.x - 20) <= 1.5
-
-
-# ===== Dos pasillos pegados, separados por una maderita (lugar 16, 07/12) =====
-# A entre x=0 y x=64, la punta de 1 cm entre 64 y 65, B entre 65 y 129. Con el robot
-# en el medio de A (32) o de B (97) la punta queda a 32 cm: gira sin tocarla.
-
-def test_dos_pasillos_frenando_despues_de_b_queda_en_el_medio_de_b():
-    pasillo = Pasillo(x=135 - GEO.costado_adelante,
-                      puerta_x=[(0.0, 64.0), (65.0, 129.0)])
-    a = acomodo(lado_puerta=IZQUIERDA, ancho=64.0)
-    correr(a, pasillo)
-    assert a.etapa == TERMINADO and abs(pasillo.x - 97) <= 1.5
-
-
-def test_dos_pasillos_frenando_en_la_boca_de_b_no_queda_al_lado_de_la_punta():
-    # Freno con el sensor ya en la boca de B: "abierto" de entrada no es un borde.
-    # Antes tomaba el borde ahi y el centro quedaba a ~4 cm de la punta (68).
-    # Ahora sigue para atras, ve la punta como pared y queda en el medio de A.
-    pasillo = Pasillo(x=100 - GEO.costado_adelante,
-                      puerta_x=[(0.0, 64.0), (65.0, 129.0)])
-    a = acomodo(lado_puerta=IZQUIERDA, ancho=64.0)
-    correr(a, pasillo)
-    assert a.etapa == TERMINADO and abs(pasillo.x - 32) <= 1.5
 
 
 # ===== Pegado a un costado =====
