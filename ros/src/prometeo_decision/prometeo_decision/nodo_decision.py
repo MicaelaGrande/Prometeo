@@ -231,6 +231,11 @@ class NodoDecision(Node):
             self.pedir_mover(Mover.Goal.IR_A_SALIDA, orden.salida, orden.length_class)
 
         elif orden.accion == ACERCARSE:
+            if self.logica.cambio_de_color:
+                antes = self.logica.color_anterior or 'ninguno'
+                self.get_logger().info(
+                    f'Cambio de color: seguia {antes} y me cruce con el cubo '
+                    f'{self.logica.color_actual}. Voy a buscarlo ({antes} queda pendiente)')
             self.pub_seguridad.publish(Bool(data=False))  # modo recoger: sin freno
             self.pedir_acercarse()
 
