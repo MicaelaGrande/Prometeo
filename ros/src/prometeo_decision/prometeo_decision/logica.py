@@ -96,16 +96,6 @@ SALIDA_SEGUN_FLECHA = {
     'up': ADELANTE,
 }
 
-# --- Aviso repetido del mismo lugar ----------------------------------------
-# Al salir de un lugar, el detector a veces lo vuelve a avisar (sigue viendo el
-# cruce). Si Decision le hiciera caso, giraria dos veces. Un aviso a menos de
-# MARGEN_MISMO_LUGAR_M (metros, segun /odom) del ultimo lugar en el que decidio, y
-# menos de SEGUNDOS_MISMO_LUGAR despues de ese aviso, es el mismo lugar: se ignora.
-# El margen es el mismo que usa Navegacion (libreta.py). El tiempo es mas largo que
-# sus 8 s porque Decision lo cuenta desde que llego (Navegacion, desde que salio).
-MARGEN_MISMO_LUGAR_M = 0.30
-SEGUNDOS_MISMO_LUGAR = 15.0
-
 # --- Filtro de imagenes repetidas -------------------------------------------
 # A la camara le cuesta reconocer, asi que Decision le cree solo a lo que ve
 # repetido en las ultimas imagenes.
@@ -201,8 +191,7 @@ class Decision:
     def __init__(self, confianza_minima=0.6, imagenes_cubo=IMAGENES_CUBO,
                  minimo_cubo=MINIMO_CUBO, distancia_min_cubo=DISTANCIA_MIN_CUBO,
                  distancia_max_cubo=DISTANCIA_MAX_CUBO, imagenes_elegir=IMAGENES_ELEGIR,
-                 minimo_elegir=MINIMO_ELEGIR, margen_mismo_lugar_m=MARGEN_MISMO_LUGAR_M,
-                 segundos_mismo_lugar=SEGUNDOS_MISMO_LUGAR):
+                 minimo_elegir=MINIMO_ELEGIR):
         # Las detecciones con menos confianza que esto se ignoran.
         self.confianza_minima = confianza_minima
 
@@ -242,13 +231,6 @@ class Decision:
         # flecha antes de llegar a la bifurcacion, asi que se guarda hasta que
         # Navegacion avise que llego.
         self.flecha_pendiente = None
-
-        # Para ignorar el aviso repetido del mismo lugar (ver es_el_mismo_lugar):
-        # (x, y, hora en segundos) del ultimo lugar en el que decidio.
-        self.margen_mismo_lugar_m = margen_mismo_lugar_m
-        self.segundos_mismo_lugar = segundos_mismo_lugar
-        self.ultimo_lugar = None
-        self.avisos_repetidos = 0   # cuantos ignoro (se ve en /decision/estado)
 
         # Las claves de lo que se vio en las ultimas imagenes. Guarda las que
         # hacen falta para el filtro mas largo y tira la mas vieja sola.
@@ -438,43 +420,17 @@ class Decision:
     # Lo que llega de Navegacion alta
     # -----------------------------------------------------------------------
 
-    def es_el_mismo_lugar(self, x, y, ahora_s):
-        """True si el aviso es el mismo lugar en el que acaba de decidir.
-
-        Es el mismo si esta a menos de margen_mismo_lugar_m del ultimo lugar y
-        llego menos de segundos_mismo_lugar despues. Sin posicion u hora, no
-        puede saberlo y devuelve False.
-        """
-        if self.ultimo_lugar is None or x is None or y is None or ahora_s is None:
-            return False
-        x0, y0, hora0 = self.ultimo_lugar
-        cerca = math.hypot(x - x0, y - y0) <= self.margen_mismo_lugar_m
-        reciente = ahora_s - hora0 < self.segundos_mismo_lugar
-        return cerca and reciente
-
-    def llegar_a_lugar(self, tipo, salidas, x=None, y=None, ahora_s=None):
+    def llegar_a_lugar(self, tipo, salidas):
         """Navegacion alta avisa que llego a un lugar (/navegacion/lugar).
 
         tipo es CURVA, BIFURCACION o CALLEJON. salidas es la lista de salidas
         posibles desde el robot, por ejemplo [IZQUIERDA, ADELANTE].
-        x, y (metros, segun /odom) y ahora_s (segundos) sirven para reconocer el
-        aviso repetido del mismo lugar. Si no se pasan, no se controla.
 
         Devuelve la Orden a seguir, o None si no hay nada que decidir.
         """
         # Si se esta acercando o volviendo, no decide por donde ir.
         if self.estado not in (BUSCANDO_COLOR, SIGUIENDO):
             return None
-
-        # El detector volvio a avisar el lugar del que esta saliendo: no decide
-        # de nuevo (giraria dos veces). Tambien borra la flecha que vio al salir,
-        # porque puede ser la misma flecha de este lugar vista otra vez.
-        if self.es_el_mismo_lugar(x, y, ahora_s):
-            self.avisos_repetidos += 1
-            self.flecha_pendiente = None
-            return None
-        if x is not None and y is not None and ahora_s is not None:
-            self.ultimo_lugar = (x, y, ahora_s)
 
         # Es otro pasillo: vuelve a mirar los cubos.
         self.ignorar_cubos = False

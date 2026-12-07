@@ -52,8 +52,7 @@ from prometeo_interfaces.msg import Bandeja, Lugar, Modo
 
 from prometeo_decision.logica import (
     ACERCARSE, AGARRAR, DISTANCIA_MAX_CUBO, DISTANCIA_MIN_CUBO, Decision, EXPLORAR,
-    IMAGENES_CUBO, IMAGENES_ELEGIR, IR_A_SALIDA, MARGEN_MISMO_LUGAR_M, MINIMO_CUBO,
-    MINIMO_ELEGIR, RETOMAR, SEGUNDOS_MISMO_LUGAR,
+    IMAGENES_CUBO, IMAGENES_ELEGIR, IR_A_SALIDA, MINIMO_CUBO, MINIMO_ELEGIR, RETOMAR,
     SEGUIR, SOLTAR, TERMINADO, VOLVER, VOLVIENDO,
 )
 
@@ -76,12 +75,6 @@ class NodoDecision(Node):
         # minimo_elegir de las ultimas imagenes_elegir (por defecto 3 de 4).
         imagenes_elegir = self.declare_parameter('imagenes_elegir', IMAGENES_ELEGIR).value
         minimo_elegir = self.declare_parameter('minimo_elegir', MINIMO_ELEGIR).value
-        # Aviso repetido: un lugar a menos de margen_mismo_lugar_m del ultimo y antes
-        # de segundos_mismo_lugar es el mismo (el detector lo aviso de nuevo al salir).
-        margen_mismo_lugar = self.declare_parameter(
-            'margen_mismo_lugar_m', MARGEN_MISMO_LUGAR_M).value
-        segundos_mismo_lugar = self.declare_parameter(
-            'segundos_mismo_lugar', SEGUNDOS_MISMO_LUGAR).value
         # Un cubo mas cerca o mas lejos que esto (metros) se descarta: es una
         # mancha que no es un cubo (por ejemplo el fondo azul).
         distancia_min_cubo = self.declare_parameter(
@@ -136,9 +129,7 @@ class NodoDecision(Node):
                                distancia_min_cubo=distancia_min_cubo,
                                distancia_max_cubo=distancia_max_cubo,
                                imagenes_elegir=imagenes_elegir,
-                               minimo_elegir=minimo_elegir,
-                               margen_mismo_lugar_m=margen_mismo_lugar,
-                               segundos_mismo_lugar=segundos_mismo_lugar)
+                               minimo_elegir=minimo_elegir)
 
         # Lo que escucha
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
@@ -205,17 +196,8 @@ class NodoDecision(Node):
     def al_llegar_a_lugar(self, msg):
         if not self.puede_decidir():
             return
-        ahora_s = self.get_clock().now().nanoseconds / 1e9
-        if self.logica.es_el_mismo_lugar(msg.x, msg.y, ahora_s):
-            self.get_logger().info(
-                f'Lugar: {msg.tipo} en ({msg.x:.2f}, {msg.y:.2f}) es el mismo del que estoy '
-                'saliendo (aviso repetido): lo ignoro y borro la flecha que vi al salir')
-            self.logica.llegar_a_lugar(msg.tipo, list(msg.salidas), msg.x, msg.y, ahora_s)
-            self.publicar_estado()
-            return
         self.get_logger().info(f'Lugar: {msg.tipo} con salidas {list(msg.salidas)}')
-        self.hacer(self.logica.llegar_a_lugar(msg.tipo, list(msg.salidas),
-                                              msg.x, msg.y, ahora_s))
+        self.hacer(self.logica.llegar_a_lugar(msg.tipo, list(msg.salidas)))
 
     # -----------------------------------------------------------------------
     # Lo que manda: traduce cada Orden de la logica a un mensaje de ROS
@@ -417,8 +399,7 @@ class NodoDecision(Node):
         texto = (f'estado={l.estado} color={l.color_actual} '
                  f'faltan={sorted(l.cubos_faltantes)} decide={decide} '
                  f'cubos_descartados={l.cubos_descartados} '
-                 f'abandonados={sorted(l.colores_abandonados)} '
-                 f'avisos_repetidos={l.avisos_repetidos}')
+                 f'abandonados={sorted(l.colores_abandonados)}')
         self.pub_estado.publish(String(data=texto))
 
 
