@@ -60,7 +60,36 @@ def test_una_flecha_dudosa_no_elige_color():
     assert d.estado == BUSCANDO_COLOR
 
 
-def test_con_las_3_flechas_arranca_por_rojo():
+def test_una_flecha_en_2_de_4_imagenes_no_alcanza_para_elegir():
+    d = Decision()
+    d.ver([flecha('green')])
+    d.ver([flecha('green')])   # 2 de 2: para seguir alcanzaria, para elegir no
+    d.ver([])
+    d.ver([])
+
+    assert d.color_actual is None
+    assert d.estado == BUSCANDO_COLOR
+
+
+def test_una_flecha_en_3_de_4_imagenes_elige_el_color():
+    d = Decision()
+    d.ver([flecha('green')])
+    d.ver([flecha('green')])
+    d.ver([])                  # una imagen sin verla no la descarta
+    d.ver([flecha('green')])
+
+    assert d.color_actual == 'green'
+
+
+def test_el_filtro_para_elegir_se_puede_cambiar():
+    d = Decision(imagenes_elegir=3, minimo_elegir=2)
+    d.ver([flecha('green')])
+    d.ver([flecha('green')])
+
+    assert d.color_actual == 'green'
+
+
+def test_con_las_3_flechas_en_la_misma_imagen_desempata_por_rojo():
     d = Decision()
     # La roja va ultima en la lista a proposito: igual tiene que elegirla.
     ver_varias(d, [flecha('blue'), flecha('green'), flecha('red')])
@@ -68,12 +97,55 @@ def test_con_las_3_flechas_arranca_por_rojo():
     assert d.color_actual == 'red'
 
 
-def test_sin_flecha_roja_no_arranca_con_otro_color():
+def test_arranca_con_la_primera_flecha_que_ve_aunque_no_sea_roja():
+    d = Decision()
+    ver_varias(d, [flecha('green')])
+
+    assert d.color_actual == 'green'
+    assert d.estado == SIGUIENDO
+
+
+def test_verde_y_azul_en_la_misma_imagen_desempata_por_verde():
     d = Decision()
     ver_varias(d, [flecha('blue'), flecha('green')])
 
-    assert d.color_actual is None
+    assert d.color_actual == 'green'
+
+
+def test_si_ve_primero_la_azul_se_queda_con_el_azul():
+    d = Decision()
+    ver_varias(d, [flecha('blue')])
+    # Despues aparece la roja: ya eligio, no cambia aunque el rojo desempate primero.
+    ver_varias(d, [flecha('red'), flecha('blue')])
+
+    assert d.color_actual == 'blue'
+
+
+def test_siguiendo_verde_ignora_las_flechas_y_cubos_rojos_y_azules():
+    d = Decision()
+    ver_varias(d, [flecha('green', 'right')])
+    orden = ver_varias(d, [flecha('red', 'left'), flecha('blue', 'left'),
+                           cubo('red'), cubo('blue')], veces=6)
+
+    assert orden is None             # no se acerca a cubos de otro color
+    assert d.color_actual == 'green'
+    assert d.estado == SIGUIENDO
+    orden = d.llegar_a_lugar(BIFURCACION, [IZQUIERDA, DERECHA])
+    assert orden.salida == DERECHA   # siguio la verde
+
+
+def test_despues_de_depositar_el_verde_no_lo_vuelve_a_elegir():
+    d = Decision()
+    ver_varias(d, [flecha('green')])
+    ver_varias(d, [cubo('green')], veces=6)
+    d.cubo_agarrado()
+    d.cubo_depositado()
+    ver_varias(d, [flecha('green')])
+    assert d.color_actual is None    # el verde ya esta hecho
     assert d.estado == BUSCANDO_COLOR
+
+    ver_varias(d, [flecha('blue')])
+    assert d.color_actual == 'blue'
 
 
 def test_despues_del_rojo_sigue_el_verde_y_no_el_azul():
@@ -312,16 +384,20 @@ def test_una_sola_imagen_no_alcanza_para_elegir_color():
 
 
 def test_dos_de_tres_imagenes_alcanzan():
+    # Ya sigue el rojo: para seguir flechas alcanza con 2 de 3 imagenes.
     d = Decision()
-    d.ver([flecha('red')])
+    ver_varias(d, [flecha('red', 'left')])
+    d.ver([flecha('red', 'right')])
     d.ver([])                 # en esta imagen la camara no vio nada
-    d.ver([flecha('red')])
+    d.ver([flecha('red', 'right')])
+    orden = d.llegar_a_lugar(BIFURCACION, [IZQUIERDA, DERECHA])
 
-    assert d.color_actual == 'red'
+    assert orden.salida == DERECHA
 
 
 def test_gana_la_direccion_que_mas_se_repite():
     d = Decision()
+    ver_varias(d, [flecha('red', 'left')])   # elige el rojo
     d.ver([flecha('red', 'left')])
     d.ver([flecha('red', 'right')])   # la camara se equivoco una vez
     d.ver([flecha('red', 'left')])

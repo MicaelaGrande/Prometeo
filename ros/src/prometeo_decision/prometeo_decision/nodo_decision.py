@@ -52,7 +52,7 @@ from prometeo_interfaces.msg import Bandeja, Lugar, Modo
 
 from prometeo_decision.logica import (
     ACERCARSE, AGARRAR, DISTANCIA_MAX_CUBO, DISTANCIA_MIN_CUBO, Decision, EXPLORAR,
-    IMAGENES_CUBO, IR_A_SALIDA, MINIMO_CUBO, RETOMAR,
+    IMAGENES_CUBO, IMAGENES_ELEGIR, IR_A_SALIDA, MINIMO_CUBO, MINIMO_ELEGIR, RETOMAR,
     SEGUIR, SOLTAR, TERMINADO, VOLVER, VOLVIENDO,
 )
 
@@ -71,6 +71,10 @@ class NodoDecision(Node):
         # imagenes_cubo imagenes (por defecto 4 de 5).
         imagenes_cubo = self.declare_parameter('imagenes_cubo', IMAGENES_CUBO).value
         minimo_cubo = self.declare_parameter('minimo_cubo', MINIMO_CUBO).value
+        # Filtro para elegir color: la primera flecha tiene que aparecer en
+        # minimo_elegir de las ultimas imagenes_elegir (por defecto 3 de 4).
+        imagenes_elegir = self.declare_parameter('imagenes_elegir', IMAGENES_ELEGIR).value
+        minimo_elegir = self.declare_parameter('minimo_elegir', MINIMO_ELEGIR).value
         # Un cubo mas cerca o mas lejos que esto (metros) se descarta: es una
         # mancha que no es un cubo (por ejemplo el fondo azul).
         distancia_min_cubo = self.declare_parameter(
@@ -123,7 +127,9 @@ class NodoDecision(Node):
         self.logica = Decision(confianza_minima=confianza, imagenes_cubo=imagenes_cubo,
                                minimo_cubo=minimo_cubo,
                                distancia_min_cubo=distancia_min_cubo,
-                               distancia_max_cubo=distancia_max_cubo)
+                               distancia_max_cubo=distancia_max_cubo,
+                               imagenes_elegir=imagenes_elegir,
+                               minimo_elegir=minimo_elegir)
 
         # Lo que escucha
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)

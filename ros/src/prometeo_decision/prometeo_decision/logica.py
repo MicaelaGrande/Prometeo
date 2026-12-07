@@ -6,8 +6,9 @@
 # a un cubo.
 #
 # Reglas:
-#   - Sigue un color por vez, siempre en el orden rojo, verde y azul.
-#     Arranca con el primero que falte, cuando ve su flecha.
+#   - Sigue un color por vez. Elige el de la primera flecha que ve, de los
+#     colores que todavia faltan. Si en la misma imagen ve flechas de dos o
+#     tres colores, desempata con ORDEN_DE_COLORES (rojo, verde, azul).
 #   - Mientras sigue ese color, ignora las flechas y los cubos de los otros.
 #   - Si el brazo no puede agarrar el cubo, lo intenta hasta MAXIMO_DE_INTENTOS
 #     veces en total. Si falla todas, abandona ese color y sigue con el proximo.
@@ -52,7 +53,8 @@ VERDE = 'green'
 AZUL = 'blue'
 TODOS_LOS_COLORES = {ROJO, VERDE, AZUL}
 
-# En que orden se buscan los cubos. Es una lista (con corchetes) y no un
+# Desempate: si en la misma imagen ve flechas de varios colores que faltan,
+# elige el primero de esta lista. Es una lista (con corchetes) y no un
 # conjunto (con llaves), porque en una lista el orden importa.
 ORDEN_DE_COLORES = [ROJO, VERDE, AZUL]
 
@@ -101,6 +103,10 @@ MINIMO_FLECHA = 2
 # y va hacia el cubo), y en la competencia el fondo azul parecia un cubo azul.
 IMAGENES_CUBO = 5
 MINIMO_CUBO = 4
+# Elegir color: al menos 3 de las ultimas 4. Mas estricto que para seguir
+# flechas, porque la primera flecha que ve decide todo el recorrido.
+IMAGENES_ELEGIR = 4
+MINIMO_ELEGIR = 3
 
 # Parte de la bandeja: al menos 3 de las ultimas 5. Equivocarse no es tan grave
 # (Navegacion solo se acomoda), pero un reflejo no deberia moverla.
@@ -180,7 +186,8 @@ class Decision:
 
     def __init__(self, confianza_minima=0.6, imagenes_cubo=IMAGENES_CUBO,
                  minimo_cubo=MINIMO_CUBO, distancia_min_cubo=DISTANCIA_MIN_CUBO,
-                 distancia_max_cubo=DISTANCIA_MAX_CUBO):
+                 distancia_max_cubo=DISTANCIA_MAX_CUBO, imagenes_elegir=IMAGENES_ELEGIR,
+                 minimo_elegir=MINIMO_ELEGIR):
         # Las detecciones con menos confianza que esto se ignoran.
         self.confianza_minima = confianza_minima
 
@@ -188,6 +195,10 @@ class Decision:
         # cuantas lo tiene que ver (el nodo los puede cambiar con parametros).
         self.imagenes_cubo = imagenes_cubo
         self.minimo_cubo = minimo_cubo
+
+        # Lo mismo para la flecha que elige el color.
+        self.imagenes_elegir = imagenes_elegir
+        self.minimo_elegir = minimo_elegir
 
         # Entre que distancias (metros) un cubo es creible, y cuantos se
         # descartaron por estar fuera (se ve en /decision/estado).
@@ -214,7 +225,7 @@ class Decision:
 
         # Las claves de lo que se vio en las ultimas imagenes. Guarda las que
         # hacen falta para el filtro mas largo y tira la mas vieja sola.
-        self.ultimas = deque(maxlen=max(IMAGENES_FLECHA, imagenes_cubo))
+        self.ultimas = deque(maxlen=max(IMAGENES_FLECHA, imagenes_cubo, imagenes_elegir))
         # En cuales de las ultimas imagenes vio la parte de la bandeja de su color
         # (True o False por imagen), para el filtro de ver_bandeja.
         self.bandeja_vista = deque(maxlen=IMAGENES_BANDEJA)
@@ -228,13 +239,15 @@ class Decision:
         # vuelve a frenar enseguida.
         self.ignorar_cubos = False
 
-    def proximo_color(self):
-        """El primer color de ORDEN_DE_COLORES que todavia falta.
+    def elegir_color(self, flechas):
+        """El color a seguir, entre las flechas que vio en esta imagen.
 
-        Devuelve None si ya no falta ninguno.
+        Solo cuentan los colores que todavia faltan. Si hay flechas de varios,
+        desempata con ORDEN_DE_COLORES. Devuelve None si no hay ninguna que sirva.
         """
+        vistos = {f.color for f in flechas if f.kind == FLECHA}
         for color in ORDEN_DE_COLORES:
-            if color in self.cubos_faltantes:
+            if color in vistos and color in self.cubos_faltantes:
                 return color
         return None
 
@@ -255,13 +268,17 @@ class Decision:
         self.cubos_descartados += 1
         return False
 
-    def le_creo(self, d):
+    def le_creo(self, d, para_elegir=False):
         """True si la deteccion d se repitio lo suficiente en las ultimas imagenes.
 
         Flecha: en MINIMO_FLECHA de las ultimas IMAGENES_FLECHA.
+        Flecha para elegir color (para_elegir=True): en minimo_elegir de las
+        ultimas imagenes_elegir.
         Cubo: en minimo_cubo de las ultimas imagenes_cubo.
         """
-        if d.kind == FLECHA:
+        if para_elegir:
+            cuantas, minimo = self.imagenes_elegir, self.minimo_elegir
+        elif d.kind == FLECHA:
             cuantas, minimo = IMAGENES_FLECHA, MINIMO_FLECHA
         else:
             cuantas, minimo = self.imagenes_cubo, self.minimo_cubo
@@ -300,17 +317,19 @@ class Decision:
         # Filtro de imagenes repetidas: anota lo que vio en esta imagen y se
         # queda solo con lo que se repite lo suficiente (ver le_creo).
         self.ultimas.append({clave(d) for d in utiles})
+        vistas = utiles
         utiles = [d for d in utiles if self.le_creo(d)]
 
-        # 1) Si todavia no eligio color, espera la flecha del proximo color
-        #    del orden. Las flechas de los otros colores no lo hacen arrancar.
+        # 1) Si todavia no eligio color, arranca con la primera flecha que ve
+        #    de un color que falte (si hay de varios, desempata elegir_color).
+        #    Para elegir, la flecha tiene que pasar el filtro mas estricto.
         if self.estado == BUSCANDO_COLOR:
-            siguiente = self.proximo_color()
-            for d in utiles:
-                if d.kind == FLECHA and d.color == siguiente:
-                    self.color_actual = d.color
-                    self.estado = SIGUIENDO
-                    break
+            candidatas = [f for f in vistas
+                          if f.kind == FLECHA and self.le_creo(f, para_elegir=True)]
+            elegido = self.elegir_color(candidatas)
+            if elegido is not None:
+                self.color_actual = elegido
+                self.estado = SIGUIENDO
 
         # Si sigue sin color, no hay nada mas que hacer con esta imagen.
         if self.estado != SIGUIENDO:
