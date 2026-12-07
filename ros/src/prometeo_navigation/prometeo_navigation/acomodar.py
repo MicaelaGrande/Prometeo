@@ -140,17 +140,15 @@ def avance_desde_el_otro_borde(ancho_real, geo):
     return ancho_real / 2 + geo.costado_adelante
 
 
-def corrimiento_necesario(izquierda, derecha, p, geo, abierto_cm=math.inf):
+def corrimiento_necesario(izquierda, derecha, p, geo):
     """Cuanto correrse de costado (cm, + izquierda) para tener lugar para girar.
 
     Con dos paredes: al medio. Con una: lo justo para alejarse. 0 si ya hay lugar.
-    inf / None = no hay pared de ese lado. Un costado mas lejos que abierto_cm
-    tampoco es pared: es la salida del lugar (07/12: en una curva el costado de la
-    salida media 79 cm, lo tomaba como pared, "iba al medio" y retrocedia 72 cm).
+    inf / None = no hay pared de ese lado.
     """
     necesario = costado_necesario(p, geo)
-    hay_izq = izquierda is not None and not math.isinf(izquierda) and izquierda <= abierto_cm
-    hay_der = derecha is not None and not math.isinf(derecha) and derecha <= abierto_cm
+    hay_izq = izquierda is not None and not math.isinf(izquierda)
+    hay_der = derecha is not None and not math.isinf(derecha)
     falta_izq = hay_izq and izquierda < necesario
     falta_der = hay_der and derecha < necesario
     if not falta_izq and not falta_der:
@@ -360,8 +358,7 @@ class Acomodar:
     def _verificando(self, frente, izquierda, derecha, avanzado_cm, ahora):
         if ahora - self._desde < self.p.espera_quieto_s:
             return 0.0, 0.0
-        corrimiento = corrimiento_necesario(izquierda, derecha, self.p, self.geo,
-                                            self._umbral_abierto())
+        corrimiento = corrimiento_necesario(izquierda, derecha, self.p, self.geo)
         if corrimiento == 0.0:
             self.etapa = TERMINADO
             return 0.0, 0.0
@@ -430,11 +427,8 @@ class Acomodar:
         lectura = izquierda if self.lado_puerta == IZQUIERDA else derecha
         if lectura is None:
             return False
-        return lectura > self._umbral_abierto()
-
-    def _umbral_abierto(self):
-        """Un costado mas lejos que esto no es pared: es una salida."""
-        return self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
+        umbral = self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
+        return lectura > umbral
 
     def _muy_cerca_de_un_costado(self, izquierda, derecha):
         return any(c is not None and c < self.p.costado_minimo_cm for c in (izquierda, derecha))

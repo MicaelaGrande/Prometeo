@@ -128,19 +128,6 @@ def test_una_sola_pared_se_aleja_lo_justo():
     assert math.isclose(corrimiento_necesario(6, math.inf, parametros(), GEO), -falta)
 
 
-def test_la_salida_abierta_no_cuenta_como_pared():
-    # 07/12 14:56:25: curva a la derecha, izquierda 7 y derecha 79 (la salida). Antes iba
-    # "al medio" (-36 cm) y retrocedia 72. La salida no es pared: solo se aleja lo justo.
-    falta = costado_necesario(parametros(), GEO) - 7
-    assert math.isclose(corrimiento_necesario(7, 79, parametros(), GEO, abierto_cm=40), -falta)
-    _, retroceso = maniobra_para_correrse(-falta, G(30))
-    assert retroceso < 10
-
-
-def test_dos_paredes_cerca_siguen_yendo_al_medio():
-    assert math.isclose(corrimiento_necesario(6, 20, parametros(), GEO, abierto_cm=40), -7)
-
-
 def test_maniobra_para_correrse_a_la_izquierda():
     giro, retroceso = maniobra_para_correrse(4, G(30))
     assert giro < 0 and math.isclose(retroceso, 8)   # gira a la derecha y retrocede 8
