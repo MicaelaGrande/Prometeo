@@ -69,6 +69,44 @@ def test_un_hueco_en_la_racha_la_empieza_de_nuevo():
     assert not v.mirar(ultimo)
 
 
+# ===== Cuanto estuvo desconectada (07/12: Mapeo lo resta del tramo) =====
+
+def test_con_datos_normales_no_suma_tiempo_desconectada():
+    v = vigia()
+    t = 0.0
+    while t < 5.0:
+        v.llego(t)
+        v.mirar(t + 0.1)
+        t += 0.2
+    assert v.segundos_desconectada == 0.0
+
+
+def test_suma_desde_el_ultimo_dato_hasta_que_vuelve():
+    v = vigia()
+    llegan(v, 0.0, 1.0)
+    t = 1.0
+    while t < 20.0:                     # sin datos de 1 a 20: mira cada 0.05 s
+        t += 0.05
+        v.mirar(t)
+    llegan(v, 20.0, 20.55)              # vuelve a los 20.55 (0.55 s parejos)
+    assert not v.mirar(20.55)
+    # Frenado desde el ultimo dato (1.0) hasta que volvio (20.55)
+    assert abs(v.segundos_desconectada - 19.55) < 0.06
+
+
+def test_dos_cortes_se_suman():
+    v = vigia()
+    llegan(v, 0.0, 1.0)
+    assert v.mirar(3.0)                 # 2 s
+    llegan(v, 3.0, 3.6)
+    assert not v.mirar(3.6)             # + 0.6 hasta que vuelve
+    llegan(v, 3.65, 5.0)
+    assert v.mirar(6.0)                 # 1 s
+    llegan(v, 6.0, 6.6)
+    assert not v.mirar(6.6)             # + 0.6
+    assert abs(v.segundos_desconectada - 4.2) < 0.06
+
+
 # ===== El angulo despues de un reinicio de la ESP32 =====
 
 from prometeo_navigation.conexion import AnguloTrasReinicio  # noqa: E402

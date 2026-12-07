@@ -46,7 +46,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from std_msgs.msg import Empty, Float32, Float32MultiArray, String
+from std_msgs.msg import Empty, Float32, Float32MultiArray, Float64, String
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
@@ -149,6 +149,10 @@ class NodoMover(Node):
         self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
         self.pub_estado = self.create_publisher(String, 'navegacion/estado_mover', 10)
+        # Segundos desconectada en total (conexion.py): Mapeo los resta de cada tramo
+        self.pub_desconectada = self.create_publisher(
+            Float64, '/navegacion/segundos_desconectada', guardado)
+        self.desconectada_publicada = 0.0
 
         grupo = ReentrantCallbackGroup()
         self.create_timer(1.0 / v['frecuencia_hz'], self.vuelta, callback_group=grupo)
@@ -308,6 +312,9 @@ class NodoMover(Node):
                           ruedas=self.fresco(self.ruedas), detecciones=detecciones,
                           ahora=ahora, dt=dt, frenado=self.frenado(ahora),
                           desconectada=self.vigia.mirar(ahora))
+        if self.vigia.segundos_desconectada != self.desconectada_publicada:
+            self.desconectada_publicada = self.vigia.segundos_desconectada
+            self.pub_desconectada.publish(Float64(data=self.desconectada_publicada))
         with self.lock:
             avance, giro, error = self.conductor.paso_seguro(entrada)
             if error is not None:

@@ -64,7 +64,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.task import Future
-from std_msgs.msg import Empty, String
+from std_msgs.msg import Empty, Float64, String
 
 from prometeo_interfaces.action import Mover, Volver
 from prometeo_interfaces.msg import Lugar as AvisoLugar
@@ -114,6 +114,9 @@ class NodoMapeo(Node):
         # Durante la media vuelta en el pasillo del cubo no se anotan lugares: el cilindro
         # esta cerca y el detector podria creer que es un callejon.
         self.ignorar_lugares = False
+        # Lo que la ESP32 estuvo desconectada en total (lo cuenta el mover). Se resta del
+        # reloj de la libreta: un tramo con un corte no tiene que parecer mas largo (07/12).
+        self.segundos_desconectada = 0.0
         # Exploro todo: vuelve solo a la largada (sin que Decision pida /volver) y al
         # llegar pasa la llave a TERMINADO.
         self.vuelta_propia = False
@@ -125,6 +128,8 @@ class NodoMapeo(Node):
         self.create_subscription(Empty, '/decision/explorar', self.al_pedir_explorar, 10)
         self.create_subscription(Empty, '/decision/retomar', self.al_retomar, 10)
         self.create_subscription(Odometry, 'odom_laberinto', self.al_moverse, 10)
+        self.create_subscription(Float64, '/navegacion/segundos_desconectada',
+                                 self.al_contar_desconexion, guardado)
         self.pub_libreta = self.create_publisher(String, 'mapeo/libreta', guardado)
         self.mover = ActionClient(self, Mover, '/mover')
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
@@ -143,7 +148,7 @@ class NodoMapeo(Node):
             return
         self.orientacion = aviso.orientacion
         hoja, es_nuevo = self.libreta.anotar(
-            aviso.tipo, aviso.x, aviso.y, aviso.orientacion, list(aviso.salidas), self.ahora())
+            aviso.tipo, aviso.x, aviso.y, aviso.orientacion, list(aviso.salidas), self.reloj_de_tramos())
         salidas = ', '.join(f'{s.direccion} {s.estado}' for s in hoja.salidas)
         if self.libreta.aviso:
             self.get_logger().warning('Libreta: ' + self.libreta.aviso)
@@ -171,7 +176,7 @@ class NodoMapeo(Node):
             return
         if self.orientacion is None:
             return
-        camino = self.libreta.tomar_salida(self.orientacion, mensaje.data, self.ahora())
+        camino = self.libreta.tomar_salida(self.orientacion, mensaje.data, self.reloj_de_tramos())
         if camino is None:
             self.get_logger().warning(f'Salida "{mensaje.data}" sin lugar en la libreta')
             return
@@ -187,7 +192,7 @@ class NodoMapeo(Node):
         if activo:
             # Arranca la ronda: sale de la largada (lugar 0) y desde aca se mide el
             # primer tramo, hasta el primer lugar
-            self.hora_inicio = self.ahora()
+            self.hora_inicio = self.reloj_de_tramos()
             self.libreta.arrancar(self.hora_inicio)
             self.publicar()
             self.get_logger().info('Automatico: arranca la ronda, anoto lugares')
@@ -247,7 +252,7 @@ class NodoMapeo(Node):
             self.ignorar_lugares = True
             if not self.libreta.lugares:
                 # Todavia no paso por ningun lugar: vuelve lo que avanzo desde el inicio
-                self.segundos_final = self.ahora() - (self.hora_inicio or self.ahora())
+                self.segundos_final = self.reloj_de_tramos() - (self.hora_inicio or self.reloj_de_tramos())
             self.pedir_mover(Mover.Goal.VUELTA, ultimo=not self.libreta.lugares,
                              al_final=lambda _resultado: setattr(self, 'ignorar_lugares', False))
         elif self.libreta.actual is not None and self.orientacion is not None:
@@ -395,7 +400,7 @@ class NodoMapeo(Node):
             # la largada hacia el norte, igual que al arrancar.
             self.orientacion = math.pi
             # El detector no reconoce la largada: el aviso lo da Mapeo
-            self.libreta.llegar_a_la_largada(self.ahora())
+            self.libreta.llegar_a_la_largada(self.reloj_de_tramos())
             self.publicar()
             self.pedir_mover(Mover.Goal.VUELTA, ultimo=False, siempre=True,
                              al_final=self.al_terminar_media_vuelta_en_la_largada)
@@ -452,6 +457,18 @@ class NodoMapeo(Node):
 
     def ahora(self):
         return self.get_clock().now().nanoseconds / 1e9
+
+    def reloj_de_tramos(self):
+        """La hora para la libreta: sin lo que estuvo desconectada, asi los segundos de
+        cada tramo son solo los que anduvo."""
+        return self.ahora() - self.segundos_desconectada
+
+    def al_contar_desconexion(self, mensaje):
+        if mensaje.data > self.segundos_desconectada:
+            self.get_logger().info(
+                f'ESP32 desconectada {mensaje.data - self.segundos_desconectada:.1f} s: '
+                'no lo cuento en el tramo')
+        self.segundos_desconectada = mensaje.data
 
     def publicar(self):
         self.pub_libreta.publish(String(data=libreta_a_json(

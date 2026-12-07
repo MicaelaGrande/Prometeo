@@ -31,6 +31,11 @@ class VigiaConexion:
         self.desconectada = False
         self._ultimo = None          # hora del ultimo dato (de cualquier sensor)
         self._parejo_desde = None    # desde cuando llegan sin huecos
+        # Cuanto estuvo desconectada en total (07/12): Mapeo lo resta del tiempo de cada
+        # tramo, porque el robot estuvo frenado y el reloj siguio. Cuenta desde el
+        # ultimo dato (la ESP32 frena sola a los 300 ms) hasta que vuelve.
+        self.segundos_desconectada = 0.0
+        self._mirado = None          # hora del mirar anterior
 
     def llego(self, hora):
         """Llego un dato de la ESP32 (cualquiera) a esta hora."""
@@ -45,9 +50,14 @@ class VigiaConexion:
             return False
         if not self.desconectada:
             self.desconectada = ahora - self._ultimo > self.espera_s
-        elif (ahora - self._ultimo <= self.hueco_max_s
-              and ahora - self._parejo_desde >= self.parejo_s):
-            self.desconectada = False
+            if self.desconectada:
+                self.segundos_desconectada += ahora - self._ultimo
+        else:
+            self.segundos_desconectada += ahora - self._mirado
+            if (ahora - self._ultimo <= self.hueco_max_s
+                    and ahora - self._parejo_desde >= self.parejo_s):
+                self.desconectada = False
+        self._mirado = ahora
         return self.desconectada
 
 
