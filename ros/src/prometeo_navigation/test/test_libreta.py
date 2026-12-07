@@ -289,6 +289,47 @@ def test_avisar_el_mismo_lugar_al_salir_no_lo_une_consigo_mismo():
     assert libreta.saliendo_por is oeste                     # sigue saliendo por ahi
 
 
+def _seis_y_siete():
+    """Como el 07/12: el 6 (T) y el 7 (curva) unidos por un tramo de 5 s, y el robot
+    vuelve del 7 hacia el 6 por ese mismo camino."""
+    libreta = Libreta()
+    seis, _ = libreta.anotar('bifurcacion', 2.85, 0.48, math.pi / 2,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA], ahora_s=10.0)
+    libreta.tomar_salida(math.pi / 2, AvisoLugar.DERECHA, ahora_s=11.0)       # al este
+    siete, _ = libreta.anotar('curva', 3.04, -0.41, 0.0,
+                              [AvisoLugar.DERECHA], ahora_s=16.0)               # 5 s
+    libreta.tomar_salida(0.0, Mover.Goal.VUELTA, ahora_s=20.0)               # vuelve al oeste
+    return libreta, seis, siete
+
+
+def test_al_salir_por_un_camino_conocido_no_llega_enseguida():
+    # 1,3 s despues de salir del 7 y a 13 cm, el detector lo vuelve a avisar: sigue en
+    # el 7. No es el 6 (antes anclaba 77 cm y despues anotaba el 6 de verdad como nuevo).
+    libreta, seis, siete = _seis_y_siete()
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 3.07, -0.29, math.pi / 2,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE], ahora_s=21.3)
+    assert hoja is siete and not es_nuevo
+    assert libreta.sigue_en_el_mismo and not libreta.reconocido_sin_dudas
+    # y cuando llega de verdad, por el camino es el 6 (no un lugar nuevo)
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 2.9, 0.45, math.pi / 2,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE], ahora_s=25.0)
+    assert hoja is seis and not es_nuevo and not libreta.sigue_en_el_mismo
+
+
+def test_vuelta_rapida_pero_lejos_del_lugar_si_llega():
+    # La ida tuvo una pausa larga (tramo de 25 s): una vuelta de 5 s es menos de la
+    # mitad, pero ya esta lejos del 7, asi que llego al 6.
+    libreta = Libreta()
+    seis, _ = libreta.anotar('bifurcacion', 2.85, 0.48, math.pi / 2,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA], ahora_s=10.0)
+    libreta.tomar_salida(math.pi / 2, AvisoLugar.DERECHA, ahora_s=11.0)
+    libreta.anotar('curva', 3.04, -0.41, 0.0, [AvisoLugar.DERECHA], ahora_s=36.0)
+    libreta.tomar_salida(0.0, Mover.Goal.VUELTA, ahora_s=40.0)
+    hoja, es_nuevo = libreta.anotar('bifurcacion', 2.9, 0.45, math.pi / 2,
+                                    [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE], ahora_s=45.0)
+    assert hoja is seis and not es_nuevo and not libreta.sigue_en_el_mismo
+
+
 def test_por_un_camino_conocido_llega_al_lugar_que_ya_sabe():
     # Como la curva 2 de Gazebo: va de 2 a 3, vuelve de 3 por el mismo camino y /odom
     # se corrio 60 cm (mas que el margen) y encima el detector la ve con una salida de mas.

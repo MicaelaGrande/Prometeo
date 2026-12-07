@@ -31,6 +31,10 @@ PROBADA = 'probada'      # la recorrimos entera: llegamos al lugar de la otra pu
 # reconozca: es donde ponen al robot): la libreta la crea sola, y Mapeo avisa cuando
 # llega (llegar_a_la_largada).
 LARGADA = 0
+
+# Al volver por un camino conocido: antes de esta fraccion de lo que tardo ese tramo
+# (y sin alejarse del lugar) todavia no pudo llegar al otro lado (ver anotar).
+FRACCION_TRAMO_MINIMA = 0.5
 TIPO_LARGADA = 'largada'
 
 # ===================== Puntos cardinales =====================
@@ -212,6 +216,14 @@ class Libreta:
         de_donde_vino = direccion_de_salida(orientacion, Mover.Goal.VUELTA)
 
         todas = set(direcciones) | {de_donde_vino}
+        # 0. Recien salio por un camino conocido y sigue al lado del lugar: no llego.
+        #    07/12: 1,3 s despues de salir del 7 (y a 13 cm) el detector lo volvio a
+        #    avisar; "por el camino" dijo "llegue al 6", anclo 77 cm y el 6 de verdad
+        #    quedo anotado como un 9 nuevo. Ese tramo habia tardado ~5 s.
+        if self._todavia_no_pudo_llegar(x, y, ahora_s):
+            self.sigue_en_el_mismo = True
+            self.reconocido_sin_dudas = False
+            return self.actual, False
         # 1. Por el camino: salio por una salida que ya recorrio y sabe a que lugar lleva.
         #    Llego ahi, aunque /odom se haya corrido mas que margen_m (hasta margen_camino_m)
         #    o el detector lo vea con una salida de mas o de menos.
@@ -314,6 +326,19 @@ class Libreta:
         Si hay varios, el mas cercano.
         """
         return self._mas_cercano(self.parecidos(x, y, direcciones), x, y)
+
+    def _todavia_no_pudo_llegar(self, x, y, ahora_s):
+        """True si salio por un camino que ya recorrio, paso menos de la mitad de lo que
+        tardo ese tramo y sigue cerca (margen_m) del lugar que deja: es el mismo lugar
+        visto de nuevo al salir. Las dos cosas juntas: si la ida tuvo una pausa (la ESP32
+        se reinicio), el tramo quedo largo, y una vuelta normal no debe parecer pronta."""
+        camino = self.saliendo_por
+        if (camino is None or camino.segundos is None or self.actual is None
+                or ahora_s is None or self.hora_salida is None):
+            return False
+        pronto = ahora_s - self.hora_salida < FRACCION_TRAMO_MINIMA * camino.segundos
+        cerca = math.hypot(self.actual.x - x, self.actual.y - y) <= self.margen_m
+        return pronto and cerca
 
     def _por_el_camino(self, x, y, direcciones, de_donde_vino):
         """El lugar al que lleva la salida que esta recorriendo, si ya lo sabe.
