@@ -15,14 +15,18 @@ K = np.array([[500.0, 0, 320], [0, 500.0, 240], [0, 0, 1]])
 SHAPE = (480, 640)
 MOUNT = CameraMount(x=0.1, y=0.0, height=0.25, pitch_deg=30.0)
 CAMERA = view_from_mount(K, MOUNT, 90.0)
-# Tray 30 x 30 cm on the floor ahead: x is forward, y to the left
-TRAY_X, TRAY_Y, TRAY_SIZE = 0.70, 0.0, 0.30
-# Its parts from left (+y) to right (-y), each a third of the tray
+# Tray 30 x 30 cm on the floor ahead, centered at (TRAY_X, TRAY_Y): x is
+# forward, y to the left. The colors are painted on its front face, standing
+# up, TRAY_HEIGHT tall
+TRAY_X, TRAY_Y, TRAY_SIZE, TRAY_HEIGHT = 0.70, 0.0, 0.30, 0.10
+FRONT_X = TRAY_X - TRAY_SIZE / 2
+# Its parts from left (+y) to right (-y), each a third of the face
 PART_Y = {'blue': 0.10, 'green': 0.0, 'red': -0.10}
 
 
 def floor_to_pixel(point):
-    p = CAMERA.rotation.T @ (np.array([*point, 0.0]) - CAMERA.translation)
+    point = [*point, 0.0] if len(point) == 2 else point
+    p = CAMERA.rotation.T @ (np.array(point, float) - CAMERA.translation)
     return K[:2, :2] @ (p[:2] / p[2]) + K[:2, 2]
 
 
@@ -35,25 +39,38 @@ def fill(mask, polygon):
     cv2.fillPoly(mask, [polygon], 255)
 
 
+def face_polygon_pixels(y1, y2):
+    """Pixels of a stretch of the front face, from y1 to y2."""
+    corners = [(FRONT_X, y1, 0.0), (FRONT_X, y2, 0.0),
+               (FRONT_X, y2, TRAY_HEIGHT), (FRONT_X, y1, TRAY_HEIGHT)]
+    return np.round([floor_to_pixel(c) for c in corners]).astype(np.int32)
+
+
 def tray_masks(order=('blue', 'green', 'red'), missing=()):
     """Masks of a tray whose parts, left to right, have the colors order."""
     masks = {c: np.zeros(SHAPE, np.uint8) for c in ('blue', 'green', 'red')}
-    near, far = TRAY_X - TRAY_SIZE / 2, TRAY_X + TRAY_SIZE / 2
     third = TRAY_SIZE / 3
     for color, slot in zip(order, ('blue', 'green', 'red')):
         if color in missing:
             continue
         y = PART_Y[slot]
-        fill(masks[color], floor_polygon_pixels(
-            near, far, y - third / 2 + 0.005, y + third / 2 - 0.005))
+        fill(masks[color], face_polygon_pixels(
+            y - third / 2 + 0.005, y + third / 2 - 0.005))
     return masks
 
 
-def tray_box(confidence=0.9):
-    near, far = TRAY_X - TRAY_SIZE / 2, TRAY_X + TRAY_SIZE / 2
+def tray_silhouette():
+    """Pixels of the outline of the whole tray (a 3D box)."""
     half = TRAY_SIZE / 2
-    pts = floor_polygon_pixels(near, far, -half, half)
-    x, y, w, h = cv2.boundingRect(pts)
+    corners = [(x, y, z) for x in (FRONT_X, FRONT_X + TRAY_SIZE)
+               for y in (-half, half) for z in (0.0, TRAY_HEIGHT)]
+    pts = np.round([floor_to_pixel(c) for c in corners]).astype(np.int32)
+    return cv2.convexHull(pts)
+
+
+def tray_box(confidence=0.9):
+    """Return the box YOLO gives: the whole tray, front face and top."""
+    x, y, w, h = cv2.boundingRect(tray_silhouette())
     return YoloBox(BOX, '', confidence, (x, y, x + w, y + h))
 
 
@@ -128,6 +145,8 @@ def test_zone_around_the_tray_stays_a_zone(zone_color):
     rim = TRAY_SIZE / 2 + 0.02
     cv2.fillPoly(zone, [floor_polygon_pixels(
         TRAY_X - rim, TRAY_X + rim, TRAY_Y - rim, TRAY_Y + rim)], 0)
+    # The tray stands up and hides the floor behind it
+    cv2.fillPoly(zone, [tray_silhouette()], 0)
     masks[zone_color] = cv2.bitwise_or(masks[zone_color], zone)
     box = tray_box()
     config = DetectorConfig(min_area_zone=500, zone=ZoneConfig(size=0.60))

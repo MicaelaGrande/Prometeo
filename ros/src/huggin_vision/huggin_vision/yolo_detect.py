@@ -67,6 +67,12 @@ BORDER_MARGIN = 2
 
 # Deposit tray (class 'caja'), 30 x 30 cm in the regulations
 BOX_SIZE = 0.30  # m
+# Height of its front face, where the colors are painted (assumed
+# 2026-12-06, to be measured on the real tray)
+BOX_HEIGHT = 0.10  # m
+# The colors are looked for in the bottom strip of the box this many times
+# as tall as the face, so a slightly taller face still fits
+BOX_FACE_MARGIN = 1.2
 # Its colored parts from left to right, seen from the front: each cube goes
 # on the part of its color
 BOX_ORDER = ('blue', 'green', 'red')
@@ -353,39 +359,59 @@ def _floor_point(camera, u, v):
     return point
 
 
-def _floor_centroid(contour, camera):
-    """Center on the floor of a blob lying on it, or None.
+def _pixel(camera, point):
+    """Pixel (u, v) of a floor-frame point, or None if behind the camera."""
+    p = camera.rotation.T @ (np.asarray(point, float) - camera.translation)
+    if p[2] <= 1e-6:
+        return None
+    return camera.matrix[:2, :2] @ (p[:2] / p[2]) + camera.matrix[:2, 2]
 
-    The outline is projected to the floor and its area center taken there:
-    the center of the blob in the image would be too near, because the far
-    half of a floor patch looks smaller.
+
+def expected_height(camera, u, v, height):
+    """Pixels a vertical post this tall measures standing on pixel (u, v).
+
+    None if (u, v) does not reach the floor.
     """
-    hull = cv2.convexHull(contour).reshape(-1, 2)
-    points = [_floor_point(camera, u, v) for u, v in hull]
-    if len(points) < 3 or any(p is None for p in points):
+    foot = _floor_point(camera, u, v)
+    if foot is None:
         return None
-    xy = np.array([p[:2] for p in points])
-    x, y = xy[:, 0], xy[:, 1]
-    cross = x * np.roll(y, -1) - np.roll(x, -1) * y
-    area = cross.sum() / 2
-    if abs(area) < 1e-9:
+    top = _pixel(camera, foot + np.array([0.0, 0.0, height]))
+    if top is None:
         return None
-    cx = ((x + np.roll(x, -1)) * cross).sum() / (6 * area)
-    cy = ((y + np.roll(y, -1)) * cross).sum() / (6 * area)
-    return np.array([cx, cy, 0.0])
+    return v - top[1]
 
 
-def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE):
+def part_position(contour, camera, away, depth):
+    """Floor point where the cube of one colored part is dropped, or None.
+
+    The part is painted on the front face of the tray, standing up: the
+    middle of its bottom edge is on the floor, and the cube goes depth / 2
+    behind it along away (unit vector from the camera into the tray).
+    Projecting the whole blob to the floor instead would throw its upper
+    half far behind the tray.
+    """
+    x, y, w, h = cv2.boundingRect(contour)
+    foot = _floor_point(camera, x + w / 2, y + h)
+    if foot is None:
+        return None
+    return foot + away * depth / 2
+
+
+def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE,
+                  height=BOX_HEIGHT):
     """Return the whole tray and one detection per colored part seen.
 
     [] if the tray YOLO found does not reach the floor.
     - Whole tray (color ''): the bottom edge of the box is where the tray
       touches the floor; its center is size / 2 further from the camera.
       polygon is that front edge.
-    - Each part (BOX_ORDER colors): the biggest blob of that color inside
-      the box, not enlarged (so the floor zone around the tray, the green
-      start zone, is cut at the box). Its center on the floor is where
-      that cube is dropped.
+    - Each part (BOX_ORDER colors): the biggest blob of that color in the
+      front face of the tray, the bottom strip of the box as tall as the
+      face (height), not enlarged (so a floor zone around or behind the
+      tray is left out). The colors are painted on the front face of the tray, standing
+      up: the bottom edge of the blob is where that part of the face
+      touches the floor, and the cube is dropped size / 2 behind it, in the
+      middle of the tray behind its color (part_position).
       A color too small or missing is left out.
     Measuring the colors, and not cutting the box in thirds, keeps each
     part right also when the tray is seen from a side or from behind.
@@ -399,22 +425,26 @@ def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE):
     distance = float(np.linalg.norm(away))
     if distance < 1e-6:
         return []
+    away /= distance
     partial = box_at_border(yolo.box, shape)
     edge = [_floor_point(camera, x, y2) for x in (x1, x2)]
     rectangle = np.array([[[x1, y1]], [[x2, y1]], [[x2, y2]], [[x1, y2]]],
                          dtype=np.int32)
     tray = Detection(
-        kind=BOX, color='', position=front + away / distance * size / 2,
+        kind=BOX, color='', position=front + away * size / 2,
         polygon=[tuple(map(float, p)) for p in edge]
         if all(p is not None for p in edge) else [],
         confidence=yolo.confidence, partial=partial, contour=rectangle)
 
-    box_area = max((x2 - x1) * (y2 - y1), 1.0)
+    face_px = expected_height(camera, (x1 + x2) / 2, y2, height)
+    face = yolo.box if face_px is None or face_px <= 0 \
+        else (x1, max(y1, y2 - BOX_FACE_MARGIN * face_px), x2, y2)
+    box_area = max((x2 - x1) * (face[3] - face[1]), 1.0)
     parts, columns = [], []
     for color in BOX_ORDER:
         if color not in masks:
             continue
-        contour = blob_in_box(masks[color], yolo.box, padding=0.0)
+        contour = blob_in_box(masks[color], face, padding=0.0)
         if contour is None \
                 or cv2.contourArea(contour) < MIN_COLOR_FILL * box_area:
             continue
@@ -422,7 +452,7 @@ def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE):
         if moments['m00'] <= 0:
             continue
         u = moments['m10'] / moments['m00']
-        point = _floor_centroid(contour, camera)
+        point = part_position(contour, camera, away, size)
         if point is None:
             continue
         parts.append(Detection(

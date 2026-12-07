@@ -60,6 +60,20 @@
       arrow: 100
       zone: 4000
 
+    # Bandeja de deposito, solo en el modo OpenCV (en el modo YOLO la encuentra
+    # YOLO). Se buscan los paneles azul, verde y rojo pegados, de izquierda a
+    # derecha, y tan altos como la bandeja a esa distancia.
+    # MEDIDAS SUPUESTAS (2026-12-06): confirmar con la bandeja real.
+    tray:
+      enabled: true
+      width: 0.30            # ancho de la bandeja (m), y su fondo
+      height: 0.10           # alto de los paneles de color (m)
+      min_area: 300          # manchas mas chicas (pixeles) no son paneles
+      max_gap: 0.3           # hueco permitido entre paneles (fraccion del alto)
+      max_bottom_step: 0.3   # diferencia de la base entre paneles (fraccion del alto)
+      max_height_ratio: 1.6  # panel mas alto / mas bajo
+      size_tolerance: 2.0    # alto medido / alto esperado, entre 1/esto y esto
+
     # Distancia a la pared desde el ultrasonido de adelante, para medir el
     # largo real de las flechas (la forma engaña: la camara destiñe las
     # puntas de la cabeza). Sin lectura reciente se clasifica por forma

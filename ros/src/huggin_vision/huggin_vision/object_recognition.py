@@ -1,6 +1,9 @@
-"""ROS node detecting colored cubes, arrows and zones in the camera image.
+"""ROS node detecting colored cubes, arrows, zones and the deposit tray.
 
-Pipeline per image: preprocess -> color masks -> detections -> publish.
+Pipeline per image: preprocess -> color masks -> tray -> detections ->
+publish. The tray (tray.find_tray) is looked for first and measured like the
+one YOLO finds; its box is then erased from the masks, so its panels are
+not taken for zones or cubes.
 Detections are expressed in a floor frame, so the robot logic does not need
 TF: the camera pose comes from the mount parameters and the pan servo angle,
 or from TF when camera.use_tf is set (simulation).
@@ -29,7 +32,9 @@ from huggin_vision.detections import CUBE
 from huggin_vision.geometry import quaternion_to_rotation
 from huggin_vision.segmentation import (
     HSV_RANGES, MARKER_COLORS, color_masks, preprocess)
+from huggin_vision.tray import blank_box, find_tray, TrayConfig
 from huggin_vision.visualization import annotate_frame, make_markers
+from huggin_vision.yolo_detect import box_from_yolo
 from huggin_vision.zone import ZoneConfig
 
 # Defaults of the vision_node parameters (see my_robot_bringup/config/vision.yaml)
@@ -118,6 +123,16 @@ class VisionNode(Node):
         self.declare_parameter('min_area.cube', config.min_area_cube)
         self.declare_parameter('min_area.arrow', config.min_area_arrow)
         self.declare_parameter('min_area.zone', config.min_area_zone)
+        tray = TrayConfig()
+        self.declare_parameter('tray.enabled', True)
+        self.declare_parameter('tray.width', tray.width)
+        self.declare_parameter('tray.height', tray.height)
+        self.declare_parameter('tray.min_area', tray.min_area)
+        self.declare_parameter('tray.max_gap', tray.max_gap)
+        self.declare_parameter('tray.max_bottom_step', tray.max_bottom_step)
+        self.declare_parameter('tray.max_height_ratio',
+                               tray.max_height_ratio)
+        self.declare_parameter('tray.size_tolerance', tray.size_tolerance)
         self.declare_parameter('saturation_margin', SATURATION_MARGIN)
         self.declare_parameter('wall_range.topic', WALL_RANGE_TOPIC)
         self.declare_parameter('wall_range.to_camera', WALL_RANGE_TO_CAMERA)
@@ -162,6 +177,31 @@ class VisionNode(Node):
             zone=ZoneConfig(self._param('zone_size'),
                             self._param('zone_tolerance')),
             wall_depth=self._wall_depth())
+
+    def _tray_config(self):
+        return TrayConfig(
+            width=self._param('tray.width'),
+            height=self._param('tray.height'),
+            min_area=self._param('tray.min_area'),
+            max_gap=self._param('tray.max_gap'),
+            max_bottom_step=self._param('tray.max_bottom_step'),
+            max_height_ratio=self._param('tray.max_height_ratio'),
+            size_tolerance=self._param('tray.size_tolerance'))
+
+    def _find_tray(self, masks, camera, shape):
+        """Return (tray detections, masks with the tray erased).
+
+        No tray (or tray.enabled false): ([], masks unchanged).
+        """
+        if not self._param('tray.enabled'):
+            return [], masks
+        config = self._tray_config()
+        box = find_tray(masks, camera, config)
+        if box is None:
+            return [], masks
+        return (box_from_yolo(box, masks, camera, shape, config.width,
+                              config.height),
+                blank_box(masks, box.box))
 
     def _mount(self):
         return CameraMount(
@@ -248,8 +288,8 @@ class VisionNode(Node):
                             self._param('saturation_margin'))
         masked = time.perf_counter()
 
+        detections, masks = self._find_tray(masks, camera, frame.shape)
         config = self._detector_config()
-        detections = []
         for color, mask in masks.items():
             detections += detect_blobs(color, mask, camera, config)
         detected = time.perf_counter()
