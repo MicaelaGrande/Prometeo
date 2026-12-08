@@ -108,14 +108,18 @@
     ganancia_seguir: 0.02            # rad/s por cm de error al seguir una pared
     ganancia_seguir_d: 0.05          # rad/s por cm/s: frena la correccion si ya se esta acercando
     giro_max_seguir: 0.3             # rad/s
-    # Rumbo con la IMU (08/12) -- lo usa: avanzar.py (corregir_rumbo). Mientras avanza, con la
-    # IMU lista, gira para volver al cardinal: desvio (grados) x ganancia, con tope. 13:33 salio de
-    # un giro 10 grados torcido, nadie lo corrigio y el sensor izquierdo vio una salida falsa.
-    ganancia_rumbo: 0.02             # rad/s por grado de desvio (10 grados -> 0.2). 0 = APAGADO
-    giro_max_rumbo: 0.3              # rad/s: tope de la correccion
-    giro_max_rumbo_con_firmware: 0.04  # rad/s: tope con las dos paredes cerca (centra el firmware).
-                                     #  TIENE QUE SER MENOR que GIRO_PEDIDO_MAX del firmware (0.05,
-                                     #  logica/centrado.c): con mas, el firmware apaga su centrado
+    # Centrar con la IMU (08/12) -- lo usa: avanzar.py (centrar_con_imu). Con la IMU lista
+    # REEMPLAZA al seguidor de pared: apunta al cardinal + unos grados hacia el medio del
+    # pasillo y gira en proporcion a lo que le falta. 15:32 (del 12 al 11) se torcio 26 grados
+    # y cruzo el pasillo de pared a pared: el firmware solo no lo corrigio. Si pide girar mas
+    # de 0,05 rad/s el firmware deja de centrar (centrado.c); derecho y al medio vuelve a centrar.
+    ganancia_rumbo: 0.02             # rad/s por grado que le falta (10 grados -> 0.2). 0 = APAGADO
+                                     #  (vuelve el seguidor de pared de antes)
+    giro_max_rumbo: 0.3              # rad/s: tope del giro
+    centrado_grados_por_cm: 0.8      # grados hacia el medio por cm corrido (10 cm -> 8 grados)
+    centrado_max_grados: 12.0        # nunca apunta mas que esto fuera del cardinal (simulado: con 8
+                                     #  tardaba ~9 s en centrar 20 cm; con 12, ~6 s y sin pasarse)
+    centrado_zona_muerta_cm: 2.0     # corrido menos que esto: apunta derecho (los costados saltan)
     lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...
     variacion_ancho_cm: 2.0          # ...que no varien mas que esto
     costado_max_pasillo_cm: 60.0     # un costado mas lejos que esto NO es pared del pasillo (es

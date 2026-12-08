@@ -12,10 +12,13 @@
 #     pared_max_firmware_cm), centra el mover con los ultrasonidos (SeguidorDePared):
 #     sigue la pared que queda, o el medio si las dos estan lejos. Con dos paredes
 #     cerca no toca nada: centra el firmware y no se pisan.
-#   - Rumbo con la IMU (08/12, corregir_rumbo): con la IMU lista, suma un giro
-#     proporcional a lo que se desvio del cardinal, con tope. Con las dos paredes cerca
-#     el tope es menor que el GIRO_PEDIDO_MAX del firmware, para que su centrado siga.
-#     ganancia_rumbo = 0 lo apaga. Sin IMU (perdida, calibrando) no corrige: como antes.
+#   - Con la IMU lista, centra con la IMU (08/12, centrar_con_imu) EN LUGAR del
+#     seguidor de pared: rumbo deseado = el cardinal + unos grados hacia el medio del
+#     pasillo (segun las paredes, con tope); gira en proporcion a lo que le falta para
+#     mirar ahi. Endereza y se aleja de la pared a la vez. Si pide girar mas de 0,05
+#     rad/s el firmware deja de centrar (centrado.c): con el robot derecho y al medio
+#     pide poco y el firmware vuelve a hacer los ajustes finos.
+#     ganancia_rumbo = 0 lo apaga. Sin IMU (perdida, calibrando): seguidor, como antes.
 #   - Cuanto avanzo (Distancia): encoders, con el frente como testigo si hay pared
 #     adelante; sin encoders, tiempo x velocidad. Avisa si no coinciden.
 #   - Llega a distancia_parar sin que el detector aviso un lugar: frena y pide al
@@ -76,13 +79,14 @@ class ParametrosAvance:
     # de 142 a 87 (dos ecos) y la posicion salto 55 cm: el mapeo creyo estar en otro lugar.
     lecturas_testigo: int = 1                  # el frente del testigo es la mediana de esto
     correccion_max_testigo_cm: float = math.inf  # una correccion mas grande es ruido: no corrige
-    # Rumbo con la IMU (08/12): 13:33 salio de un giro 10 grados torcido y nadie lo corrigio
-    # en todo el pasillo; el sensor izquierdo leyo en diagonal y vio una salida que no existe.
-    ganancia_rumbo: float = 0.0                # rad/s por grado de desvio del cardinal. 0 = apagado
-    giro_max_rumbo: float = 0.0                # rad/s: tope de la correccion
-    # rad/s: tope con las dos paredes cerca. Menor que GIRO_PEDIDO_MAX del firmware (0.05):
-    # mas que eso le apaga el centrado
-    giro_max_rumbo_con_firmware: float = 0.0
+    # Centrar con la IMU (08/12). 13:33 salio de un giro 10 grados torcido y nadie lo
+    # corrigio; 15:32 (del 12 al 11) se torcio 26 grados y cruzo el pasillo de una pared
+    # a la otra: el tope de 0,04 para no apagar el centrado del firmware la dejo sin fuerza.
+    ganancia_rumbo: float = 0.0                # rad/s por grado que le falta. 0 = apagado
+    giro_max_rumbo: float = 0.0                # rad/s: tope del giro
+    centrado_grados_por_cm: float = 0.0        # grados hacia el medio por cm corrido
+    centrado_max_grados: float = 0.0           # nunca apunta mas que esto fuera del cardinal
+    centrado_zona_muerta_cm: float = 0.0       # corrido menos que esto: no apunta al medio
 
 
 class AnchoAprendido:
@@ -142,20 +146,50 @@ def velocidad_de_avance(frente, ancho, p):
     return max(p.velocidad_min, p.velocidad * fraccion)
 
 
-def corregir_rumbo(rumbo_imu, cardinal, izquierda, derecha, p):
-    """Giro (rad/s, + izquierda) para volver al cardinal con la IMU.
+def corrido_cm(izquierda, derecha, objetivo_costado, p):
+    """Cuanto le falta para estar donde tiene que estar (cm, + = ir a la izquierda).
 
-    Proporcional: cuanto mas desviado, mas fuerte (10 grados con 0.02 -> 0.2 rad/s),
-    con tope. Lo mide en cada paso, asi que se adapta solo y llega a 0 al enderezarse.
-    rumbo_imu None (sin IMU lista) o ganancia 0: no corrige.
+    Dos paredes del pasillo: al medio. Una sola: a objetivo_costado de ella. Ninguna:
+    None (no hay con que). Un costado a mas de costado_max_pasillo_cm no es pared de
+    este pasillo (es una salida que ve una pared lejana): no se usa.
     """
-    if rumbo_imu is None or p.ganancia_rumbo <= 0:
-        return 0.0
-    desvio = math.degrees(math.atan2(math.sin(cardinal - rumbo_imu),
-                                     math.cos(cardinal - rumbo_imu)))   # + = ir a la izquierda
-    tope = (p.giro_max_rumbo_con_firmware if firmware_centrando(izquierda, derecha, p)
-            else p.giro_max_rumbo)
-    return max(-tope, min(tope, p.ganancia_rumbo * desvio))
+    hay_izq, hay_der = (hay_pared(c) and c <= p.costado_max_pasillo_cm
+                        for c in (izquierda, derecha))
+    if hay_izq and hay_der:
+        return (izquierda - derecha) / 2
+    if hay_izq:
+        return izquierda - objetivo_costado
+    if hay_der:
+        return -(derecha - objetivo_costado)
+    return None
+
+
+def rumbo_deseado(cardinal, izquierda, derecha, objetivo_costado, p):
+    """El cardinal + unos grados hacia el medio (rad). Pegado a la izquierda: apunta
+    un poco a la derecha, y al reves. Con tope y zona muerta (los costados saltan)."""
+    corrido = corrido_cm(izquierda, derecha, objetivo_costado, p)
+    if corrido is None or abs(corrido) < p.centrado_zona_muerta_cm:
+        return cardinal
+    grados = max(-p.centrado_max_grados,
+                 min(p.centrado_max_grados, p.centrado_grados_por_cm * corrido))
+    return cardinal + math.radians(grados)
+
+
+def centrar_con_imu(rumbo_imu, cardinal, izquierda, derecha, objetivo_costado, p):
+    """Giro (rad/s, + izquierda) para mirar al rumbo deseado, con la IMU.
+
+    Proporcional: cuanto mas le falta, mas fuerte (10 grados con 0.02 -> 0.2 rad/s),
+    con tope. Lo mide en cada paso: se adapta solo y llega a 0 al quedar bien.
+    """
+    deseado = rumbo_deseado(cardinal, izquierda, derecha, objetivo_costado, p)
+    falta = math.degrees(math.atan2(math.sin(deseado - rumbo_imu),
+                                    math.cos(deseado - rumbo_imu)))     # + = ir a la izquierda
+    return max(-p.giro_max_rumbo, min(p.giro_max_rumbo, p.ganancia_rumbo * falta))
+
+
+def usa_la_imu(rumbo_imu, p):
+    """Centra con la IMU si esta lista (rumbo_imu no es None) y no esta apagado."""
+    return rumbo_imu is not None and p.ganancia_rumbo > 0
 
 
 def hay_pared(lectura):
@@ -182,6 +216,9 @@ class SeguidorDePared:
     def __init__(self, p):
         self.p = p
         self._anterior = None          # (lado, error, ahora)
+
+    def olvidar(self):
+        self._anterior = None
 
     def giro(self, izquierda, derecha, objetivo_costado, ahora):
         if firmware_centrando(izquierda, derecha, self.p):
@@ -417,10 +454,12 @@ class Avanzar:
             return self._empezar_a_liberarse()
         if self.intentos and self.avanzado_cm - self._avanzado_al_liberar > 2 * self.p.despegue_cm:
             self.intentos = 0                      # ya paso por donde se trababa
+        if usa_la_imu(self._rumbo_imu, self.p):
+            self.seguidor.olvidar()                # al volver al seguidor, sin derivada vieja
+            return avance, centrar_con_imu(self._rumbo_imu, self.cardinal, izquierda,
+                                           derecha, self.objetivo_costado, self.p)
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
-        giro += corregir_rumbo(self._rumbo_imu, self.cardinal, izquierda, derecha, self.p)
-        tope = max(self.p.giro_max_seguir, self.p.giro_max_rumbo)
-        return avance, max(-tope, min(tope, giro))
+        return avance, giro
 
     def _con_rampa(self, avance, ahora):
         """Arranque suave: sale a velocidad_min y sube parejo hasta velocidad en rampa_s.

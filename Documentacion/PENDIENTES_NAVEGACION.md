@@ -33,10 +33,13 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 - **Una salida queda PROBADA solo al llegar al lugar siguiente** (`_unir`). Si sale y no llega
   (el giro falla, o entra a buscar un cubo y vuelve), sigue PENDIENTE.
 - **La IMU se usa para girar y, desde el 08/12, para mantener el rumbo en recta** (antes era
-  solo para girar). En recta corrige hacia el cardinal en proporción al desvío, con tope
-  (`avanzar.py`, `corregir_rumbo`; `ganancia_rumbo: 0` en `partida.yaml` lo apaga). Motivo:
-  prueba 08/12 13:33, salió de un giro 10° torcido, nadie lo corrigió y el ultrasonido leyó
-  en diagonal una salida que no existe. Sigue sin usarse para la odometría.
+  solo para girar). En recta, con la IMU lista, centra con la IMU en lugar del seguidor de
+  pared: apunta al cardinal + hasta 12° hacia el medio del pasillo y gira en proporción a lo
+  que le falta (`avanzar.py`, `centrar_con_imu`; `ganancia_rumbo: 0` en `partida.yaml` vuelve
+  al seguidor). Motivos: prueba 08/12 13:33, salió de un giro 10° torcido y el ultrasonido leyó
+  en diagonal una salida que no existe; 15:32 se torció 26° y cruzó el pasillo de pared a
+  pared (con el firmware en modo por rueda). Si pide girar más de 0,05 rad/s el firmware deja
+  de centrar; derecho y al medio vuelve a centrar él. Sigue sin usarse para la odometría.
 - **Valores en `my_robot_bringup/config/partida.yaml`** (29/11): todo valor que se ajusta
   (tiempos, velocidades, distancias, umbrales) va ahí, con un comentario "lo usa: archivo".
   En el código no hay valores por defecto: si falta, el nodo no arranca y dice cuál. Las

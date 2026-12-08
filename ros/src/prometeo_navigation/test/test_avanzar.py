@@ -9,7 +9,7 @@ from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import (
     ACOMODANDO, CALLEJON, ESPERANDO, LIBERANDO, MIRAR_ALREDEDOR, SIN_SENSORES,
     AnchoAprendido, Atascado, Avanzar, Distancia, ParametrosAvance, SeguidorDePared,
-    corregir_rumbo, firmware_centrando, velocidad_de_avance)
+    centrar_con_imu, firmware_centrando, rumbo_deseado, velocidad_de_avance)
 from prometeo_navigation.giro import ParametrosGiro
 from prometeo_navigation.maniobras import Geometria
 
@@ -521,38 +521,52 @@ def test_sin_rampa_sale_directo():
     assert math.isclose(a.paso(0.0, math.inf, 13.0, 13.0, 0.0, 0.0, DT)[0], 0.25)
 
 
-# ===== Rumbo con la IMU (08/12) =====
+# ===== Centrar con la IMU (08/12) =====
 
-RUMBO = dict(ganancia_rumbo=0.02, giro_max_rumbo=0.3, giro_max_rumbo_con_firmware=0.04)
+IMU = dict(ganancia_rumbo=0.02, giro_max_rumbo=0.3, centrado_grados_por_cm=0.8,
+           centrado_max_grados=12.0, centrado_zona_muerta_cm=2.0, costado_max_pasillo_cm=60.0)
 
 
-def test_rumbo_corrige_en_proporcion_al_desvio():
-    p = parametros(**RUMBO)
+def test_en_el_medio_y_torcido_vuelve_al_cardinal_en_proporcion():
+    p = parametros(**IMU)
     # torcido a la derecha (rumbo negativo): gira a la izquierda (+), el doble con el doble
-    assert corregir_rumbo(G(-5), 0.0, INF, INF, p) == pytest.approx(0.1)
-    assert corregir_rumbo(G(-10), 0.0, INF, INF, p) == pytest.approx(0.2)
-    assert corregir_rumbo(G(10), 0.0, INF, INF, p) == pytest.approx(-0.2)
+    assert centrar_con_imu(G(-5), 0.0, 20, 20, 13, p) == pytest.approx(0.1)
+    assert centrar_con_imu(G(-10), 0.0, 20, 20, 13, p) == pytest.approx(0.2)
+    assert centrar_con_imu(G(10), 0.0, 20, 20, 13, p) == pytest.approx(-0.2)
 
 
-def test_rumbo_muy_torcido_corrige_con_tope():
-    assert corregir_rumbo(G(-20), 0.0, INF, INF, parametros(**RUMBO)) == pytest.approx(0.3)
+def test_muy_torcido_gira_con_tope():
+    assert centrar_con_imu(G(-20), 0.0, 20, 20, 13, parametros(**IMU)) == pytest.approx(0.3)
 
 
-def test_rumbo_cruzando_180_va_por_el_camino_corto():
+def test_cruzando_180_va_por_el_camino_corto():
     # mira al oeste (180) y la IMU marca -175: esta 5 grados a la izquierda, gira a la derecha
-    assert corregir_rumbo(G(-175), G(180), INF, INF, parametros(**RUMBO)) == pytest.approx(-0.1)
+    assert centrar_con_imu(G(-175), G(180), 20, 20, 13, parametros(**IMU)) == pytest.approx(-0.1)
 
 
-def test_rumbo_sin_imu_o_apagado_no_corrige():
-    assert corregir_rumbo(None, 0.0, INF, INF, parametros(**RUMBO)) == 0.0
-    apagado = parametros(**dict(RUMBO, ganancia_rumbo=0.0))
-    assert corregir_rumbo(G(-10), 0.0, INF, INF, apagado) == 0.0
+def test_pegado_a_la_izquierda_apunta_un_poco_a_la_derecha():
+    # 15:32: izquierda 4, derecha 44: corrido 20 cm -> apunta 12 grados (el tope) a la derecha
+    p = parametros(**IMU)
+    assert math.degrees(rumbo_deseado(0.0, 4, 44, 13, p)) == pytest.approx(-12)
+    assert centrar_con_imu(0.0, 0.0, 4, 44, 13, p) == pytest.approx(-0.24)
 
 
-def test_rumbo_con_el_firmware_centrando_no_le_apaga_el_centrado():
-    # dos paredes cerca: el firmware centra y se apaga si le piden mas de 0.05 rad/s
-    giro = corregir_rumbo(G(-20), 0.0, 13.0, 13.0, parametros(**RUMBO))
-    assert giro == pytest.approx(0.04)
+def test_corrido_poco_apunta_poco_y_casi_al_medio_derecho():
+    p = parametros(**IMU)
+    assert math.degrees(rumbo_deseado(0.0, 16, 24, 13, p)) == pytest.approx(-3.2)  # 4 cm
+    assert rumbo_deseado(0.0, 19.5, 20.5, 13, p) == 0.0                           # zona muerta
+
+
+def test_una_sola_pared_se_mantiene_a_su_distancia():
+    p = parametros(**IMU)
+    # solo pared derecha, a 5 cm (quiere 13): se aleja, apunta a la izquierda
+    assert math.degrees(rumbo_deseado(0.0, INF, 5, 13, p)) == pytest.approx(6.4)
+    # el costado abierto de un cruce (mas de costado_max_pasillo_cm) no cuenta
+    assert math.degrees(rumbo_deseado(0.0, 90, 5, 13, p)) == pytest.approx(6.4)
+
+
+def test_sin_paredes_mira_al_cardinal():
+    assert rumbo_deseado(G(90), INF, INF, 13, parametros(**IMU)) == G(90)
 
 
 def correr_con_imu(a, pista, segundos, con_imu=True):
@@ -568,11 +582,28 @@ def correr_con_imu(a, pista, segundos, con_imu=True):
 def test_sale_torcido_de_un_giro_y_se_endereza_con_la_imu():
     # 13:33: salio del 6 diez grados torcido y siguio asi todo el pasillo
     pista = Pista(rumbo=G(-10), pared_izq=None, pared_der=None)
-    correr_con_imu(avanzar(parametros(**RUMBO)), pista, 3.0)
+    correr_con_imu(avanzar(parametros(**IMU)), pista, 3.0)
     assert abs(math.degrees(pista.rumbo)) < 1
 
 
-def test_sin_imu_sigue_como_antes():
-    pista = Pista(rumbo=G(-10), pared_izq=None, pared_der=None)
-    correr_con_imu(avanzar(parametros(**RUMBO)), pista, 3.0, con_imu=False)
-    assert math.degrees(pista.rumbo) == pytest.approx(-10)
+def test_pegado_y_torcido_hacia_la_pared_termina_derecho_y_al_medio():
+    # 15:32: torcido 26 grados hacia una pared y cerca de ella. A la velocidad real (0.26)
+    pista = Pista(y=-12.0, rumbo=G(-26), pared_izq=33.0, pared_der=-33.0)
+    correr_con_imu(avanzar(parametros(velocidad=0.26, **IMU)), pista, 8.0)
+    assert abs(pista.y) < 3
+    assert abs(math.degrees(pista.rumbo)) < 3
+
+
+def test_sin_imu_usa_el_seguidor_de_antes():
+    p = parametros(**IMU)
+    a, b = avanzar(p), avanzar(p)
+    con = a.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT, rumbo_imu=None)
+    sin = b.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT)
+    assert con == sin
+
+
+def test_con_la_ganancia_en_0_usa_el_seguidor_de_antes():
+    apagado = parametros(**dict(IMU, ganancia_rumbo=0.0))
+    a, b = avanzar(apagado), avanzar(apagado)
+    assert (a.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT, rumbo_imu=G(-10))
+            == b.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT))
