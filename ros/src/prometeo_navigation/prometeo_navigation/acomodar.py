@@ -140,15 +140,17 @@ def avance_desde_el_otro_borde(ancho_real, geo):
     return ancho_real / 2 + geo.costado_adelante
 
 
-def corrimiento_necesario(izquierda, derecha, p, geo):
+def corrimiento_necesario(izquierda, derecha, p, geo, abierto_cm=math.inf):
     """Cuanto correrse de costado (cm, + izquierda) para tener lugar para girar.
 
     Con dos paredes: al medio. Con una: lo justo para alejarse. 0 si ya hay lugar.
-    inf / None = no hay pared de ese lado.
+    inf / None = no hay pared de ese lado. Un costado a mas de abierto_cm tampoco es
+    pared: es la salida del lugar (08/12 16:39, curva 9: la salida a 79 cm contaba
+    como pared, "al medio" daba 36 cm y retrocedio inclinado 72 cm).
     """
     necesario = costado_necesario(p, geo)
-    hay_izq = izquierda is not None and not math.isinf(izquierda)
-    hay_der = derecha is not None and not math.isinf(derecha)
+    hay_izq = izquierda is not None and not math.isinf(izquierda) and izquierda <= abierto_cm
+    hay_der = derecha is not None and not math.isinf(derecha) and derecha <= abierto_cm
     falta_izq = hay_izq and izquierda < necesario
     falta_der = hay_der and derecha < necesario
     if not falta_izq and not falta_der:
@@ -358,7 +360,8 @@ class Acomodar:
     def _verificando(self, frente, izquierda, derecha, avanzado_cm, ahora):
         if ahora - self._desde < self.p.espera_quieto_s:
             return 0.0, 0.0
-        corrimiento = corrimiento_necesario(izquierda, derecha, self.p, self.geo)
+        corrimiento = corrimiento_necesario(izquierda, derecha, self.p, self.geo,
+                                            self._umbral_abierto())
         if corrimiento == 0.0:
             self.etapa = TERMINADO
             return 0.0, 0.0
@@ -427,8 +430,12 @@ class Acomodar:
         lectura = izquierda if self.lado_puerta == IZQUIERDA else derecha
         if lectura is None:
             return False
-        umbral = self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
-        return lectura > umbral
+        return lectura > self._umbral_abierto()
+
+    def _umbral_abierto(self):
+        """Un costado mas lejos que esto esta abierto: el ancho aprendido del pasillo,
+        o umbral_abierto_sin_ancho_cm si no hay."""
+        return self.ancho if self.ancho is not None else self.p.umbral_abierto_sin_ancho_cm
 
     def _muy_cerca_de_un_costado(self, izquierda, derecha):
         return any(c is not None and c < self.p.costado_minimo_cm for c in (izquierda, derecha))
