@@ -335,6 +335,13 @@ class NodoMapeo(Node):
             self.avisar(f'AYUDA: no se volver desde el lugar {hoja.numero} (la libreta quedo '
                         f'partida). Llevalo a mano hasta un lugar conocido')
             return
+        if not pasos:
+            # Ya esta en la largada (08/12): no hay ningun tramo que hacer. Antes leia
+            # pasos[0] de una lista vacia y mapeo se caia. La vuelta se da por terminada.
+            self.avisar('Ya estoy en la largada: no hay que volver')
+            if self.fin_volver is not None and not self.fin_volver.done():
+                self.fin_volver.set_result(Volver.Result.TERMINADA)
+            return
         # Con la largada al final: el panel dibuja tambien el ultimo tramo (07/12)
         self.camino = [numero for numero, _ in pasos] + [LARGADA]
         self.publicar()

@@ -90,3 +90,11 @@ def test_no_entra_a_un_callejon_conocido():
     libreta.tomar_salida(OESTE, AvisoLugar.ADELANTE)                        # al oeste
     e, _ = libreta.anotar('curva', -1.0, 0.0, OESTE, [AvisoLugar.IZQUIERDA])
     assert camino_a_la_largada(libreta, e) == [(3, 'este'), (1, 'sur')]
+
+
+def test_desde_la_largada_no_hay_pasos():
+    # 08/12: mapeo.dar_paso leia pasos[0] y se caia si ya estaba en la largada.
+    # Tiene que dar [] (ya llego), no None (sin camino): dar_paso da la vuelta por terminada.
+    libreta = Libreta(0.30)
+    libreta.arrancar(0.0)
+    assert camino_a_la_largada(libreta, libreta.largada) == []
