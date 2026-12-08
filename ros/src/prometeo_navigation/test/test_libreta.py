@@ -5,11 +5,15 @@
 #   source ../../install/setup.bash && python3 -m pytest test/test_libreta.py -v
 
 import math
+from types import SimpleNamespace
+
+import pytest
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar as AvisoLugar
 from prometeo_navigation.libreta import (
     ESTE, LARGADA, Libreta, Lugar, NORTE, OESTE, PENDIENTE, PROBADA, Salida, SUR,
+    correccion_de_ancla,
     direccion_de_salida,
     rumbo_de,
     salida_hacia)
@@ -449,3 +453,23 @@ def test_ida_y_vuelta_a_la_largada_no_rompe_la_libreta():
     sur = [s for s in primero.salidas if s.direccion == SUR][0]
     assert sur.lleva_a == LARGADA
     assert libreta.largada.salidas[0].lleva_a == primero.numero
+
+
+# ===== Anclar con limite (08/12) =====
+
+def test_ancla_con_una_correccion_chica():
+    hoja = SimpleNamespace(x=1.0, y=2.0)
+    dx, dy = correccion_de_ancla(hoja, 0.9, 2.15, 0.30)
+    assert dx == pytest.approx(0.10) and dy == pytest.approx(-0.15)
+
+
+def test_no_ancla_un_salto_grande():
+    # 15:31:28: "Anclo en el 5: -71, -61 cm"
+    hoja = SimpleNamespace(x=3.22, y=1.04)
+    assert correccion_de_ancla(hoja, 3.93, 1.65, 0.30) is None
+
+
+def test_sin_limite_ancla_como_antes():
+    hoja = SimpleNamespace(x=3.22, y=1.04)
+    dx, dy = correccion_de_ancla(hoja, 3.93, 1.65, 0.0)
+    assert dx == pytest.approx(-0.71) and dy == pytest.approx(-0.61)

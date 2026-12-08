@@ -21,6 +21,14 @@
     # "latido" del mover, asi no corta un acercamiento que estaba por lograrse.)
     tiempo_max_acercando_s: 40.0
 
+    # --- Mapeo (lo usa: mapeo.py) ------------------------------------------------
+    # Al reconocer un lugar ya anotado ancla: corrige la posicion para que coincida con
+    # la del lugar. 08/12: volvio al 5 desde otra direccion, el detector lo noto en otro
+    # punto del cruce y la posicion salto -71, -61 cm; despues confundio lugares. Los
+    # anclajes buenos de ese dia fueron de 10-25 cm. Un salto mas grande: lo reconoce
+    # igual pero no mueve la posicion (y avisa en el panel).
+    anclar_max_cm: 30.0              # 0 = sin limite (como antes)
+
 
     # --- El nodo mover (lo usa: mover.py) ----------------------------------------
     frecuencia_hz: 20.0              # vueltas del reloj por segundo

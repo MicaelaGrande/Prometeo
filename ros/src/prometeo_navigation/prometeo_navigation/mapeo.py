@@ -69,7 +69,7 @@ from std_msgs.msg import Empty, String
 from prometeo_interfaces.action import Mover, Volver
 from prometeo_interfaces.msg import Lugar as AvisoLugar
 from prometeo_navigation.exploracion import elegir_salida
-from prometeo_navigation.libreta import LARGADA, Libreta, salida_hacia
+from prometeo_navigation.libreta import LARGADA, Libreta, correccion_de_ancla, salida_hacia
 from prometeo_navigation.modos import AUTO
 from prometeo_navigation.vuelta import camino_a_la_largada
 
@@ -96,6 +96,8 @@ class NodoMapeo(Node):
         margen_m = self.declare_parameter('margen_m', 0.30).value
         margen_camino_m = self.declare_parameter('margen_camino_m', 1.0).value
         self.anclar = self.declare_parameter('anclar', True).value
+        # Salto maximo al anclar (partida.yaml, anclar_max_cm; 0 = sin limite)
+        self.anclar_max_m = self.declare_parameter('anclar_max_cm', 30.0).value / 100
         self.pose_ahora = None    # la ultima de odom_laberinto (para anclar)
         self.libreta = Libreta(margen_m, margen_camino_m=margen_camino_m)
         self.orientacion = None   # la del ultimo aviso
@@ -367,7 +369,13 @@ class NodoMapeo(Node):
             self.get_logger().info(f'No anclo en el {hoja.numero}: no es seguro '
                                    '(lo vi con otra forma, o hay mas de un parecido)')
             return
-        dx, dy = hoja.x - aviso.x, hoja.y - aviso.y
+        correccion = correccion_de_ancla(hoja, aviso.x, aviso.y, self.anclar_max_m)
+        if correccion is None:
+            salto = math.hypot(hoja.x - aviso.x, hoja.y - aviso.y) * 100
+            self.avisar(f'No anclo en el {hoja.numero}: la correccion seria de {salto:.0f} cm '
+                        f'(mas de {self.anclar_max_m * 100:.0f}): lo reconozco pero no muevo la posicion')
+            return
+        dx, dy = correccion
         mensaje = Odometry()
         mensaje.pose.pose.position.x = self.pose_ahora.position.x + dx
         mensaje.pose.pose.position.y = self.pose_ahora.position.y + dy

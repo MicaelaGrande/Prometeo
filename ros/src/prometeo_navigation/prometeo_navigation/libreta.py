@@ -37,6 +37,22 @@ LARGADA = 0
 FRACCION_TRAMO_MINIMA = 0.5
 TIPO_LARGADA = 'largada'
 
+
+def correccion_de_ancla(hoja, x, y, maximo_m):
+    """Cuanto correr la posicion para anclar en hoja: (dx, dy) en metros, o None si
+    el salto pasa maximo_m (0 = sin limite).
+
+    08/12, robot real: volvio al 5 desde otra direccion y el detector lo noto en otro
+    punto del cruce; anclar movio la posicion -71, -61 cm y despues confundio lugares.
+    El error real de un tramo o dos es de 10-25 cm: un salto mas grande casi seguro
+    es esa diferencia de "desde donde llego", no un error de la posicion.
+    """
+    dx, dy = hoja.x - x, hoja.y - y
+    if maximo_m > 0 and math.hypot(dx, dy) > maximo_m:
+        return None
+    return dx, dy
+
+
 # ===================== Puntos cardinales =====================
 # La libreta anota las salidas en norte, sur, este y oeste, no en izquierda o derecha:
 # "izquierda" cambia segun hacia donde mira el robot, y "norte" no. Asi reconoce el

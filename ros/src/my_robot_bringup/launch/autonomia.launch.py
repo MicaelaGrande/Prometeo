@@ -68,7 +68,7 @@ def generate_launch_description():
         Node(package='prometeo_navigation', executable='mover', namespace=ns,
              parameters=[reloj, partida, robot], output='screen'),
         Node(package='prometeo_navigation', executable='mapeo', namespace=ns,
-             parameters=[reloj], output='screen'),
+             parameters=[reloj, partida], output='screen'),
         # Decision escucha /prometeo/modo_actual y /prometeo/freno_operador escritos fijos:
         # en Gazebo se remapean a los del selector sin namespace.
         Node(package='prometeo_decision', executable='nodo_decision',
