@@ -607,3 +607,45 @@ def test_con_la_ganancia_en_0_usa_el_seguidor_de_antes():
     a, b = avanzar(apagado), avanzar(apagado)
     assert (a.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT, rumbo_imu=G(-10))
             == b.paso(G(-10), INF, 40, 20, 0.0, 0.0, DT))
+
+
+# ===== Frenar antes de la pared (08/12) =====
+
+def test_frena_con_la_pared_a_20_y_pide_mirar_alrededor():
+    # callejon: antes frenaba recien a distancia_parar (3 cm)
+    p = parametros(parar_avance_cm=20.0, lecturas_parar=3)
+    a = avanzar(p)
+    pista = Pista(pared_x=80.0)
+    correr(a, pista)
+    assert a.etapa == ESPERANDO and MIRAR_ALREDEDOR in a.eventos
+    assert 15.0 <= pista.frente() <= 20.0
+    assert any('pared adelante a' in aviso for aviso in a.avisos)
+
+
+def test_una_lectura_suelta_del_frente_no_frena():
+    # 15:29: hubo 23 lecturas sueltas por debajo de 20 en medio de los pasillos
+    a = avanzar(parametros(parar_avance_cm=20.0, lecturas_parar=3))
+    for i, frente in enumerate([80, 80, 8, 79, 78, 9, 77]):
+        a.paso(0.0, frente, 13, 13, 0.5, i * DT, DT)
+    assert a.etapa != ESPERANDO and not a.eventos
+
+
+def test_dos_lecturas_seguidas_cerca_si_frenan():
+    a = avanzar(parametros(parar_avance_cm=20.0, lecturas_parar=3))
+    for i, frente in enumerate([30, 25, 19, 18]):
+        a.paso(0.0, frente, 13, 13, 0.5, i * DT, DT)
+    assert a.etapa == ESPERANDO and MIRAR_ALREDEDOR in a.eventos
+
+
+def test_sin_eco_adelante_no_frena():
+    a = avanzar(parametros(parar_avance_cm=20.0, lecturas_parar=3))
+    for i in range(5):
+        a.paso(0.0, INF, 13, 13, 0.5, i * DT, DT)
+    assert a.etapa != ESPERANDO
+
+
+def test_con_parar_avance_en_0_frena_como_antes():
+    a = avanzar(parametros(parar_avance_cm=0.0))
+    pista = Pista(pared_x=80.0)
+    correr(a, pista)
+    assert pista.frente() <= 3.0 + 1

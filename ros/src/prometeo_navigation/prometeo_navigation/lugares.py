@@ -312,8 +312,9 @@ class DetectorDeLugares:
     def _mirar_alrededor(self, izquierda_cm, derecha_cm, frente_cm):
         """MIRANDO_ALREDEDOR: sin promedio, compara cada lado contra el ancho del pasillo.
 
-        Si los dos costados estan cerrados, arranco en un pasillo: pasa a EN_PASILLO
-        (el callejon lo ve EN_PASILLO). Si alguno esta abierto, arranco en un lugar:
+        Si los dos costados estan cerrados: con el frente tambien cerrado (menos que
+        ancho_pasillo_cm) es un callejon y avisa; con el frente abierto arranco en un
+        pasillo y pasa a EN_PASILLO. Si alguno esta abierto, arranco en un lugar:
         espera a saber tambien el frente, avisa una vez y pasa a AVISADO.
         Mientras algun lado no este confirmado (N lecturas seguidas), sigue mirando.
         """
@@ -323,6 +324,15 @@ class DetectorDeLugares:
         if izquierda is None or derecha is None:
             return None                         # todavia no se sabe
         if not (izquierda or derecha):
+            if adelante is None:
+                return None                     # falta saber el frente
+            if adelante is False:
+                # Costados y frente cerrados: callejon. 08/12: el mover frena a ~20 cm
+                # del frente (parar_avance_cm) y pide mirar; antes de esto pasaba a
+                # EN_PASILLO, que avisa el callejon recien a distancia_frente_cm (15):
+                # con el robot quieto a 17 no llegaba nunca y quedaba esperando.
+                self.etapa = AVISADO
+                return armar_lugar(False, False, False)
             self.etapa = EN_PASILLO             # arranco en un pasillo
             return None
         if adelante is None:

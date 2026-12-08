@@ -601,3 +601,19 @@ def test_mirar_alrededor_olvida_lo_de_antes():
     assert detector.etapa == MIRANDO_ALREDEDOR
     assert detector.frente_inicial_cm is None
     assert detector.promedio_izquierda.valor() is None
+
+
+def test_mirar_alrededor_frente_a_una_pared_cerrada_avisa_callejon():
+    # 08/12: el mover frena a ~20 cm (parar_avance_cm) y pide mirar. Con 17 cm el callejon
+    # de EN_PASILLO (15 cm) no llegaba nunca: el robot quedaba quieto esperando
+    detector = mirando()
+    avisos = [detector.actualizar(12, 12, 17) for _ in range(3)]
+    assert avisos == [None, None, (Lugar.CALLEJON, [])]
+    assert detector.etapa == AVISADO
+
+
+def test_mirar_alrededor_una_lectura_corta_del_frente_no_inventa_un_callejon():
+    detector = mirando()
+    avisos = [detector.actualizar(12, 12, f) for f in (100, 17, 100, 100, 100)]
+    assert all(a is None for a in avisos)
+    assert detector.etapa == EN_PASILLO

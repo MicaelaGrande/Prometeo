@@ -22,7 +22,8 @@
 #   - Cuanto avanzo (Distancia): encoders, con el frente como testigo si hay pared
 #     adelante; sin encoders, tiempo x velocidad. Avisa si no coinciden.
 #   - Llega a distancia_parar sin que el detector aviso un lugar: frena y pide al
-#     detector que mire alrededor (evento MIRAR_ALREDEDOR).
+#     detector que mire alrededor (evento MIRAR_ALREDEDOR). Igual con parar_avance_cm
+#     (08/12), mirando la mediana de las ultimas lecturas del frente: frena antes.
 #   - Atascado (Atascado): retrocede, se endereza y se recentra (un Acomodar sin
 #     objetivo) y reintenta. Despues de max_intentos_atascado, avisa un CALLEJON:
 #     ese camino no se puede recorrer.
@@ -87,6 +88,11 @@ class ParametrosAvance:
     centrado_grados_por_cm: float = 0.0        # grados hacia el medio por cm corrido
     centrado_max_grados: float = 0.0           # nunca apunta mas que esto fuera del cardinal
     centrado_zona_muerta_cm: float = 0.0       # corrido menos que esto: no apunta al medio
+    # Frenar antes de la pared (08/12): el callejon se avisaba con el frente a 9-13 cm y el
+    # robot (0,26 m/s reales) seguia 7-10 cm de largo: quedaba a 2-3 cm. Con 0.10 pedido no
+    # se mueve, asi que no sirve ir mas lento: hay que frenar del todo, antes.
+    parar_avance_cm: float = 0.0               # la mediana del frente a esto: frena. 0 = apagado
+    lecturas_parar: int = 3                    # ...de tantas lecturas (una suelta no frena)
 
 
 class AnchoAprendido:
@@ -397,6 +403,7 @@ class Avanzar:
         self._etapa_antes_sin_sensores = AVANZANDO  # a que etapa vuelve al volver los sensores
         self._rampa_desde = None                   # hora en que arranco (None = esta parado)
         self._rumbo_imu = None                     # el angulo de la IMU de este paso (o None)
+        self._frentes = deque(maxlen=max(1, p.lecturas_parar))   # para parar_avance_cm
 
     def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False,
              rumbo_imu=None):
@@ -448,6 +455,12 @@ class Avanzar:
             self.eventos.append(MIRAR_ALREDEDOR)
             self.avisos.append('llegue a una pared sin aviso de lugar: pido mirar alrededor')
             return 0.0, 0.0
+        if self._pared_cerca(frente):
+            self.etapa = ESPERANDO
+            self.eventos.append(MIRAR_ALREDEDOR)
+            self.avisos.append('pared adelante a %.0f cm sin aviso de lugar: freno y pido '
+                               'mirar alrededor' % mediana(list(self._frentes)))
+            return 0.0, 0.0
         avance = self._con_rampa(velocidad_de_avance(frente, self.ancho.valor, self.p), ahora)
         if self.ve_si_se_mueve and self.atascado.paso(avance > 0, encoders_cm, frente, ahora,
                                                       self._frenado):
@@ -460,6 +473,17 @@ class Avanzar:
                                            derecha, self.objetivo_costado, self.p)
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
         return avance, giro
+
+    def _pared_cerca(self, frente):
+        """True si la mediana de las ultimas lecturas_parar del frente llego a
+        parar_avance_cm. Sin dato no cuenta; sin eco (inf) es "lejos"."""
+        if self.p.parar_avance_cm <= 0 or frente is None:
+            return False
+        self._frentes.append(frente)
+        if len(self._frentes) < self._frentes.maxlen:
+            return False
+        cerca = mediana(list(self._frentes))
+        return hay_pared(cerca) and cerca <= self.p.parar_avance_cm
 
     def _con_rampa(self, avance, ahora):
         """Arranque suave: sale a velocidad_min y sube parejo hasta velocidad en rampa_s.

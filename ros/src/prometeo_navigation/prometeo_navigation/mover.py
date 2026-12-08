@@ -69,7 +69,7 @@ FRENOS_DE_LA_PLACA = ('FAILSAFE', 'FRENO', 'ESPERANDO')   # textos de estado_mot
 
 # Los valores que lee (de partida.yaml y robot.yaml), con su tipo
 ENTEROS = (
-    'max_correcciones', 'max_despegues', 'max_sacudidas', 'lecturas_mediana',
+    'max_correcciones', 'max_despegues', 'max_sacudidas', 'lecturas_mediana', 'lecturas_parar',
     'max_recentrados', 'lecturas_ancho', 'max_intentos_atascado', 'lecturas_cubo',
     'max_alineaciones', 'max_busquedas', 'reintentos_giro', 'max_contradicciones')
 DECIMALES = (
@@ -99,7 +99,7 @@ DECIMALES = (
     'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
     'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
     'ganancia_rumbo', 'giro_max_rumbo', 'centrado_grados_por_cm', 'centrado_max_grados',
-    'centrado_zona_muerta_cm',
+    'centrado_zona_muerta_cm', 'parar_avance_cm',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
@@ -216,7 +216,8 @@ class NodoMover(Node):
             ganancia_rumbo=v['ganancia_rumbo'], giro_max_rumbo=v['giro_max_rumbo'],
             centrado_grados_por_cm=v['centrado_grados_por_cm'],
             centrado_max_grados=v['centrado_max_grados'],
-            centrado_zona_muerta_cm=v['centrado_zona_muerta_cm'])
+            centrado_zona_muerta_cm=v['centrado_zona_muerta_cm'],
+            parar_avance_cm=v['parar_avance_cm'], lecturas_parar=v['lecturas_parar'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),
