@@ -649,3 +649,41 @@ def test_con_parar_avance_en_0_frena_como_antes():
     pista = Pista(pared_x=80.0)
     correr(a, pista)
     assert pista.frente() <= 3.0 + 1
+
+
+VENIA = dict(parar_avance_cm=20.0, lecturas_parar=3, parar_venia_cm=45.0, parar_venia_s=0.5)
+
+
+def test_eco_falso_que_salta_de_63_a_17_no_frena():
+    # 16:38:01: salia de la media vuelta del callejon con el pasillo libre (63 cm) y el
+    # frente salto a 17 (eco falso, pared del costado a 9 cm)
+    a = avanzar(parametros(**VENIA))
+    lecturas = [63] * 20 + [17, 17, 17, 63, 17, 121, 17, 17]
+    for i, frente in enumerate(lecturas):
+        a.paso(0.0, frente, 9, 40, 0.5, i * DT, DT)
+    assert a.etapa != ESPERANDO and not a.freno_por_cerca
+
+
+def test_pared_de_verdad_frena_aunque_pida_venir_acercandose():
+    # a 0.26 m/s, como el robot real: medio segundo antes estaba a ~33 cm
+    a = avanzar(parametros(velocidad=0.26, **VENIA))
+    pista = Pista(pared_x=120.0)
+    correr(a, pista)
+    assert a.etapa == ESPERANDO and a.freno_por_cerca
+    assert 14.0 <= pista.frente() <= 20.0
+
+
+def test_recien_arranca_frente_a_una_pared_no_frena_por_cerca():
+    # sin lecturas de medio segundo antes: queda el freno de siempre (distancia_parar)
+    a = avanzar(parametros(**VENIA))
+    for i, frente in enumerate([18, 18, 18, 18]):
+        a.paso(0.0, frente, 13, 13, 0.0, i * DT, DT)
+    assert not a.freno_por_cerca
+
+
+def test_sin_el_freno_de_cerca_no_frena_a_20():
+    a = avanzar(parametros(**VENIA))
+    a.usar_freno_cerca = False
+    pista = Pista(pared_x=120.0)
+    correr(a, pista)
+    assert not a.freno_por_cerca and pista.frente() <= 3.0 + 1

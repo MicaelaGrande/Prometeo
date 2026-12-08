@@ -23,7 +23,10 @@
 #     adelante; sin encoders, tiempo x velocidad. Avisa si no coinciden.
 #   - Llega a distancia_parar sin que el detector aviso un lugar: frena y pide al
 #     detector que mire alrededor (evento MIRAR_ALREDEDOR). Igual con parar_avance_cm
-#     (08/12), mirando la mediana de las ultimas lecturas del frente: frena antes.
+#     (08/12), mirando la mediana de las ultimas lecturas del frente: frena antes. Solo
+#     si se venia acercando (parar_venia_s antes el frente marcaba hasta parar_venia_cm):
+#     un eco falso que salta de 63 a 17 cm no frena. freno_por_cerca avisa al conductor
+#     que freno por esto (si nadie avisa un lugar, sigue sin este freno: ver conductor).
 #   - Atascado (Atascado): retrocede, se endereza y se recentra (un Acomodar sin
 #     objetivo) y reintenta. Despues de max_intentos_atascado, avisa un CALLEJON:
 #     ese camino no se puede recorrer.
@@ -93,6 +96,11 @@ class ParametrosAvance:
     # se mueve, asi que no sirve ir mas lento: hay que frenar del todo, antes.
     parar_avance_cm: float = 0.0               # la mediana del frente a esto: frena. 0 = apagado
     lecturas_parar: int = 3                    # ...de tantas lecturas (una suelta no frena)
+    # ...y solo si se venia acercando: parar_venia_s antes la mediana del frente era como
+    # mucho parar_venia_cm. 08/12 16:35 y 16:38: al salir de la media vuelta del callejon el
+    # frente salto de 63 a 17 (eco falso, con la pared del costado a 9 cm) y freno en bucle.
+    parar_venia_cm: float = math.inf
+    parar_venia_s: float = 0.0
 
 
 class AnchoAprendido:
@@ -404,6 +412,9 @@ class Avanzar:
         self._rampa_desde = None                   # hora en que arranco (None = esta parado)
         self._rumbo_imu = None                     # el angulo de la IMU de este paso (o None)
         self._frentes = deque(maxlen=max(1, p.lecturas_parar))   # para parar_avance_cm
+        self._historia_frente = deque(maxlen=60)   # (hora, frente): se venia acercando?
+        self.usar_freno_cerca = True               # el conductor lo apaga si freno de mas
+        self.freno_por_cerca = False               # freno por parar_avance_cm (no por un lugar)
 
     def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False,
              rumbo_imu=None):
@@ -455,7 +466,8 @@ class Avanzar:
             self.eventos.append(MIRAR_ALREDEDOR)
             self.avisos.append('llegue a una pared sin aviso de lugar: pido mirar alrededor')
             return 0.0, 0.0
-        if self._pared_cerca(frente):
+        if self._pared_cerca(frente, ahora):
+            self.freno_por_cerca = True
             self.etapa = ESPERANDO
             self.eventos.append(MIRAR_ALREDEDOR)
             self.avisos.append('pared adelante a %.0f cm sin aviso de lugar: freno y pido '
@@ -474,16 +486,34 @@ class Avanzar:
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
         return avance, giro
 
-    def _pared_cerca(self, frente):
+    def _pared_cerca(self, frente, ahora):
         """True si la mediana de las ultimas lecturas_parar del frente llego a
-        parar_avance_cm. Sin dato no cuenta; sin eco (inf) es "lejos"."""
-        if self.p.parar_avance_cm <= 0 or frente is None:
+        parar_avance_cm y se venia acercando (ver _venia_acercandose). Sin dato no
+        cuenta; sin eco (inf) es "lejos"."""
+        if self.p.parar_avance_cm <= 0 or not self.usar_freno_cerca or frente is None:
             return False
         self._frentes.append(frente)
+        self._historia_frente.append((ahora, frente))
         if len(self._frentes) < self._frentes.maxlen:
             return False
         cerca = mediana(list(self._frentes))
-        return hay_pared(cerca) and cerca <= self.p.parar_avance_cm
+        return (hay_pared(cerca) and cerca <= self.p.parar_avance_cm
+                and self._venia_acercandose(ahora))
+
+    def _venia_acercandose(self, ahora):
+        """True si parar_venia_s antes (+-0,2 s) la mediana del frente era como mucho
+        parar_venia_cm. Una pared de verdad se acerca de a poco (a 0,26 m/s, medio
+        segundo antes estaba ~13 cm mas lejos); un eco falso salta de golpe. Si todavia
+        no hay lecturas de esa hora (recien arranca), no frena: queda el freno de siempre
+        (distancia_parar_cm) y el callejon del detector."""
+        if self.p.parar_venia_s <= 0:
+            return True
+        antes = [f for t, f in self._historia_frente
+                 if abs(ahora - self.p.parar_venia_s - t) <= 0.2]
+        if not antes:
+            return False
+        venia = mediana(antes)
+        return hay_pared(venia) and venia <= self.p.parar_venia_cm
 
     def _con_rampa(self, avance, ahora):
         """Arranque suave: sale a velocidad_min y sube parejo hasta velocidad en rampa_s.

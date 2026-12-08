@@ -99,7 +99,7 @@ DECIMALES = (
     'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
     'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
     'ganancia_rumbo', 'giro_max_rumbo', 'centrado_grados_por_cm', 'centrado_max_grados',
-    'centrado_zona_muerta_cm', 'parar_avance_cm',
+    'centrado_zona_muerta_cm', 'parar_avance_cm', 'parar_venia_cm', 'parar_venia_s', 'espera_mirar_s',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
@@ -217,7 +217,8 @@ class NodoMover(Node):
             centrado_grados_por_cm=v['centrado_grados_por_cm'],
             centrado_max_grados=v['centrado_max_grados'],
             centrado_zona_muerta_cm=v['centrado_zona_muerta_cm'],
-            parar_avance_cm=v['parar_avance_cm'], lecturas_parar=v['lecturas_parar'])
+            parar_avance_cm=v['parar_avance_cm'], lecturas_parar=v['lecturas_parar'],
+            parar_venia_cm=v['parar_venia_cm'], parar_venia_s=v['parar_venia_s'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),
@@ -234,7 +235,8 @@ class NodoMover(Node):
                          v['reintentos_giro'], v['espera_imu_calibrando_s'],
                          anticipo_inicial=r(v['anticipo_giro_grados']),
                          imu_congelada_s=v['imu_congelada_s'],
-                         imu_congelada_ruedas=v['imu_congelada_ruedas'])
+                         imu_congelada_ruedas=v['imu_congelada_ruedas'],
+                         espera_mirar_s=v['espera_mirar_s'])
 
     # --- lo que llega -------------------------------------------------------------
 

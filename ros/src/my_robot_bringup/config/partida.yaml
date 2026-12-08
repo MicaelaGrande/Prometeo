@@ -135,6 +135,13 @@
     parar_avance_cm: 20.0            # la mediana del frente llega a esto: frena (queda a ~12). 0 = apagado
     lecturas_parar: 3                # mediana de tantas lecturas: una lectura falsa suelta no frena
                                      #  (en la largada de las 15:29 hubo 23 sueltas por debajo de 20)
+    # ...y solo si se venia acercando. 16:35 y 16:38: al salir de la media vuelta del callejon el
+    # frente salto de 63 a 17 cm (eco falso; pasa con la pared del costado a 10 cm o menos) y freno
+    # en bucle. Una pared de verdad se acerca de a poco: a 0,26 m/s, medio segundo antes estaba a ~33
+    parar_venia_s: 0.5               # mira el frente de esto antes...
+    parar_venia_cm: 45.0             # ...y tenia que ser como mucho esto. Si no, no frena por cerca
+    espera_mirar_s: 2.0              # freno por cerca y nadie aviso un lugar en esto: sigue avanzando,
+                                     #  sin este freno en el tramo (16:35 quedo esperando 34 s). 0 = espera siempre
     lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...
     variacion_ancho_cm: 2.0          # ...que no varien mas que esto
     costado_max_pasillo_cm: 60.0     # un costado mas lejos que esto NO es pared del pasillo (es

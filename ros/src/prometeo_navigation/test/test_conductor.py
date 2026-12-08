@@ -556,3 +556,40 @@ def test_imu_congelada_a_mitad_del_giro_frena_enseguida_y_al_volver_termina():
     assert avisos(c, 'la IMU volvio a mandar angulo')
     assert (7, Mover.Result.TERMINADA) in resultados(c)
     assert abs(mundo.rumbo - G(90)) <= G(5)
+
+
+# ===== Freno por pared cerca y nadie avisa (08/12) =====
+
+def conductor_con_freno_cerca(espera_mirar_s=2.0):
+    pv = replace(PV, parar_avance_cm=20.0, lecturas_parar=3, parar_venia_cm=45.0,
+                 parar_venia_s=0.5)
+    return Conductor(GEO, PG, PA, pv, PC, GARRA, separacion_efectiva_cm=21.0,
+                     desvio_max_cardinal=G(20), espera_mirar_s=espera_mirar_s)
+
+
+def test_freno_por_cerca_y_nadie_avisa_sigue_avanzando():
+    # 16:35: el detector vio un pasillo y no aviso nada; el mover espero 34 s
+    c = conductor_con_freno_cerca()
+    mundo = Mundo(pared_x=80.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    correr(c, mundo, segundos=15.0, hasta=lambda c: c.etapa == ESPERANDO)
+    assert c.etapa == ESPERANDO
+    assert any(tipo == PEDIR_MIRAR for tipo, _ in c.salidas)
+    frenado_en = mundo.x
+    correr(c, mundo, segundos=mundo.t + 1.5)
+    assert c.etapa == ESPERANDO and mundo.x == frenado_en     # espera
+    correr(c, mundo, segundos=mundo.t + 1.0)
+    assert avisos(c, 'nadie aviso un lugar')
+    assert mundo.x > frenado_en                               # siguio, sin el freno de 20
+
+
+def test_freno_por_cerca_y_llega_un_lugar_no_sigue_solo():
+    c = conductor_con_freno_cerca()
+    mundo = Mundo(pared_x=80.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    correr(c, mundo, segundos=15.0, hasta=lambda c: c.etapa == ESPERANDO)
+    c.llego_un_lugar(esquina())
+    frenado_en = mundo.x
+    correr(c, mundo, segundos=mundo.t + 4.0)
+    assert c.etapa == ESPERANDO and mundo.x == frenado_en
+    assert not avisos(c, 'nadie aviso un lugar')

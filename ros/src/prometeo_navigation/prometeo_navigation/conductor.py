@@ -84,7 +84,7 @@ class Conductor:
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
                  separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
                  espera_imu_s=0.0, anticipo_inicial=0.0, imu_congelada_s=0.0,
-                 imu_congelada_ruedas=0.0):
+                 imu_congelada_ruedas=0.0, espera_mirar_s=0.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
@@ -96,6 +96,10 @@ class Conductor:
         self.reintentos_giro = reintentos_giro   # giro BLOQUEADO: reintentos antes de rendirse
         # IMU congelada (08/12): ruedas girando y la IMU sin valores nuevos (giro.py)
         self.vigia_imu = VigiaImu(imu_congelada_s, imu_congelada_ruedas, separacion_efectiva_cm)
+        # Freno por pared cerca y nadie aviso un lugar (08/12): espera esto y sigue
+        # avanzando sin ese freno en el tramo. 0 = espera para siempre (como antes)
+        self.espera_mirar_s = espera_mirar_s
+        self._mirando_desde = None     # hora en que freno por pared cerca (None = no)
         # Red de seguridad (paso_seguro): errores seguidos y cuando fue el ultimo
         self.calma_errores_s = 2.0
         self._errores = 0
@@ -159,6 +163,7 @@ class Conductor:
     def llego_un_lugar(self, lugar):
         """El detector aviso un lugar: frena y espera el pedido."""
         self.lugar = lugar
+        self._mirando_desde = None                  # alguien aviso: ya no espera
         if self.etapa == AVANZANDO:
             self.etapa = ESPERANDO
             self._pieza = None
@@ -168,6 +173,7 @@ class Conductor:
         if self.etapa == QUIETO:
             return False
         self._cancelar_pedido()                     # lo que hacia queda CANCELADO
+        self._mirando_desde = None
         self.pedido = (id_pedido, accion, salida, color)
         self._reintentos = 0
         self._base_pedido = None
@@ -286,6 +292,15 @@ class Conductor:
         self._con_encoders = e.ruedas is not None
         self._medir_angulo(e)
         delta = self._medir_avance(e)
+        if (self.etapa == ESPERANDO and self._mirando_desde is not None
+                and e.ahora - self._mirando_desde >= self.espera_mirar_s > 0):
+            # 08/12 16:35: freno por un eco falso, el detector vio un pasillo y no aviso
+            # nada; el mover quedo esperando 34 s. Sigue, sin el freno de pared cerca.
+            self._mirando_desde = None
+            self.salidas.append((AVISO, 'nadie aviso un lugar en %.0f s: sigo avanzando '
+                                 '(sin el freno de pared cerca en este tramo)' % self.espera_mirar_s))
+            self._empezar_a_avanzar(nuevo_pasillo=False)
+            self._pieza.usar_freno_cerca = False
         if self.etapa in (QUIETO, ESPERANDO) or self._pieza is None:
             self._orden = (0.0, 0.0)
             return self._orden
@@ -393,8 +408,9 @@ class Conductor:
 
     # --- avanzar ------------------------------------------------------------------
 
-    def _empezar_a_avanzar(self):
-        self.ancho.nuevo_pasillo()
+    def _empezar_a_avanzar(self, nuevo_pasillo=True):
+        if nuevo_pasillo:
+            self.ancho.nuevo_pasillo()
         objetivo = costado_necesario(self.pa, self.geo)
         if self.ancho.valor is not None:
             objetivo = max(objetivo, self.ancho.valor / 2 - self.geo.costado_al_costado)
@@ -410,6 +426,8 @@ class Conductor:
                                  encoders_cm, e.ahora, e.dt, e.frenado, rumbo_imu=rumbo_imu)
         self.posicion.avanzar((self._pieza.avanzado_cm - antes) / 100)
         self._pasar_avisos(self._pieza.avisos)
+        if self._pieza.freno_por_cerca:
+            self._mirando_desde = e.ahora           # si nadie avisa, sigue (paso)
         for evento in self._pieza.eventos:
             if evento == MIRAR_ALREDEDOR:
                 self.salidas.append((PEDIR_MIRAR, None))
