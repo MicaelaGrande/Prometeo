@@ -4,10 +4,12 @@
 
 import math
 
+import pytest
+
 from prometeo_navigation.giro import (
     BLOQUEADO, DESPEGANDO, FUENTE_ENCODERS, FUENTE_IMU, FUENTE_TIEMPO, MIRANDO,
     NO_LLEGA, NO_SE_MUEVE, SACUDIENDO, SIN_TIEMPO, TERMINADO, Giro, ParametrosGiro,
-    elegir_fuente, puede_ver_si_se_mueve)
+    VigiaImu, elegir_fuente, puede_ver_si_se_mueve)
 
 G = math.radians
 DT = 0.05   # 20 vueltas por segundo, como el nodo
@@ -401,3 +403,57 @@ def test_robot_real_aprende_el_anticipo_de_la_frenada_rapida_no_del_empujon():
         assert giro.etapa == TERMINADO
     assert all(giro.anticipo > G(15) for _, giro in giros)   # el de la frenada rapida
     assert max(pasada for pasada, _ in giros[1:]) < G(15)    # ya aprendido: no se pasa
+
+
+# ===== IMU congelada (VigiaImu, 08/12) =====
+
+def test_vigia_imu_viva_girando_no_es_congelada():
+    # llega un valor nuevo cada 0.1 s mientras gira
+    v = VigiaImu(0.3, 0.05, 21.0)
+    for i in range(20):
+        assert not v.paso(-90.0 - i * 3, (0.2, -0.2), 0.05, i * 0.05)
+
+
+def test_vigia_ruedas_girando_y_la_imu_sin_valores_nuevos_es_congelada():
+    # 14:59: el ultimo angulo llego y las ruedas siguieron girando fuerte
+    v = VigiaImu(0.3, 0.05, 21.0)
+    v.paso(-115.7, (0.2, -0.1), 0.05, 0.0)
+    t = 0.0
+    while t < 0.25:
+        t += 0.05
+        assert not v.paso(-115.7, (0.3, -0.2), 0.05, t)      # valor viejo repetido
+    assert v.paso(None, (0.36, -0.34), 0.05, 0.35)            # ya ni llega (viejo)
+
+
+def test_vigia_quieto_sin_valores_nuevos_no_es_congelada():
+    # quieto la IMU puede tardar en mandar: sin ruedas girando no dice nada
+    v = VigiaImu(0.3, 0.05, 21.0)
+    v.paso(10.0, (0.0, 0.0), 0.05, 0.0)
+    for i in range(1, 40):
+        assert not v.paso(10.0, (0.01, -0.01), 0.05, i * 0.05)
+
+
+def test_vigia_vuelve_a_confiar_con_un_valor_nuevo():
+    v = VigiaImu(0.3, 0.05, 21.0)
+    v.paso(0.0, (0.2, -0.2), 0.05, 0.0)
+    for i in range(1, 10):
+        v.paso(0.0, (0.2, -0.2), 0.05, i * 0.05)
+    assert v.congelada
+    assert not v.paso(-40.0, (0.0, 0.0), 0.05, 0.6)
+
+
+def test_vigia_estima_con_lo_que_giraron_las_ruedas():
+    # derecha hacia atras e izquierda adelante = gira a la derecha (negativo)
+    v = VigiaImu(0.3, 0.05, 20.0)
+    v.paso(-90.0, (0.0, 0.0), 0.05, 0.0)
+    for i in range(1, 11):                     # 0.5 s a 0.1 m/s por lado: 5 cm cada uno
+        v.paso(None, (0.1, -0.1), 0.05, i * 0.05)
+    # (-5 - 5) / 20 = -0.5 rad = -28.6 grados
+    assert math.degrees(v.angulo_estimado()) == pytest.approx(-90 - 28.65, abs=0.1)
+
+
+def test_vigia_apagada_nunca_avisa():
+    v = VigiaImu(0.0, 0.05, 21.0)
+    v.paso(0.0, (0.3, -0.3), 0.05, 0.0)
+    for i in range(1, 40):
+        assert not v.paso(0.0, (0.3, -0.3), 0.05, i * 0.05)

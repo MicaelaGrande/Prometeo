@@ -32,7 +32,7 @@ from prometeo_navigation.acomodar import (
     costado_necesario, objetivo_esquina, objetivo_puerta)
 from prometeo_navigation.avanzar import CALLEJON, MIRAR_ALREDEDOR, AnchoAprendido, Avanzar
 from prometeo_navigation.giro import (
-    FUENTE_ENCODERS, FUENTE_IMU, TERMINADO as GIRO, Giro, elegir_fuente,
+    FUENTE_ENCODERS, FUENTE_IMU, TERMINADO as GIRO, Giro, VigiaImu, elegir_fuente,
     puede_ver_si_se_mueve)
 from prometeo_navigation.maniobras import (
     PosicionLaberinto, angulo_por_encoders, cardinal_mas_cercano, es_puerta,
@@ -83,7 +83,8 @@ class Conductor:
 
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
                  separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
-                 espera_imu_s=0.0, anticipo_inicial=0.0):
+                 espera_imu_s=0.0, anticipo_inicial=0.0, imu_congelada_s=0.0,
+                 imu_congelada_ruedas=0.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
@@ -93,6 +94,8 @@ class Conductor:
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
         self.reintentos_giro = reintentos_giro   # giro BLOQUEADO: reintentos antes de rendirse
+        # IMU congelada (08/12): ruedas girando y la IMU sin valores nuevos (giro.py)
+        self.vigia_imu = VigiaImu(imu_congelada_s, imu_congelada_ruedas, separacion_efectiva_cm)
         # Red de seguridad (paso_seguro): errores seguidos y cuando fue el ultimo
         self.calma_errores_s = 2.0
         self._errores = 0
@@ -117,6 +120,7 @@ class Conductor:
         self.salidas = []
         self.angulo = 0.0              # rad; con IMU es la IMU, si no, estimado
         self.fuente = None
+        self._fuente_anterior = None
         self._fuente_avisada = FUENTE_IMU
         self.lugar = None              # el ultimo lugar que aviso el detector
         self.pedido = None             # (id, accion, salida, color)
@@ -267,6 +271,7 @@ class Conductor:
         """(avance m/s, giro rad/s) para esta vuelta del reloj."""
         if e.desconectada:
             return self._pausar(e, PAUSA_CONEXION)
+        e = self._vigilar_imu(e)
         if self._esperar_imu(e):
             return self._pausar(e, PAUSA_IMU)
         if self._pausado:
@@ -293,6 +298,25 @@ class Conductor:
                 self.posicion.avanzar(delta / 100)
         self._orden = orden
         return orden
+
+    def _vigilar_imu(self, e):
+        """IMU congelada: cuenta como no lista (el conductor frena y espera, y si no
+        vuelve sigue con encoders, como con una IMU PERDIDA). Avisa una vez."""
+        estaba = self.vigia_imu.congelada
+        estimado = self.vigia_imu.angulo_estimado()
+        congelada = self.vigia_imu.paso(e.imu_grados, e.ruedas, e.dt, e.ahora)
+        if congelada and not estaba and self.etapa != QUIETO:
+            self.salidas.append((AVISO, 'IMU congelada: las ruedas giran y no llega angulo '
+                                 'nuevo hace %.1f s: freno' % self.vigia_imu.segundos))
+        elif estaba and not congelada and self.etapa != QUIETO:
+            # Lo que giro mientras estuvo cortada puede no estar en su angulo
+            diferencia = math.degrees(normalizar_angulo(
+                math.radians(e.imu_grados) - estimado))
+            self.salidas.append((AVISO, 'la IMU volvio a mandar angulo (difiere %.0f grados '
+                                 'de los encoders)' % diferencia))
+        if congelada:
+            return replace(e, imu_lista=False, imu_grados=None)
+        return e
 
     def _esperar_imu(self, e):
         """True si hay que quedarse quieto para que la IMU termine de calibrar."""
@@ -325,7 +349,8 @@ class Conductor:
             self._pausa_avisada = self.etapa != QUIETO
             if self._pausa_avisada:
                 texto = ('sin conexion con la ESP32' if motivo == PAUSA_CONEXION else
-                         'la IMU se esta calibrando (se reinicio la ESP32?): espero quieto')
+                         'la IMU no manda angulo: espero quieto' if self.vigia_imu.congelada
+                         else 'la IMU se esta calibrando (se reinicio la ESP32?): espero quieto')
                 self.salidas.append((AVISO, '%s: pauso %s' % (texto, self.etapa)))
         self._pausado_s += e.dt                 # el cronometro de la maniobra no corre
         self._orden = (0.0, 0.0)
@@ -336,15 +361,21 @@ class Conductor:
     def _medir_angulo(self, e):
         encoders = e.ruedas is not None
         fuente = elegir_fuente(e.imu_lista and e.imu_grados is not None, encoders)
-        self.fuente = fuente
+        self._fuente_anterior, self.fuente = self.fuente, fuente
         # Avisa una vez cada vez que cambia, y solo si ya esta andando (al arrancar la
         # IMU todavia se esta calibrando)
         if self.etapa != QUIETO and fuente != self._fuente_avisada:
             if fuente != FUENTE_IMU:
                 self.salidas.append((AVISO, 'giro sin IMU: uso %s' % fuente))
             self._fuente_avisada = fuente
+        estimado = self.vigia_imu.angulo_estimado()
         if fuente == FUENTE_IMU:
             self.angulo = normalizar_angulo(math.radians(e.imu_grados))
+        elif self._fuente_anterior == FUENTE_IMU and estimado is not None:
+            # Recien se perdio la IMU: arranca del ultimo angulo de la IMU + lo que
+            # giraron las ruedas desde entonces (08/12: si no, se pierde lo girado
+            # mientras llegaba el valor viejo)
+            self.angulo = estimado
         elif fuente == FUENTE_ENCODERS:
             izq, der = (v * e.dt * 100 for v in e.ruedas)
             self.angulo = normalizar_angulo(

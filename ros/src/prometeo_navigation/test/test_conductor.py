@@ -525,3 +525,34 @@ def test_el_primer_giro_arranca_con_el_anticipo_de_partida():
     c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
     correr(c, mundo, hasta=lambda c: c.etapa == GIRANDO)
     assert abs(c._pieza.anticipo - G(25)) < 1e-9
+
+
+# ===== IMU congelada a mitad del giro (08/12) =====
+
+def test_imu_congelada_a_mitad_del_giro_frena_enseguida_y_al_volver_termina():
+    # 14:59 en el 7: dejo de llegar el angulo y el robot siguio girando hasta chocar
+    c = Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                  desvio_max_cardinal=G(20), espera_imu_s=8.0, imu_congelada_s=0.3,
+                  imu_congelada_ruedas=0.05)
+    mundo = Mundo(pared_x=30.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.llego_un_lugar(esquina())
+    c.paso(mundo.entrada())
+    c.nuevo_pedido(7, Mover.Goal.IR_A_SALIDA, Lugar.IZQUIERDA, '')
+    correr(c, mundo, hasta=lambda c: mundo.rumbo > G(30))
+    congelado = math.degrees(mundo.rumbo)
+    orden = c._orden
+    frenado_en = None
+    for i in range(20):                       # 1 s: la IMU repite el ultimo valor
+        lado = orden[1] * 0.21 / 2            # m/s de cada rueda segun el giro mandado
+        e = replace(mundo.entrada(), imu_grados=congelado, ruedas=(-lado, lado))
+        orden = c.paso(e)
+        mundo.mover(*orden)
+        if orden == (0.0, 0.0) and frenado_en is None:
+            frenado_en = i * DT
+    assert frenado_en is not None and frenado_en <= 0.4
+    assert avisos(c, 'IMU congelada')
+    correr(c, mundo, hasta=lambda c: resultados(c))   # vuelve la IMU: termina el giro
+    assert avisos(c, 'la IMU volvio a mandar angulo')
+    assert (7, Mover.Result.TERMINADA) in resultados(c)
+    assert abs(mundo.rumbo - G(90)) <= G(5)

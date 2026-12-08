@@ -79,7 +79,7 @@ DECIMALES = (
     'garra_adelante_cm', 'garra_tolerancia_cm', 'separacion_efectiva_cm',
     # partida.yaml: el nodo
     'frecuencia_hz', 'edad_max_sensores_s', 'periodo_latido_s', 'periodo_estado_s', 'desvio_max_cardinal_grados',
-    'conexion_espera_s', 'espera_imu_calibrando_s', 'conexion_hueco_max_s', 'conexion_parejo_s',
+    'conexion_espera_s', 'espera_imu_calibrando_s', 'imu_congelada_s', 'imu_congelada_ruedas', 'conexion_hueco_max_s', 'conexion_parejo_s',
     # giro
     'tolerancia_giro_grados', 'tolerancia_aceptable_grados', 'espera_quieto_s', 'factor_suave',
     'ganancia_giro', 'giro_min', 'giro_max', 'margen_media_vuelta_grados',
@@ -228,7 +228,9 @@ class NodoMover(Node):
         return Conductor(geo, giro, acomodo, avance, acercar, garra,
                          v['separacion_efectiva_cm'], r(v['desvio_max_cardinal_grados']),
                          v['reintentos_giro'], v['espera_imu_calibrando_s'],
-                         anticipo_inicial=r(v['anticipo_giro_grados']))
+                         anticipo_inicial=r(v['anticipo_giro_grados']),
+                         imu_congelada_s=v['imu_congelada_s'],
+                         imu_congelada_ruedas=v['imu_congelada_ruedas'])
 
     # --- lo que llega -------------------------------------------------------------
 

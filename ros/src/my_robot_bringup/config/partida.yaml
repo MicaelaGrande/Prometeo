@@ -32,6 +32,12 @@
     conexion_parejo_s: 0.5           # datos sin huecos durante esto: volvio, sigue la maniobra
     espera_imu_calibrando_s: 8.0     # la IMU estaba LISTA y deja de estarlo (reinicio de la ESP32): espera quieto
                                      #  esto a que calibre (necesita ~2.2 s quieto); despues sigue sin IMU
+    # IMU congelada (08/12) -- lo usa: giro.py (VigiaImu). 14:59 en el 7 dejo de llegar el angulo a
+    # mitad del giro, el firmware la marco PERDIDA 0,8 s despues y el robot se paso y choco.
+    imu_congelada_s: 0.3             # ruedas girando y ningun angulo nuevo durante esto: congelada,
+                                     #  freno y sigo con encoders. MAS que IMU_PUBLICAR_MAX_MS del
+                                     #  firmware (200 ms): viva manda aunque este quieta. 0 = apagado
+    imu_congelada_ruedas: 0.05       # m/s: las ruedas "giran" si cada lado va en contra a mas que esto
     periodo_latido_s: 0.5            # cada cuanto avisa "sigo vivo" (feedback de /mover)
     periodo_estado_s: 0.5            # cada cuanto le cuenta al panel en que paso esta (navegacion/estado_mover)
     desvio_max_cardinal_grados: 20.0 # al terminar un giro, la IMU mas lejos que esto de un cardinal: avisa

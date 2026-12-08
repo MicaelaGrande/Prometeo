@@ -44,7 +44,7 @@ import math
 from dataclasses import dataclass
 
 from prometeo_navigation.maniobras import (
-    error_de_giro, giro_terminado, normalizar_angulo, velocidad_de_giro)
+    angulo_por_encoders, error_de_giro, giro_terminado, normalizar_angulo, velocidad_de_giro)
 
 # De donde sale el angulo, en orden de preferencia
 FUENTE_IMU = 'imu'
@@ -76,6 +76,64 @@ def elegir_fuente(imu_lista, encoders_frescos):
     if encoders_frescos:
         return FUENTE_ENCODERS
     return FUENTE_TIEMPO
+
+
+class VigiaImu:
+    """Se da cuenta de que la IMU se congelo mirando las ruedas y la IMU juntas.
+
+    Prueba 08/12 14:59, giro en el 7: el ultimo angulo llego a las 12.923 y despues no
+    llego nada; el firmware la marco PERDIDA 0,8 s despues. Mientras tanto el mover
+    usaba el ultimo valor, creia que no terminaba de girar y se paso hasta chocar.
+
+    Como distingue:
+      - IMU viva: el firmware manda un valor nuevo al cambiar 1 grado y, aunque este
+        quieta, cada 200 ms (IMU_PUBLICAR_MAX_MS). Si el robot esta trabado de verdad
+        (ruedas patinando) igual llegan valores nuevos: eso es "trabado" (Giro).
+      - IMU congelada: las ruedas giran (lados en contra, a mas de ruedas_min m/s) y
+        no llega ningun valor nuevo durante segundos (mas que esos 200 ms).
+    Mientras no llegan valores nuevos suma lo que giraron las ruedas (encoders) desde
+    el ultimo: angulo_estimado() = ultimo de la IMU + eso. Asi, al pasar a encoders, no
+    se pierde lo que giro antes de darse cuenta.
+    Vuelve a confiar en cuanto llega un valor distinto. segundos = 0: apagado.
+    """
+
+    def __init__(self, segundos, ruedas_min, separacion_efectiva_cm):
+        self.segundos = segundos
+        self.ruedas_min = ruedas_min
+        self.separacion = separacion_efectiva_cm
+        self.congelada = False
+        self._ultimo = None          # el ultimo valor de la IMU (grados)
+        self._giro_desde = 0.0       # rad que giraron las ruedas desde ese valor
+        self._girando_desde = None   # hora desde la que giran las ruedas sin valor nuevo
+
+    def paso(self, imu_grados, ruedas, dt, ahora):
+        """True si la IMU esta congelada. ruedas: (izq, der) m/s o None."""
+        if imu_grados is not None and imu_grados != self._ultimo:
+            self._ultimo = imu_grados        # llego un valor nuevo: la IMU esta viva
+            self._giro_desde = 0.0
+            self._girando_desde = None
+            self.congelada = False
+            return False
+        girando = False
+        if ruedas is not None:
+            izq, der = (v * dt * 100 for v in ruedas)
+            self._giro_desde += angulo_por_encoders(izq, der, self.separacion)
+            girando = abs(ruedas[1] - ruedas[0]) / 2 >= self.ruedas_min
+        if self.congelada or self.segundos <= 0 or self._ultimo is None:
+            return self.congelada
+        if not girando:
+            self._girando_desde = None
+            return False
+        if self._girando_desde is None:
+            self._girando_desde = ahora
+        self.congelada = ahora - self._girando_desde >= self.segundos
+        return self.congelada
+
+    def angulo_estimado(self):
+        """El ultimo de la IMU + lo que giraron las ruedas desde entonces (rad), o None."""
+        if self._ultimo is None:
+            return None
+        return normalizar_angulo(math.radians(self._ultimo) + self._giro_desde)
 
 
 def puede_ver_si_se_mueve(fuente):
