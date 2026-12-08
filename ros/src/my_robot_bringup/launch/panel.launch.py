@@ -117,6 +117,7 @@ def generate_launch_description():
         " '/estado_motores', '/velocidad', '/velocidad_ruedas', '/freno_emergencia',"
         " '/brazo/cmd', '/joy', '/motores/liberar',"
         " '/camara/cmd', '/imu/angulo', '/imu/estado', '/imu/calibrar', '/imu/poner_cero',"
+        " '/navegacion/probar_volver',"   # PROVISORIO (08/12): boton Volver (prueba)
         " '/relanzador/estado']]"
         " + ['/vision/detections', '/navegacion/lugar', '/navegacion/salida_tomada',"
         " '/decision/estado', '/decision/bandeja',"

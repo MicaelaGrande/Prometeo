@@ -123,6 +123,8 @@ class NodoMapeo(Node):
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Empty, '/decision/explorar', self.al_pedir_explorar, 10)
         self.create_subscription(Empty, '/decision/retomar', self.al_retomar, 10)
+        # PROVISORIO (08/12): boton "Volver (prueba)" del panel. Ver al_probar_volver
+        self.create_subscription(Empty, 'navegacion/probar_volver', self.al_probar_volver, 10)
         self.create_subscription(Odometry, 'odom_laberinto', self.al_moverse, 10)
         self.pub_libreta = self.create_publisher(String, 'mapeo/libreta', guardado)
         self.mover = ActionClient(self, Mover, '/mover')
@@ -196,6 +198,11 @@ class NodoMapeo(Node):
     def al_pedir_explorar(self, _mensaje):
         if not self.activo or self.orientacion is None:
             return
+        if self.volviendo is not None:
+            # Volviendo manda el camino de vuelta, no Exploracion. Con Decision volviendo
+            # no pasa; con el boton de prueba si (Decision sigue explorando)
+            self.get_logger().info('Explorar: estoy volviendo, no exploro')
+            return
         salida = elegir_salida(self.libreta, self.orientacion)
         if salida is None:
             self.get_logger().warning('Explorar: no hay lugar actual en la libreta')
@@ -264,6 +271,33 @@ class NodoMapeo(Node):
         elif self.libreta.actual is not None:
             # Ya esta en un lugar: que Exploracion elija otro camino
             self.al_pedir_explorar(None)
+
+    # ---------- PROVISORIO (08/12): probar la vuelta desde el panel ----------
+    # Para probar volver sin camara (sin cubo, Decision nunca pide /volver). Hace lo mismo
+    # que /volver pero sin la accion. BORRAR cuando Decision pida la vuelta en las pruebas
+    # (y el boton "Volver (prueba)" de panel.html / panel_v2.html y el topic del puente).
+    def al_probar_volver(self, _mensaje):
+        if not self.activo:
+            self.avisar('Volver (prueba): primero pasa a automatico y mapea unos lugares')
+            return
+        if self.volviendo is not None:
+            self.avisar('Volver (prueba): ya estoy volviendo')
+            return
+        if self.libreta.actual is self.libreta.largada and self.libreta.saliendo_por is None:
+            self.avisar('Volver (prueba): ya estoy en la largada')
+            return
+        self.avisar('Volver (prueba): vuelvo a la largada por el camino de la libreta')
+        self.volviendo = 'prueba'
+        self.fin_volver = Future()
+        self.fin_volver.add_done_callback(self.al_terminar_prueba_volver)
+        self.arrancar_volver()
+
+    def al_terminar_prueba_volver(self, futuro):
+        self.volviendo = None
+        self.camino = []
+        self.publicar()
+        self.avisar(f'Volver (prueba): termino ({futuro.result()})')
+    # ---------- fin PROVISORIO ----------
 
     def al_cancelar_volver(self, _pedido):
         if self.fin_volver is not None and not self.fin_volver.done():

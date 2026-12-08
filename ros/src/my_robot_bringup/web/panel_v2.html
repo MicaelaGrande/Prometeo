@@ -395,6 +395,7 @@
     </div>
     <div class="col f-arriba">
       <div class="card z-mapa"><h2>Mapa de la libreta <span class="espacio"></span>
+      <button class="boton-chico" id="b-probar-volver" title="PROVISORIO: vuelve a la largada por el camino de la libreta (sin camara, para probar)">Volver (prueba)</button>
       <button class="boton-chico" id="b-mapa-modo" title="Cambia solo el dibujo: ángulos rectos o las coordenadas reales de la libreta (con el rastro)">Ángulos rectos</button>
       <span class="nota" style="text-transform:none;letter-spacing:0">— probada · - - pendiente · ▲ robot</span></h2>
     <svg id="mapa"></svg>
@@ -558,6 +559,7 @@ const T = {
   deteccion: "/vision/detections", camEstado: "/camara/estado", monitor: "/monitor/topicos",
   relanzador: P + "/relanzador/estado", rosout: "/rosout",
   imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
+  probarVolver: P + "/navegacion/probar_volver",   // PROVISORIO (08/12)
 };
 const TIPOS = {
   [T.modoActual]: "std_msgs/msg/String", [T.estadoSel]: "std_msgs/msg/String",
@@ -578,6 +580,7 @@ const PUBLICA = {
   [T.seguridad]: "std_msgs/msg/Bool", [T.liberar]: "std_msgs/msg/Empty", [T.reiniciar]: "std_msgs/msg/Empty",
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
   [T.garraRespuesta]: "std_msgs/msg/String", [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
+  [T.probarVolver]: "std_msgs/msg/Empty",   // PROVISORIO (08/12)
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
 THROTTLE[T.odom] = 100; THROTTLE[T.ruedas] = 100; THROTTLE[T.joy] = 250;
@@ -1349,6 +1352,10 @@ new ResizeObserver(pedirMapa).observe($("mapa"));
 // con el rastro de la odometria.
 let mapaModo = localStorage.getItem("mapaModo") === "real" ? "real" : "rectos";
 function textoModoMapa() { $("b-mapa-modo").textContent = mapaModo === "rectos" ? "Ángulos rectos" : "Real"; }
+// PROVISORIO (08/12): probar la vuelta sin camara. Mapeo la hace (ver al_probar_volver)
+$("b-probar-volver").onclick = () => {
+  if (confirm("Volver a la largada por el camino de la libreta (prueba). ¿Seguir?")) publicar(T.probarVolver, {});
+};
 $("b-mapa-modo").onclick = () => {
   mapaModo = mapaModo === "rectos" ? "real" : "rectos";
   localStorage.setItem("mapaModo", mapaModo); textoModoMapa(); pedirMapa();
