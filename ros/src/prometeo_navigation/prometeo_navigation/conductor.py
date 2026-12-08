@@ -21,6 +21,7 @@
 
 import math
 import traceback
+from collections import deque
 from dataclasses import dataclass, replace
 
 from prometeo_interfaces.action import Mover
@@ -52,6 +53,7 @@ RESULTADO = 'resultado'                  # dato: (id del pedido, Mover.Result.X)
 REINICIAR_DETECTOR = 'reiniciar_detector'
 PEDIR_MIRAR = 'mirar_alrededor'
 SALIDA_TOMADA = 'salida_tomada'          # dato: la salida
+SALIDA_CERRADA = 'salida_cerrada'        # dato: la salida que pidieron y es pared (no doblo)
 AVISAR_CALLEJON = 'callejon'             # dato: (x, y, orientacion) de la libreta
 AVISO = 'aviso'                          # dato: texto para el panel
 
@@ -84,7 +86,7 @@ class Conductor:
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
                  separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
                  espera_imu_s=0.0, anticipo_inicial=0.0, imu_congelada_s=0.0,
-                 imu_congelada_ruedas=0.0, espera_mirar_s=0.0):
+                 imu_congelada_ruedas=0.0, espera_mirar_s=0.0, salida_cerrada_cm=0.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
@@ -99,6 +101,10 @@ class Conductor:
         # Freno por pared cerca y nadie aviso un lugar (08/12): espera esto y sigue
         # avanzando sin ese freno en el tramo. 0 = espera para siempre (como antes)
         self.espera_mirar_s = espera_mirar_s
+        # Ya acomodado para doblar, el costado de la salida mide esto o menos: es pared, la
+        # salida no existe (la libreta estaba mal). No dobla (08/12). 0 = dobla igual
+        self.salida_cerrada_cm = salida_cerrada_cm
+        self._costados = deque(maxlen=5)   # (izquierda, derecha) de las ultimas lecturas
         self._mirando_desde = None     # hora en que freno por pared cerca (None = no)
         # Red de seguridad (paso_seguro): errores seguidos y cuando fue el ultimo
         self.calma_errores_s = 2.0
@@ -289,6 +295,7 @@ class Conductor:
                     que, e.ahora - self._pausa_desde, self.etapa)))
         e = replace(e, ahora=e.ahora - self._pausado_s)   # la hora sin las pausas
         self._lecturas = (e.frente, e.izquierda, e.derecha)
+        self._costados.append((e.izquierda, e.derecha))
         self._con_encoders = e.ruedas is not None
         self._medir_angulo(e)
         delta = self._medir_avance(e)
@@ -496,7 +503,29 @@ class Conductor:
 
     def _acomodado(self):
         frente, izquierda, derecha = self._lecturas
+        cerca = self._salida_es_pared(self._salida)
+        if cerca is not None:
+            # 08/12 17:32: la libreta (perdida) pidio una salida que era pared; el acomodo
+            # no encontro la abertura, se le acabo el tiempo y doblo contra la pared
+            self.salidas.append((SALIDA_CERRADA, self._salida))
+            self.salidas.append((PEDIR_MIRAR, None))
+            self._terminar(Mover.Result.TERMINADA,
+                           'la salida %s da pared a %.0f cm: no doblo, aviso a mapeo y pido '
+                           'mirar alrededor' % (self._salida, cerca))
+            return
         self._girar(self._base(), self._salida, izquierda=izquierda, derecha=derecha)
+
+    def _salida_es_pared(self, salida):
+        """La mediana del costado de la salida si es salida_cerrada_cm o menos (es
+        pared); None si esta abierta, si no se sabe o si no es izquierda/derecha."""
+        if self.salida_cerrada_cm <= 0 or salida not in (Lugar.IZQUIERDA, Lugar.DERECHA):
+            return None
+        i = 0 if salida == Lugar.IZQUIERDA else 1
+        valores = sorted(c[i] for c in self._costados if c[i] is not None)
+        if len(valores) < 3:
+            return None
+        cerca = valores[len(valores) // 2]
+        return cerca if cerca <= self.salida_cerrada_cm else None
 
     def _girar(self, base, salida, izquierda=None, derecha=None):
         objetivo = rumbo_objetivo(base, salida)

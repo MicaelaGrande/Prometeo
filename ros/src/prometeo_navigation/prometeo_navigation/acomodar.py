@@ -33,8 +33,11 @@
 #      frena (va despacio, el centrado del firmware esta apagado).
 #   3. VERIFICANDO: para girar en el lugar, el centro tiene que estar a mas que el
 #      radio de giro (+ margen) de CADA pared. Si un costado esta muy cerca:
-#   4. RECENTRANDO, como estacionando (no se puede mover de costado): gira
-#      angulo_recentrar hacia un lado, retrocede, se endereza, y vuelve a acomodarse.
+#   4. RECENTRANDO (no se puede mover de costado): gira angulo_recentrar HACIA EL LADO
+#      LIBRE, avanza, se endereza, y vuelve a acomodarse. Si adelante no hay lugar para
+#      eso, primero retrocede derecho. 08/12: antes giraba hacia la pared cercana y
+#      retrocedia (como estacionar): la trompa iba contra la pared roja (esquina 8: la
+#      derecha a 7 cm, giro a la derecha y el frente quedo a 4 cm).
 #   5. TERMINADO. Si algo no sale (tiempo, intentos), acepta donde quedo y deja un
 #      aviso para el panel: girar unos cm corrido no es grave, y el giro tiene su
 #      propia escalera. Aca nunca hay BLOQUEADA.
@@ -66,6 +69,10 @@ AJUSTE = 'ajuste'
 VERIFICANDO = 'verificando'
 ESPERANDO_QUIETO = 'esperando_quieto'   # llega rodando del pasillo: primero que pare
 RECENTRANDO = 'recentrando'
+# fases de RECENTRANDO
+ATRAS = 'atras'               # retrocede derecho para hacer lugar adelante
+ADELANTE = 'adelante'         # avanza inclinado hacia el lado libre
+MARGEN_RECENTRAR_CM = 3.0     # lugar extra adelante para la maniobra
 TERMINADO = 'terminado'
 
 # Lado de la puerta
@@ -163,13 +170,24 @@ def corrimiento_necesario(izquierda, derecha, p, geo, abierto_cm=math.inf):
 
 
 def maniobra_para_correrse(corrimiento, angulo):
-    """(giro rad, retroceso cm) para correrse de costado retrocediendo inclinado.
+    """(giro rad, avance cm) para correrse de costado avanzando inclinado.
 
-    Retrocediendo con el robot girado a la DERECHA, la cola va a la izquierda: el
-    robot se corre a la izquierda sin(angulo) cm por cada cm que retrocede.
+    Gira HACIA el lado al que se quiere correr (el lado libre, lejos de la pared
+    cercana) y avanza: se corre sin(angulo) cm por cada cm que avanza. + = izquierda.
     """
-    giro = -math.copysign(angulo, corrimiento)
+    giro = math.copysign(angulo, corrimiento)
     return giro, abs(corrimiento) / math.sin(angulo)
+
+
+def retroceso_antes_de_recentrar(frente, avance_cm, angulo, distancia_parar_cm):
+    """Cuanto retroceder derecho ANTES de la maniobra, para que avanzar avance_cm
+    inclinado no lo deje a menos de distancia_parar_cm (+ MARGEN_RECENTRAR_CM) del
+    frente. Sin eco adelante (inf) o sin dato (None, no se sabe: no retrocede a ciegas
+    mas de lo que va a avanzar): como mucho avance_cm."""
+    if frente is None:
+        return avance_cm * math.cos(angulo)
+    falta = avance_cm * math.cos(angulo) + distancia_parar_cm + MARGEN_RECENTRAR_CM - frente
+    return max(0.0, min(falta, avance_cm))
 
 
 def mediana(valores):
@@ -213,6 +231,8 @@ class Acomodar:
         self._despues_del_giro = None
         self._yendo_falta = None     # cuanto faltaba al empezar este tramo de YENDO (cm)
         self._quieto_ref = None      # (avanzado_cm, hora) desde que los encoders no cambian
+        self._fase = None            # RECENTRANDO: ATRAS o ADELANTE
+        self._avanzado_recentrar = 0.0
         if p.espera_quieto_max_s > 0:
             self._pasar(ESPERANDO_QUIETO, 0.0, ahora)
         else:
@@ -237,7 +257,7 @@ class Acomodar:
         etapa = {ESPERANDO_QUIETO: self._esperando_quieto, YENDO: self._yendo, MIRANDO: self._mirando,
                  BUSCANDO_BORDE: self._buscando_borde, TRAMO: self._tramo,
                  AJUSTE: self._ajuste, VERIFICANDO: self._verificando,
-                 RECENTRANDO: self._retrocediendo_inclinado}[self.etapa]
+                 RECENTRANDO: self._recentrando}[self.etapa]
         return etapa(frente, izquierda, derecha, avanzado_cm, ahora)
 
     # --- etapas ---------------------------------------------------------------------
@@ -368,29 +388,54 @@ class Acomodar:
         if self.recentrados >= self.p.max_recentrados:
             return self._terminar('quede cerca de una pared: giro igual')
         self.recentrados += 1
-        giro, self._retroceso_cm = maniobra_para_correrse(corrimiento, self.p.angulo_recentrar)
-        self._girar_a(normalizar_angulo(self.cardinal + giro), ahora,
-                      despues=self._empezar_retroceso, etapa=RECENTRANDO)
+        self._giro_recentrar, self._avance_cm = maniobra_para_correrse(
+            corrimiento, self.p.angulo_recentrar)
+        atras = retroceso_antes_de_recentrar(mediana(self._frentes), self._avance_cm,
+                                             self.p.angulo_recentrar, self.p.distancia_parar_cm)
+        if atras > 0:
+            self._atras_cm = atras
+            self._pasar(RECENTRANDO, avanzado_cm, ahora)
+            self._fase = ATRAS
+        else:
+            self._girar_hacia_lo_libre(avanzado_cm, ahora)
         return 0.0, 0.0
 
-    def _empezar_retroceso(self, avanzado_cm, ahora):
-        self._pasar(RECENTRANDO, avanzado_cm, ahora)
+    def _girar_hacia_lo_libre(self, avanzado_cm, ahora):
+        self._girar_a(normalizar_angulo(self.cardinal + self._giro_recentrar), ahora,
+                      despues=self._empezar_avance_inclinado, etapa=RECENTRANDO)
 
-    def _retrocediendo_inclinado(self, frente, izquierda, derecha, avanzado_cm, ahora):
-        if self._desde_cm - avanzado_cm >= self._retroceso_cm:
+    def _empezar_avance_inclinado(self, avanzado_cm, ahora):
+        self._pasar(RECENTRANDO, avanzado_cm, ahora)
+        self._fase = ADELANTE
+
+    def _recentrando(self, frente, izquierda, derecha, avanzado_cm, ahora):
+        movido = abs(avanzado_cm - self._desde_cm)
+        if self._fase == ATRAS:       # derecho para atras, a hacer lugar adelante
+            if movido >= self._atras_cm:
+                self._girar_hacia_lo_libre(avanzado_cm, ahora)
+                return 0.0, 0.0
+            if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=True):
+                self._girar_hacia_lo_libre(avanzado_cm, ahora)   # no puede mas: con lo que hay
+                return 0.0, 0.0
+            return -self.velocidad_min, 0.0
+        # ADELANTE, inclinado hacia lo libre. Corta si el frente llega a distancia_parar
+        llego = (frente is not None and math.isfinite(frente)
+                 and frente <= self.p.distancia_parar_cm)
+        if movido >= self._avance_cm or llego:
+            self._avanzado_recentrar = movido
             self._girar_a(self.cardinal, ahora, despues=self._despues_de_recentrar,
                           etapa=RECENTRANDO)
             return 0.0, 0.0
-        if self._aprender_velocidad(frente, avanzado_cm, ahora, atras=True):
+        if self._aprender_velocidad(frente, avanzado_cm, ahora):
             return self._trabado(avanzado_cm, ahora)
-        return -self.velocidad_min, 0.0
+        return self.velocidad_min, 0.0
 
     def _despues_de_recentrar(self, avanzado_cm, ahora):
-        # Retroceder lo corrio para atras: se vuelve a acomodar a lo largo
+        # Avanzar inclinado lo corrio para adelante: se vuelve a acomodar a lo largo
         if self.objetivo_frente is not None:
             self._pasar(YENDO, avanzado_cm, ahora)
         elif self.lado_puerta is not None:
-            self._ajuste_cm = self._retroceso_cm * math.cos(self.p.angulo_recentrar)
+            self._ajuste_cm = -self._avanzado_recentrar * math.cos(self.p.angulo_recentrar)
             self._pasar(AJUSTE, avanzado_cm, ahora)
         else:
             self._pasar(VERIFICANDO, avanzado_cm, ahora)

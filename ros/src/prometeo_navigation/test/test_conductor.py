@@ -593,3 +593,31 @@ def test_freno_por_cerca_y_llega_un_lugar_no_sigue_solo():
     correr(c, mundo, segundos=mundo.t + 4.0)
     assert c.etapa == ESPERANDO and mundo.x == frenado_en
     assert not avisos(c, 'nadie aviso un lugar')
+
+
+# ===== Salida que es pared: no dobla (08/12) =====
+
+def test_acomodado_con_la_salida_en_pared_no_dobla_y_avisa():
+    from prometeo_navigation.conductor import SALIDA_CERRADA
+    c = Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                  desvio_max_cardinal=G(20), salida_cerrada_cm=5.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.pedido = (7, Mover.Goal.IR_A_SALIDA, Lugar.DERECHA, '')
+    c._salida = Lugar.DERECHA
+    c._costados.extend([(40.0, 3.0)] * 5)     # pegado a la derecha
+    c._acomodado()
+    assert (SALIDA_CERRADA, Lugar.DERECHA) in c.salidas
+    assert any(tipo == PEDIR_MIRAR for tipo, _ in c.salidas)
+    assert (RESULTADO, (7, Mover.Result.TERMINADA)) in c.salidas
+    assert c.etapa == ESPERANDO and avisos(c, 'da pared')
+
+
+def test_acomodado_con_la_salida_abierta_dobla():
+    c = Conductor(GEO, PG, PA, PV, PC, GARRA, separacion_efectiva_cm=21.0,
+                  desvio_max_cardinal=G(20), salida_cerrada_cm=5.0)
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.pedido = (7, Mover.Goal.IR_A_SALIDA, Lugar.DERECHA, '')
+    c._salida = Lugar.DERECHA
+    c._costados.extend([(9.0, 80.0), (9.0, 4.0), (9.0, 85.0), (9.0, 13.0), (9.0, 82.0)])
+    c._acomodado()                    # una lectura suelta de 4 no la cierra; 13 no es pegado
+    assert c.etapa == GIRANDO

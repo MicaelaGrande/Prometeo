@@ -7,6 +7,7 @@ import math
 from prometeo_navigation.acomodar import (
     BUSCANDO_BORDE, IZQUIERDA, RECENTRANDO, TERMINADO, Acomodar, ParametrosAcomodo,
     avance_desde_el_otro_borde, corrimiento_necesario, costado_necesario,
+    retroceso_antes_de_recentrar,
     frente_minimo_para_girar, maniobra_para_correrse, objetivo_esquina, objetivo_puerta,
     tramo_desde_el_borde)
 from prometeo_navigation.giro import ParametrosGiro
@@ -138,8 +139,40 @@ def test_costado_abierto_no_cuenta_como_pared():
 
 
 def test_maniobra_para_correrse_a_la_izquierda():
-    giro, retroceso = maniobra_para_correrse(4, G(30))
-    assert giro < 0 and math.isclose(retroceso, 8)   # gira a la derecha y retrocede 8
+    # 08/12: gira hacia el lado libre (izquierda) y avanza, no hacia la pared
+    giro, avance = maniobra_para_correrse(4, G(30))
+    assert giro > 0 and math.isclose(avance, 8)      # gira a la izquierda y avanza 8
+
+
+def test_retrocede_antes_si_adelante_no_hay_lugar():
+    # avanzar 8 a 30 grados son ~6,9 hacia adelante; + parar 3 + margen 3 = 12,9
+    assert math.isclose(retroceso_antes_de_recentrar(6.0, 8.0, G(30), 3.0),
+                        8 * math.cos(G(30)) + 3 + 3 - 6)
+    assert retroceso_antes_de_recentrar(40.0, 8.0, G(30), 3.0) == 0.0
+    assert retroceso_antes_de_recentrar(1.0, 8.0, G(30), 3.0) == 8.0      # como mucho avance
+
+
+def test_pegado_a_la_izquierda_en_una_esquina_nunca_apunta_a_la_pared_roja():
+    # izquierda a 3 cm (roja), pared adelante cerca: retrocede derecho, gira a la
+    # DERECHA (lo libre), avanza y se endereza. Nunca gira hacia la izquierda ni se
+    # acerca al frente mas que distancia_parar
+    pasillo = Pasillo(y=10.0, pared_x=25.0)
+    a = acomodo(objetivo_frente=5.75)
+    t, rumbo_max, frente_min, atras_derecho = 0.0, 0.0, math.inf, False
+    while not a.termino() and t < 60.0:
+        orden = a.paso(pasillo.rumbo, pasillo.frente(), pasillo.izquierda(),
+                       pasillo.derecha(), pasillo.avanzado_cm, t)
+        if a.etapa == RECENTRANDO:
+            rumbo_max = max(rumbo_max, pasillo.rumbo)
+            frente_min = min(frente_min, pasillo.frente())
+            if orden[0] < 0 and abs(pasillo.rumbo) < G(3):
+                atras_derecho = True
+        pasillo.mover(*orden)
+        t += DT
+    assert a.etapa == TERMINADO
+    assert atras_derecho                    # primero hizo lugar adelante
+    assert rumbo_max <= G(3)                # nunca hacia la pared de la izquierda
+    assert frente_min >= 3.0 - 0.5
 
 
 # ===== Con pared adelante =====

@@ -120,6 +120,7 @@ class NodoMapeo(Node):
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(AvisoLugar, '/navegacion/lugar', self.al_llegar, 10)
         self.create_subscription(String, '/navegacion/salida_tomada', self.al_salir, 10)
+        self.create_subscription(String, '/navegacion/salida_cerrada', self.al_cerrar, 10)
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Empty, '/decision/explorar', self.al_pedir_explorar, 10)
         self.create_subscription(Empty, '/decision/retomar', self.al_retomar, 10)
@@ -175,6 +176,19 @@ class NodoMapeo(Node):
             return
         self.get_logger().info(
             f'Sale del {self.libreta.actual.numero} hacia el {camino.direccion}')
+        self.publicar()
+
+    def al_cerrar(self, mensaje):
+        """El mover no doblo: la salida que pedimos era pared. Se borra de la libreta."""
+        if not self.activo or self.orientacion is None or self.libreta.actual is None:
+            return
+        direccion = self.libreta.cerrar_salida(self.orientacion, mensaje.data)
+        if direccion is None:
+            self.get_logger().warning(f'Salida "{mensaje.data}" era pared, pero no la borro '
+                                      '(no la tenia o ya sabia a donde lleva)')
+            return
+        self.avisar(f'La salida {direccion} del {self.libreta.actual.numero} era pared: '
+                    'la borro de la libreta')
         self.publicar()
 
     def al_cambiar_modo(self, mensaje):

@@ -531,3 +531,32 @@ def test_al_anclar_la_llegada_se_corre_igual():
     libreta.anotar('bifurcacion', 1.53, -0.02, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
     libreta.corregir_llegada(-0.26, 0.02)
     assert libreta.llegada == pytest.approx((1.27, 0.0))
+
+
+def test_el_mismo_cruce_no_se_encadena():
+    # 17:28: sale del 1 girando al este, lo ve de nuevo a 18 cm (Sigo en el 1), sale
+    # adelante y la curva 2 de verdad, a 48 cm de la llegada, tiene que ser nueva
+    libreta = Libreta(margen_cruce_m=0.6)
+    uno, _ = libreta.anotar('bifurcacion', 1.29, 0.0, 0.0, ['izquierda', 'derecha'], 0.0)
+    libreta.tomar_salida(0.0, 'derecha', 3.7)
+    hoja, nuevo = libreta.anotar('bifurcacion', 1.45, -0.08, ESTE_RAD,
+                                 ['adelante', 'derecha'], 4.9)
+    assert hoja is uno and not nuevo
+    libreta.tomar_salida(ESTE_RAD, 'adelante', 5.6)
+    hoja, nuevo = libreta.anotar('curva', 1.45, -0.48, ESTE_RAD, ['derecha'], 6.9)
+    assert nuevo and hoja.numero == 2
+
+
+def test_cerrar_una_salida_pendiente_la_borra_y_el_aviso_siguiente_es_el_mismo():
+    libreta = Libreta()
+    uno, _ = libreta.anotar('bifurcacion', 1.0, 0.0, 0.0, ['izquierda', 'derecha'], 0.0)
+    assert libreta.cerrar_salida(0.0, 'derecha') == 'este'
+    assert 'este' not in {s.direccion for s in uno.salidas}
+    hoja, nuevo = libreta.anotar('curva', 1.02, 0.0, 0.0, ['izquierda'], 3.0)
+    assert hoja is uno and not nuevo and libreta.sigue_en_el_mismo
+
+
+def test_no_cierra_un_camino_que_ya_recorrio():
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 1.0, 0.0, 0.0, ['izquierda', 'derecha'], 0.0)
+    assert libreta.cerrar_salida(0.0, 'vuelta') is None      # el sur lleva a la largada

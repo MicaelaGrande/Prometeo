@@ -148,6 +148,11 @@
     # en bucle. Una pared de verdad se acerca de a poco: a 0,26 m/s, medio segundo antes estaba a ~33
     parar_venia_s: 0.5               # mira el frente de esto antes...
     parar_venia_cm: 45.0             # ...y tenia que ser como mucho esto. Si no, no frena por cerca
+    # 08/12: no doblar hacia la pared a la que quedo pegado. Ya acomodado, si el costado de la
+    # salida (mediana de 5 lecturas) mide esto o menos, no dobla: avisa a mapeo (la borra de la
+    # libreta) y pide mirar alrededor. Solo pegado: 5 y no 3 porque casi tocando, el ultrasonido
+    # a veces mide de mas. En las grabaciones del 08/12 no habria frenado ningun giro.
+    salida_cerrada_cm: 5.0           # 0 = dobla igual (como antes)
     espera_mirar_s: 2.0              # freno por cerca y nadie aviso un lugar en esto: sigue avanzando,
                                      #  sin este freno en el tramo (16:35 quedo esperando 34 s). 0 = espera siempre
     lecturas_ancho: 10               # para aprender el ancho: tantas lecturas seguidas...

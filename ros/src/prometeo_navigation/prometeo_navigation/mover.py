@@ -21,6 +21,7 @@
 #   odom_laberinto (Odometry): la posicion de laberinto (detector y mapeo)
 #   /navegacion/reiniciar_detector, /navegacion/mirar_alrededor (Empty)
 #   /navegacion/salida_tomada (String), /navegacion/lugar (CALLEJON si quedo trabado)
+#   /navegacion/salida_cerrada (String): la salida pedida era pared, no doblo (para mapeo)
 #   navegacion/aviso (String): avisos para el panel
 #   navegacion/estado_mover (String JSON {etapa, paso, angulo_con}): en que paso esta, para el panel
 #   feedback de la accion cada periodo_latido_s ("sigo vivo"), por si Decision lo usa.
@@ -55,7 +56,8 @@ from prometeo_navigation.acercar import Garra, ParametrosAcercar
 from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import ParametrosAvance
 from prometeo_navigation.conductor import (
-    AVISAR_CALLEJON, AVISO, PEDIR_MIRAR, REINICIAR_DETECTOR, RESULTADO, SALIDA_TOMADA,
+    AVISAR_CALLEJON, AVISO, PEDIR_MIRAR, REINICIAR_DETECTOR, RESULTADO, SALIDA_CERRADA,
+    SALIDA_TOMADA,
     Conductor, Entrada)
 from prometeo_navigation.conexion import AnguloTrasReinicio, VigiaConexion
 from prometeo_navigation.detector_lugares import orientacion_de
@@ -99,7 +101,8 @@ DECIMALES = (
     'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
     'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
     'ganancia_rumbo', 'giro_max_rumbo', 'centrado_grados_por_cm', 'centrado_max_grados',
-    'centrado_zona_muerta_cm', 'parar_avance_cm', 'parar_venia_cm', 'parar_venia_s', 'espera_mirar_s',
+    'centrado_zona_muerta_cm',
+    'parar_avance_cm', 'parar_venia_cm', 'parar_venia_s', 'espera_mirar_s', 'salida_cerrada_cm',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
@@ -148,6 +151,7 @@ class NodoMover(Node):
         self.pub_reiniciar = self.create_publisher(Empty, '/navegacion/reiniciar_detector', 10)
         self.pub_mirar = self.create_publisher(Empty, '/navegacion/mirar_alrededor', 10)
         self.pub_salida = self.create_publisher(String, '/navegacion/salida_tomada', 10)
+        self.pub_cerrada = self.create_publisher(String, '/navegacion/salida_cerrada', 10)
         self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
         self.pub_estado = self.create_publisher(String, 'navegacion/estado_mover', 10)
@@ -236,7 +240,8 @@ class NodoMover(Node):
                          anticipo_inicial=r(v['anticipo_giro_grados']),
                          imu_congelada_s=v['imu_congelada_s'],
                          imu_congelada_ruedas=v['imu_congelada_ruedas'],
-                         espera_mirar_s=v['espera_mirar_s'])
+                         espera_mirar_s=v['espera_mirar_s'],
+                         salida_cerrada_cm=v['salida_cerrada_cm'])
 
     # --- lo que llega -------------------------------------------------------------
 
@@ -358,6 +363,8 @@ class NodoMover(Node):
                 self.pub_mirar.publish(Empty())
             elif tipo == SALIDA_TOMADA:
                 self.pub_salida.publish(String(data=dato))
+            elif tipo == SALIDA_CERRADA:
+                self.pub_cerrada.publish(String(data=dato))
             elif tipo == AVISAR_CALLEJON:
                 lugar = Lugar()
                 lugar.tipo = Lugar.CALLEJON

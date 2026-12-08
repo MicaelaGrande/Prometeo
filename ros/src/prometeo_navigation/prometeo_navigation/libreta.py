@@ -188,6 +188,7 @@ class Libreta:
         self.margen_cruce_m = margen_cruce_m
         self.llegada = None         # (x, y) donde llego al lugar actual (mapeo la corrige al anclar)
         self.salio_derecho = False  # la ultima salida fue "adelante"
+        self._repetir_actual = False  # cerro una salida: el proximo aviso es este mismo lugar
         self.aviso = ''             # algo raro para el log de mapeo (mapeo lo vacia)
         # Cuando estuvo por ultima vez en cada lugar (numero -> orden de llegada). Lo usa
         # Exploracion para ir primero al lugar con pendientes visitado mas recientemente.
@@ -239,6 +240,13 @@ class Libreta:
         de_donde_vino = direccion_de_salida(orientacion, Mover.Goal.VUELTA)
 
         todas = set(direcciones) | {de_donde_vino}
+        # El mover no doblo (la salida era pared) y pidio mirar alrededor: el aviso que
+        # llega es el mismo lugar donde esta parado
+        if self._repetir_actual and self.actual is not None:
+            self._repetir_actual = False
+            self.sigue_en_el_mismo = True
+            self.reconocido_sin_dudas = False
+            return self.actual, False
         # 0. Recien salio por un camino conocido y sigue al lado del lugar: no llego.
         #    07/12: 1,3 s despues de salir del 7 (y a 13 cm) el detector lo volvio a
         #    avisar; "por el camino" dijo "llegue al 6", anclo 77 cm y el 6 de verdad
@@ -247,6 +255,7 @@ class Libreta:
                 x, y, direcciones, ahora_s):
             self.sigue_en_el_mismo = True
             self.reconocido_sin_dudas = False
+            self.llegada = None      # una sola vez por llegada (ver _el_mismo_cruce)
             return self.actual, False
         # 1. Por el camino: salio por una salida que ya recorrio y sabe a que lugar lleva.
         #    Llego ahi, aunque /odom se haya corrido mas que margen_m (hasta margen_camino_m)
@@ -280,6 +289,7 @@ class Libreta:
             and ahora_s - self.hora_salida < self.segundos_mismo_lugar)
         if self.sigue_en_el_mismo:
             self.reconocido_sin_dudas = False
+            self.llegada = None
             return hoja, False
         es_nuevo = hoja is None
         if es_nuevo:
@@ -293,6 +303,23 @@ class Libreta:
         self.visitas += 1
         self.ultima_visita[hoja.numero] = self.visitas
         return hoja, es_nuevo
+
+    def cerrar_salida(self, orientacion, salida):
+        """El mover llego a doblar por esa salida del lugar actual y era pared: no existe.
+
+        La borra (si todavia no sabia a donde lleva: un camino recorrido no se borra) y
+        el proximo aviso del detector se toma como este mismo lugar. Devuelve la
+        direccion borrada, o None si no borro nada.
+        """
+        if self.actual is None:
+            return None
+        direccion = direccion_de_salida(orientacion, salida)
+        for camino in self.actual.salidas:
+            if camino.direccion == direccion and camino.lleva_a is None:
+                self.actual.salidas.remove(camino)
+                self._repetir_actual = True
+                return direccion
+        return None
 
     def tomar_salida(self, orientacion, salida, ahora_s=None):
         """El robot sale del lugar actual por esa salida (izquierda, adelante...).
@@ -377,6 +404,9 @@ class Libreta:
         - y esta cerca de donde llego a ese lugar: margen_cruce_m si salio "adelante"
           (no se acomodo en el medio), margen_m si giro (ya estaba en el medio). Una
           curva de verdad a 44 cm del 1 (la del 2, saliendo con un giro) no entra.
+        Una sola vez por llegada: 08/12 17:28, el detector volvio a ver el 1 a 18 cm
+        ("Sigo en el 1", bien), siguio adelante y la curva 2 de verdad, a 48 cm de la
+        llegada, tambien quedo como el 1. Despues de un "Sigo en el" no se encadena.
         """
         if (self.margen_cruce_m <= 0 or self.actual is None or self.llegada is None
                 or self.saliendo_por is None or ahora_s is None or self.hora_salida is None
