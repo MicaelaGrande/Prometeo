@@ -464,10 +464,10 @@ class NodoMapeo(Node):
         return self.ahora() - self.segundos_desconectada
 
     def al_contar_desconexion(self, mensaje):
-        if mensaje.data > self.segundos_desconectada:
-            self.get_logger().info(
-                f'ESP32 desconectada {mensaje.data - self.segundos_desconectada:.1f} s: '
-                'no lo cuento en el tramo')
+        # Llega una vez por corte, cuando vuelve la ESP32 (el aviso al panel lo da el mover)
+        self.get_logger().info(
+            f'Resto {mensaje.data - self.segundos_desconectada:.1f} s del tramo '
+            f'(desconectada en total: {mensaje.data:.1f} s)')
         self.segundos_desconectada = mensaje.data
 
     def publicar(self):

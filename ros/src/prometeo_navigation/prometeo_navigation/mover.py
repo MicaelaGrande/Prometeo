@@ -152,7 +152,8 @@ class NodoMover(Node):
         # Segundos desconectada en total (conexion.py): Mapeo los resta de cada tramo
         self.pub_desconectada = self.create_publisher(
             Float64, '/navegacion/segundos_desconectada', guardado)
-        self.desconectada_publicada = 0.0
+        self.estaba_desconectada = False   # para avisar solo cuando cambia (08/12)
+        self.segundos_al_cortarse = 0.0
 
         grupo = ReentrantCallbackGroup()
         self.create_timer(1.0 / v['frecuencia_hz'], self.vuelta, callback_group=grupo)
@@ -312,9 +313,7 @@ class NodoMover(Node):
                           ruedas=self.fresco(self.ruedas), detecciones=detecciones,
                           ahora=ahora, dt=dt, frenado=self.frenado(ahora),
                           desconectada=self.vigia.mirar(ahora))
-        if self.vigia.segundos_desconectada != self.desconectada_publicada:
-            self.desconectada_publicada = self.vigia.segundos_desconectada
-            self.pub_desconectada.publish(Float64(data=self.desconectada_publicada))
+        self.avisar_si_cambio_la_conexion()
         with self.lock:
             avance, giro, error = self.conductor.paso_seguro(entrada)
             if error is not None:
@@ -366,6 +365,24 @@ class NodoMover(Node):
         self.conductor.salidas.clear()
 
     # --- la accion --------------------------------------------------------------------
+
+    def avisar_si_cambio_la_conexion(self):
+        """Un aviso al cortarse la ESP32 y otro al volver, no uno por vuelta (08/12: antes
+        publicaba el contador en cada vuelta y Mapeo llenaba el registro). Al volver
+        publica el total desconectada: Mapeo lo resta del tramo."""
+        ahora_desconectada = self.vigia.desconectada
+        if ahora_desconectada == self.estaba_desconectada:
+            return
+        self.estaba_desconectada = ahora_desconectada
+        if ahora_desconectada:
+            self.segundos_al_cortarse = self.vigia.segundos_desconectada
+            texto = 'ESP32 desconectada: freno y este tiempo no cuenta en el tramo'
+        else:
+            corte = self.vigia.segundos_desconectada - self.segundos_al_cortarse
+            texto = f'ESP32 volvio despues de {corte:.1f} s: no lo cuento en el tramo'
+            self.pub_desconectada.publish(Float64(data=self.vigia.segundos_desconectada))
+        self.get_logger().warning(texto)
+        self.pub_aviso.publish(String(data=texto))
 
     def atender(self, pedido):
         """Atiende un pedido de /mover hasta que el conductor contesta."""
