@@ -32,8 +32,11 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
   Más adelante la cámara tiene que reconocer el contenedor y acercarse (toca Decisión).
 - **Una salida queda PROBADA solo al llegar al lugar siguiente** (`_unir`). Si sale y no llega
   (el giro falla, o entra a buscar un cubo y vuelve), sigue PENDIENTE.
-- **La IMU solo se usa para girar** (regla del equipo): no para mantener el rumbo en recta ni
-  para la odometría.
+- **La IMU se usa para girar y, desde el 08/12, para mantener el rumbo en recta** (antes era
+  solo para girar). En recta corrige hacia el cardinal en proporción al desvío, con tope
+  (`avanzar.py`, `corregir_rumbo`; `ganancia_rumbo: 0` en `partida.yaml` lo apaga). Motivo:
+  prueba 08/12 13:33, salió de un giro 10° torcido, nadie lo corrigió y el ultrasonido leyó
+  en diagonal una salida que no existe. Sigue sin usarse para la odometría.
 - **Valores en `my_robot_bringup/config/partida.yaml`** (29/11): todo valor que se ajusta
   (tiempos, velocidades, distancias, umbrales) va ahí, con un comentario "lo usa: archivo".
   En el código no hay valores por defecto: si falta, el nodo no arranca y dice cuál. Las

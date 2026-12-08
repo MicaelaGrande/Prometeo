@@ -98,6 +98,7 @@ DECIMALES = (
     'frente_testigo_max_cm', 'tramo_testigo_cm', 'tolerancia_testigo', 'correccion_max_testigo_cm', 'ventana_atascado_s',
     'movimiento_minimo_cm', 'encoders_seguro_cm', 'despegue_avance_cm', 'costado_max_pasillo_cm',
     'salto_ancho_cm', 'frente_pegado_cm', 'segundos_pegado', 'segundos_frenado',
+    'ganancia_rumbo', 'giro_max_rumbo', 'giro_max_rumbo_con_firmware',
     # acercarse
     'velocidad_acercarse', 'velocidad_acercarse_min', 'velocidad_a_ciegas', 'ganancia_centrar',
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
@@ -210,7 +211,9 @@ class NodoMover(Node):
             v['salto_ancho_cm'], v['frente_pegado_cm'], v['segundos_pegado'],
             v['encoders_seguro_cm'], v['max_contradicciones'], rampa_s=v['rampa_avance_s'],
             lecturas_testigo=v['lecturas_mediana'],
-            correccion_max_testigo_cm=v['correccion_max_testigo_cm'])
+            correccion_max_testigo_cm=v['correccion_max_testigo_cm'],
+            ganancia_rumbo=v['ganancia_rumbo'], giro_max_rumbo=v['giro_max_rumbo'],
+            giro_max_rumbo_con_firmware=v['giro_max_rumbo_con_firmware'])
         acercar = ParametrosAcercar(
             v['velocidad_acercarse'], v['velocidad_acercarse_min'], v['velocidad_a_ciegas'],
             v['ganancia_centrar'], v['giro_max_acercarse'], r(v['angulo_max_avanzando_grados']),

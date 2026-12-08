@@ -11,7 +11,11 @@
 #   - Si el firmware NO esta centrando (le falta una pared o un costado mide mas que
 #     pared_max_firmware_cm), centra el mover con los ultrasonidos (SeguidorDePared):
 #     sigue la pared que queda, o el medio si las dos estan lejos. Con dos paredes
-#     cerca no toca nada: centra el firmware y no se pisan. (La IMU no se usa en recta.)
+#     cerca no toca nada: centra el firmware y no se pisan.
+#   - Rumbo con la IMU (08/12, corregir_rumbo): con la IMU lista, suma un giro
+#     proporcional a lo que se desvio del cardinal, con tope. Con las dos paredes cerca
+#     el tope es menor que el GIRO_PEDIDO_MAX del firmware, para que su centrado siga.
+#     ganancia_rumbo = 0 lo apaga. Sin IMU (perdida, calibrando) no corrige: como antes.
 #   - Cuanto avanzo (Distancia): encoders, con el frente como testigo si hay pared
 #     adelante; sin encoders, tiempo x velocidad. Avisa si no coinciden.
 #   - Llega a distancia_parar sin que el detector aviso un lugar: frena y pide al
@@ -72,6 +76,13 @@ class ParametrosAvance:
     # de 142 a 87 (dos ecos) y la posicion salto 55 cm: el mapeo creyo estar en otro lugar.
     lecturas_testigo: int = 1                  # el frente del testigo es la mediana de esto
     correccion_max_testigo_cm: float = math.inf  # una correccion mas grande es ruido: no corrige
+    # Rumbo con la IMU (08/12): 13:33 salio de un giro 10 grados torcido y nadie lo corrigio
+    # en todo el pasillo; el sensor izquierdo leyo en diagonal y vio una salida que no existe.
+    ganancia_rumbo: float = 0.0                # rad/s por grado de desvio del cardinal. 0 = apagado
+    giro_max_rumbo: float = 0.0                # rad/s: tope de la correccion
+    # rad/s: tope con las dos paredes cerca. Menor que GIRO_PEDIDO_MAX del firmware (0.05):
+    # mas que eso le apaga el centrado
+    giro_max_rumbo_con_firmware: float = 0.0
 
 
 class AnchoAprendido:
@@ -129,6 +140,22 @@ def velocidad_de_avance(frente, ancho, p):
         return p.velocidad
     fraccion = (frente - p.distancia_parar_cm) / (frenar_desde - p.distancia_parar_cm)
     return max(p.velocidad_min, p.velocidad * fraccion)
+
+
+def corregir_rumbo(rumbo_imu, cardinal, izquierda, derecha, p):
+    """Giro (rad/s, + izquierda) para volver al cardinal con la IMU.
+
+    Proporcional: cuanto mas desviado, mas fuerte (10 grados con 0.02 -> 0.2 rad/s),
+    con tope. Lo mide en cada paso, asi que se adapta solo y llega a 0 al enderezarse.
+    rumbo_imu None (sin IMU lista) o ganancia 0: no corrige.
+    """
+    if rumbo_imu is None or p.ganancia_rumbo <= 0:
+        return 0.0
+    desvio = math.degrees(math.atan2(math.sin(cardinal - rumbo_imu),
+                                     math.cos(cardinal - rumbo_imu)))   # + = ir a la izquierda
+    tope = (p.giro_max_rumbo_con_firmware if firmware_centrando(izquierda, derecha, p)
+            else p.giro_max_rumbo)
+    return max(-tope, min(tope, p.ganancia_rumbo * desvio))
 
 
 def hay_pared(lectura):
@@ -332,12 +359,17 @@ class Avanzar:
         self._avanzado_al_liberar = 0.0            # avanzado_cm al terminar la ultima liberacion
         self._etapa_antes_sin_sensores = AVANZANDO  # a que etapa vuelve al volver los sensores
         self._rampa_desde = None                   # hora en que arranco (None = esta parado)
+        self._rumbo_imu = None                     # el angulo de la IMU de este paso (o None)
 
-    def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False):
+    def paso(self, angulo, frente, izquierda, derecha, encoders_cm, ahora, dt, frenado=False,
+             rumbo_imu=None):
         """(avance m/s, giro rad/s). encoders_cm: lo que midieron desde el paso
         anterior (None si no llegan). dt: segundos desde el paso anterior.
-        frenado: la placa dice que freno los motores (el atascado no cuenta)."""
+        frenado: la placa dice que freno los motores (el atascado no cuenta).
+        rumbo_imu: el angulo SOLO si viene de la IMU lista (rad); None si no: sin
+        IMU no se corrige el rumbo (los encoders patinan)."""
         self._frenado = frenado
+        self._rumbo_imu = rumbo_imu
         mandado_cm = self._orden[0] * dt * 100
         self._con_encoders = encoders_cm is not None
         delta = self.distancia.paso(encoders_cm, mandado_cm, frente)
@@ -386,7 +418,9 @@ class Avanzar:
         if self.intentos and self.avanzado_cm - self._avanzado_al_liberar > 2 * self.p.despegue_cm:
             self.intentos = 0                      # ya paso por donde se trababa
         giro = self.seguidor.giro(izquierda, derecha, self.objetivo_costado, ahora)
-        return avance, giro
+        giro += corregir_rumbo(self._rumbo_imu, self.cardinal, izquierda, derecha, self.p)
+        tope = max(self.p.giro_max_seguir, self.p.giro_max_rumbo)
+        return avance, max(-tope, min(tope, giro))
 
     def _con_rampa(self, avance, ahora):
         """Arranque suave: sale a velocidad_min y sube parejo hasta velocidad en rampa_s.

@@ -3,11 +3,13 @@
 
 import math
 
+import pytest
+
 from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import (
     ACOMODANDO, CALLEJON, ESPERANDO, LIBERANDO, MIRAR_ALREDEDOR, SIN_SENSORES,
     AnchoAprendido, Atascado, Avanzar, Distancia, ParametrosAvance, SeguidorDePared,
-    firmware_centrando, velocidad_de_avance)
+    corregir_rumbo, firmware_centrando, velocidad_de_avance)
 from prometeo_navigation.giro import ParametrosGiro
 from prometeo_navigation.maniobras import Geometria
 
@@ -517,3 +519,60 @@ def test_rampa_arranca_despacio_y_sube_hasta_la_velocidad():
 def test_sin_rampa_sale_directo():
     a = avanzar(parametros(velocidad=0.25, velocidad_min=0.15))
     assert math.isclose(a.paso(0.0, math.inf, 13.0, 13.0, 0.0, 0.0, DT)[0], 0.25)
+
+
+# ===== Rumbo con la IMU (08/12) =====
+
+RUMBO = dict(ganancia_rumbo=0.02, giro_max_rumbo=0.3, giro_max_rumbo_con_firmware=0.04)
+
+
+def test_rumbo_corrige_en_proporcion_al_desvio():
+    p = parametros(**RUMBO)
+    # torcido a la derecha (rumbo negativo): gira a la izquierda (+), el doble con el doble
+    assert corregir_rumbo(G(-5), 0.0, INF, INF, p) == pytest.approx(0.1)
+    assert corregir_rumbo(G(-10), 0.0, INF, INF, p) == pytest.approx(0.2)
+    assert corregir_rumbo(G(10), 0.0, INF, INF, p) == pytest.approx(-0.2)
+
+
+def test_rumbo_muy_torcido_corrige_con_tope():
+    assert corregir_rumbo(G(-20), 0.0, INF, INF, parametros(**RUMBO)) == pytest.approx(0.3)
+
+
+def test_rumbo_cruzando_180_va_por_el_camino_corto():
+    # mira al oeste (180) y la IMU marca -175: esta 5 grados a la izquierda, gira a la derecha
+    assert corregir_rumbo(G(-175), G(180), INF, INF, parametros(**RUMBO)) == pytest.approx(-0.1)
+
+
+def test_rumbo_sin_imu_o_apagado_no_corrige():
+    assert corregir_rumbo(None, 0.0, INF, INF, parametros(**RUMBO)) == 0.0
+    apagado = parametros(**dict(RUMBO, ganancia_rumbo=0.0))
+    assert corregir_rumbo(G(-10), 0.0, INF, INF, apagado) == 0.0
+
+
+def test_rumbo_con_el_firmware_centrando_no_le_apaga_el_centrado():
+    # dos paredes cerca: el firmware centra y se apaga si le piden mas de 0.05 rad/s
+    giro = corregir_rumbo(G(-20), 0.0, 13.0, 13.0, parametros(**RUMBO))
+    assert giro == pytest.approx(0.04)
+
+
+def correr_con_imu(a, pista, segundos, con_imu=True):
+    t = 0.0
+    while t < segundos and a.etapa != ESPERANDO:
+        orden = a.paso(pista.rumbo, pista.frente(), pista.izquierda(), pista.derecha(),
+                       pista.leer_encoders(), t, DT,
+                       rumbo_imu=pista.rumbo if con_imu else None)
+        pista.mover(*orden)
+        t += DT
+
+
+def test_sale_torcido_de_un_giro_y_se_endereza_con_la_imu():
+    # 13:33: salio del 6 diez grados torcido y siguio asi todo el pasillo
+    pista = Pista(rumbo=G(-10), pared_izq=None, pared_der=None)
+    correr_con_imu(avanzar(parametros(**RUMBO)), pista, 3.0)
+    assert abs(math.degrees(pista.rumbo)) < 1
+
+
+def test_sin_imu_sigue_como_antes():
+    pista = Pista(rumbo=G(-10), pared_izq=None, pared_der=None)
+    correr_con_imu(avanzar(parametros(**RUMBO)), pista, 3.0, con_imu=False)
+    assert math.degrees(pista.rumbo) == pytest.approx(-10)
