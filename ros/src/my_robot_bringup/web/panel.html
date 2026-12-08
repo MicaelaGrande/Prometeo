@@ -323,6 +323,7 @@
 
   <!-- ===================== Mapa ===================== -->
   <div class="card z-mapa"><h2>Mapa de la libreta <span class="espacio"></span>
+      <button class="boton-chico" id="b-mapa-modo" title="Cambia solo el dibujo: ángulos rectos o las coordenadas reales de la libreta (con el rastro)">Ángulos rectos</button>
       <span class="nota" style="text-transform:none;letter-spacing:0">— probada · - - pendiente · ▲ robot</span></h2>
     <svg id="mapa"></svg>
     <div class="renglon" id="mapa-info">—</div>
@@ -369,7 +370,7 @@ const T = {
   modo: P + "/modo", modoActual: P + "/modo_actual", estadoSel: P + "/estado_selector",
   manual: P + "/cmd_vel_manual", orden: P + "/orden_enviada",
   seguridad: P + "/seguridad_habilitada", liberar: P + "/motores/liberar", reiniciar: P + "/reiniciar",
-  distancias: P + "/distancias", odom: P + "/odom", aviso: P + "/navegacion/aviso", estadoMover: P + "/navegacion/estado_mover", libreta: P + "/mapeo/libreta",
+  distancias: P + "/distancias", odom: P + "/odom_laberinto", aviso: P + "/navegacion/aviso", estadoMover: P + "/navegacion/estado_mover", libreta: P + "/mapeo/libreta",
   estadoMot: P + "/estado_motores", ruedas: P + "/velocidad_ruedas", frenoObst: P + "/freno_emergencia",
   velocidad: P + "/velocidad",
   imu: P + "/imu/angulo", joy: P + "/joy", brazo: P + "/brazo/cmd", camara: P + "/camara/cmd",
@@ -1108,6 +1109,50 @@ const DIR = { norte: [1, 0], oeste: [0, 1], sur: [-1, 0], este: [0, -1] };
 let mapaPendiente = false;
 function pedirMapa() { if (!mapaPendiente) { mapaPendiente = true; requestAnimationFrame(dibujarMapa); } }
 new ResizeObserver(pedirMapa).observe($("mapa"));
+// Modo del dibujo (08/12). "rectos": el laberinto es de angulos rectos, pero cada lugar se
+// anota donde el detector lo nota (25-50 cm antes del centro del cruce) y salen diagonales.
+// Solo en el DIBUJO: cada lugar va corrido desde el anterior SOLO en la direccion de la
+// salida que lleva a el (los metros que midio en esa direccion), y lo que no encaja se dibuja
+// en L. La libreta y mapeo no cambian. "real": las coordenadas como las guarda la libreta,
+// con el rastro de la odometria.
+let mapaModo = localStorage.getItem("mapaModo") === "real" ? "real" : "rectos";
+function textoModoMapa() { $("b-mapa-modo").textContent = mapaModo === "rectos" ? "Ángulos rectos" : "Real"; }
+$("b-mapa-modo").onclick = () => {
+  mapaModo = mapaModo === "rectos" ? "real" : "rectos";
+  localStorage.setItem("mapaModo", mapaModo); textoModoMapa(); pedirMapa();
+};
+textoModoMapa();
+const TRAMO_MIN_M = 0.15;   // un tramo mas corto que esto se dibuja con este largo
+// Donde dibujar cada lugar en modo rectos: recorre los caminos conocidos desde la largada
+function posicionesRectas(lugares, porNumero) {
+  const pos = new Map();
+  if (!lugares.length) return pos;
+  const inicio = porNumero.get(0) || lugares[0];
+  pos.set(inicio.numero, { x: inicio.x, y: inicio.y });
+  const cola = [inicio];
+  while (cola.length) {
+    const l = cola.shift(), p = pos.get(l.numero);
+    for (const s of l.salidas || []) {
+      const destino = s.lleva_a != null ? porNumero.get(s.lleva_a) : null, v = DIR[s.direccion];
+      if (!destino || !v || pos.has(destino.numero)) continue;
+      let d = (destino.x - l.x) * v[0] + (destino.y - l.y) * v[1];   // metros en esa direccion
+      if (d < TRAMO_MIN_M) d = Math.max(TRAMO_MIN_M, Math.hypot(destino.x - l.x, destino.y - l.y));
+      pos.set(destino.numero, { x: p.x + v[0] * d, y: p.y + v[1] * d });
+      cola.push(destino);
+    }
+  }
+  for (const l of lugares) if (!pos.has(l.numero)) pos.set(l.numero, { x: l.x, y: l.y });   // sin camino conocido
+  return pos;
+}
+// Los puntos de una linea de A a B que sale en la direccion v: recta si B esta en esa
+// direccion; si no, en L (o en escalon si B queda para atras). Siempre en angulos rectos.
+function tramoRecto(a, b, v) {
+  const proy = (b.x - a.x) * v[0] + (b.y - a.y) * v[1];
+  if (proy >= 0.1) return [a, { x: a.x + v[0] * proy, y: a.y + v[1] * proy }, b];
+  const c1 = { x: a.x + v[0] * TRAMO_MIN_M, y: a.y + v[1] * TRAMO_MIN_M };
+  const w = { x: b.x - c1.x, y: b.y - c1.y }, wv = w.x * v[0] + w.y * v[1];
+  return [a, c1, { x: c1.x + w.x - v[0] * wv, y: c1.y + w.y - v[1] * wv }, b];
+}
 function dibujarMapa() {
   mapaPendiente = false;
   const svg = $("mapa"); svg.innerHTML = "";
@@ -1116,8 +1161,15 @@ function dibujarMapa() {
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const lib = R.libreta, lugares = (lib && lib.lugares) || [];
   const porNumero = new Map(lugares.map(l => [l.numero, l]));
-  const pts = lugares.map(l => [l.x, l.y]).concat(rastro.map(r => [r.x, r.y]));
-  if (R.pose) pts.push([R.pose.x, R.pose.y]);
+  const rectos = mapaModo === "rectos";
+  const pos = rectos ? posicionesRectas(lugares, porNumero) : new Map(lugares.map(l => [l.numero, { x: l.x, y: l.y }]));
+  const P = l => pos.get(l.numero);
+  // El robot: en rectos, junto al lugar donde esta (con la misma correccion que ese lugar)
+  let robot = R.pose ? { x: R.pose.x, y: R.pose.y } : null;
+  const actual = lib ? porNumero.get(lib.actual) : null;
+  if (robot && rectos && actual) robot = { x: P(actual).x + R.pose.x - actual.x, y: P(actual).y + R.pose.y - actual.y };
+  const pts = lugares.map(l => [P(l).x, P(l).y]).concat(rectos ? [] : rastro.map(r => [r.x, r.y]));
+  if (robot) pts.push([robot.x, robot.y]);
   if (!pts.length) pts.push([0, 0]);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const MARGEN_M = 0.4;
@@ -1126,52 +1178,62 @@ function dibujarMapa() {
   const esc = Math.min(W / (maxY - minY), H / (maxX - minX), 400);
   const mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
   const S = (x, y) => [W / 2 - (y - my) * esc, H / 2 - (x - mx) * esc];   // norte arriba, oeste a la izquierda
+  const linea = puntos => puntos.map(p => S(p.x, p.y).join(",")).join(" ");
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
   const g = el("g", { stroke: css("--line"), "stroke-width": 1 }, svg);   // grilla cada 0,5 m
   for (let x = Math.ceil(minX * 2) / 2; x <= maxX; x += 0.5) { const [a, b] = S(x, minY), [c, d] = S(x, maxY); el("line", { x1: a, y1: b, x2: c, y2: d }, g); }
   for (let y = Math.ceil(minY * 2) / 2; y <= maxY; y += 0.5) { const [a, b] = S(minX, y), [c, d] = S(maxX, y); el("line", { x1: a, y1: b, x2: c, y2: d }, g); }
-  if (rastro.length > 1) el("polyline", { points: rastro.map(r => S(r.x, r.y).join(",")).join(" "), fill: "none",
+  if (!rectos && rastro.length > 1) el("polyline", { points: linea(rastro), fill: "none",
     stroke: css("--warn"), "stroke-width": 2, "stroke-opacity": .5 }, svg);
   for (const l of lugares) {
     for (const s of l.salidas || []) {
-      const [a, b] = S(l.x, l.y);
       const destino = s.lleva_a != null ? porNumero.get(s.lleva_a) : null;
-      let c, d;
-      if (destino) [c, d] = S(destino.x, destino.y);
-      else { const v = DIR[s.direccion] || [0, 0]; [c, d] = S(l.x + v[0] * 0.25, l.y + v[1] * 0.25); }
+      const v = DIR[s.direccion] || [0, 0], a = P(l);
+      const puntos = destino ? (rectos ? tramoRecto(a, P(destino), v) : [a, P(destino)])
+                             : [a, { x: a.x + v[0] * 0.25, y: a.y + v[1] * 0.25 }];
       const pendiente = s.estado !== "probada";
-      el("line", { x1: a, y1: b, x2: c, y2: d, stroke: css(pendiente ? "--pendiente" : "--probada"), "stroke-width": 4,
-        "stroke-linecap": "round", "stroke-dasharray": pendiente ? "8 6" : "none" }, svg);
+      el("polyline", { points: linea(puntos), fill: "none", stroke: css(pendiente ? "--pendiente" : "--probada"), "stroke-width": 4,
+        "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-dasharray": pendiente ? "8 6" : "none" }, svg);
       if (pendiente && !destino) {
-        const t = el("text", { x: c + (c > a ? 6 : c < a ? -6 : 0), y: d + (d < b ? -6 : d > b ? 14 : 4),
-          "text-anchor": c > a ? "start" : c < a ? "end" : "middle", "font-size": 11, fill: css("--pendiente") }, svg);
+        const [a0, b0] = S(a.x, a.y), [c, d] = S(puntos[1].x, puntos[1].y);
+        const t = el("text", { x: c + (c > a0 ? 6 : c < a0 ? -6 : 0), y: d + (d < b0 ? -6 : d > b0 ? 14 : 4),
+          "text-anchor": c > a0 ? "start" : c < a0 ? "end" : "middle", "font-size": 11, fill: css("--pendiente") }, svg);
         t.textContent = "pendiente";
       }
     }
   }
   const camino = ((lib && lib.camino) || []).map(n => porNumero.get(n)).filter(Boolean);
-  if (camino.length > 1) el("polyline", { points: camino.map(l => S(l.x, l.y).join(",")).join(" "), fill: "none",
-    stroke: css("--camino"), "stroke-width": 9, "stroke-opacity": .5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  if (camino.length > 1) {
+    let puntos = [P(camino[0])];
+    for (let i = 1; i < camino.length; i++) {
+      const de = camino[i - 1], a = camino[i];
+      const s = rectos && (de.salidas || []).find(s => s.lleva_a === a.numero && DIR[s.direccion]);
+      puntos = puntos.concat(s ? tramoRecto(P(de), P(a), DIR[s.direccion]).slice(1) : [P(a)]);
+    }
+    el("polyline", { points: linea(puntos), fill: "none", stroke: css("--camino"), "stroke-width": 9,
+      "stroke-opacity": .5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
   for (const l of lugares) {
-    const [a, b] = S(l.x, l.y);
-    const actual = lib.actual === l.numero, largada = l.tipo === "largada";
-    el("circle", { cx: a, cy: b, r: actual ? 13 : 10, fill: css("--card"),
-      stroke: actual ? css("--accent") : largada ? css("--ok") : css("--text"), "stroke-width": actual || largada ? 3 : 2 }, svg);
+    const [a, b] = S(P(l).x, P(l).y);
+    const esActual = lib.actual === l.numero, largada = l.tipo === "largada";
+    el("circle", { cx: a, cy: b, r: esActual ? 13 : 10, fill: css("--card"),
+      stroke: esActual ? css("--accent") : largada ? css("--ok") : css("--text"), "stroke-width": esActual || largada ? 3 : 2 }, svg);
     const t = el("text", { x: a, y: b + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: css("--text") }, svg);
     t.textContent = l.numero;
     const t2 = el("text", { x: a + 15, y: b - 10, "font-size": 11, fill: css("--muted") }, svg);
     t2.textContent = l.tipo || "";
   }
-  if (R.pose) {
-    const [a, b] = S(R.pose.x, R.pose.y);
+  if (robot) {
+    const [a, b] = S(robot.x, robot.y);
     el("polygon", { points: "0,-12 8,9 -8,9", fill: css("--warn"), stroke: css("--text"), "stroke-width": 1.2,
       transform: `translate(${a},${b}) rotate(${-R.pose.yaw * 180 / Math.PI})` }, svg);
   }
   const pend = lugares.flatMap(l => (l.salidas || []).filter(s => s.estado !== "probada" && s.lleva_a == null).map(s => `lugar ${l.numero} (${s.direccion})`));
   $("mapa-info").textContent = lib
     ? `${lugares.length} lugares (con la largada) · salidas pendientes: ${pend.length}${pend.length ? " · " + pend.join(", ") : ""}` +
-      (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero).join(" → ")}` : "")
+      (camino.length > 1 ? ` · camino de vuelta: ${camino.map(l => l.numero).join(" → ")}` : "") +
+      (rectos ? " · dibujo en ángulos rectos (los datos de la libreta no cambian)" : "")
     : "Todavía no llega la libreta (Mapeo arranca al pasar a automático). Se dibuja el rastro de la odometría.";
 }
 
