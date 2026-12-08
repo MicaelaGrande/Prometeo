@@ -32,7 +32,9 @@
     # otra vez la salida de la largada: anoto el mismo cruce como un 4 nuevo. Un aviso a menos de
     # esto de donde llego, con salidas que ese lugar ya tiene, es el mismo cruce. Si salio girando
     # (ya estaba en el medio) el limite es margen_m (0.3): la curva 2 de verdad esta a 44 cm del 1.
-    margen_cruce_m: 0.6              # 0 = apagado (como antes)
+    # APAGADA 08/12 18:30: en las 3 largadas de las 18:17-18:26 tomo la curva del oeste del 1
+    # (el 4) como "Sigo en el 1" y el 4 nunca aparecio; a las 17:28 se comio la curva 2.
+    margen_cruce_m: 0.0              # 0 = apagado (como antes). Antes 0.6
 
 
     # --- El nodo mover (lo usa: mover.py) ----------------------------------------
