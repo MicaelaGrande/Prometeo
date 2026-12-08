@@ -170,7 +170,8 @@ class Libreta:
     norte", asi el primer lugar queda unido a la largada como cualquier otro tramo.
     """
 
-    def __init__(self, margen_m=0.30, segundos_mismo_lugar=8.0, margen_camino_m=1.0):
+    def __init__(self, margen_m=0.30, segundos_mismo_lugar=8.0, margen_camino_m=1.0,
+                 margen_cruce_m=0.0):
         # Cuanto se puede equivocar /odom: dos avisos a menos de esto pueden ser el
         # mismo lugar. Se ajusta probando (el robot real patina al girar).
         self.margen_m = margen_m
@@ -181,6 +182,12 @@ class Libreta:
         # Si sale por una salida que ya sabe a donde lleva, el lugar al que llega es ese,
         # aunque la posicion este corrida hasta esto (ver anotar).
         self.margen_camino_m = margen_camino_m
+        # Si sale de un lugar "adelante" (sin girar, sin acomodarse en el medio), todavia
+        # puede estar dentro del cruce hasta esto: un aviso ahi con salidas que ese lugar
+        # ya tiene es el mismo cruce visto de nuevo (ver _el_mismo_cruce). 0 = apagado
+        self.margen_cruce_m = margen_cruce_m
+        self.llegada = None         # (x, y) donde llego al lugar actual (mapeo la corrige al anclar)
+        self.salio_derecho = False  # la ultima salida fue "adelante"
         self.aviso = ''             # algo raro para el log de mapeo (mapeo lo vacia)
         # Cuando estuvo por ultima vez en cada lugar (numero -> orden de llegada). Lo usa
         # Exploracion para ir primero al lugar con pendientes visitado mas recientemente.
@@ -236,7 +243,8 @@ class Libreta:
         #    07/12: 1,3 s despues de salir del 7 (y a 13 cm) el detector lo volvio a
         #    avisar; "por el camino" dijo "llegue al 6", anclo 77 cm y el 6 de verdad
         #    quedo anotado como un 9 nuevo. Ese tramo habia tardado ~5 s.
-        if self._todavia_no_pudo_llegar(x, y, ahora_s):
+        if self._todavia_no_pudo_llegar(x, y, ahora_s) or self._el_mismo_cruce(
+                x, y, direcciones, ahora_s):
             self.sigue_en_el_mismo = True
             self.reconocido_sin_dudas = False
             return self.actual, False
@@ -281,6 +289,7 @@ class Libreta:
             self.lugares.append(hoja)
         self._unir(hoja, de_donde_vino, ahora_s)
         self.actual = hoja
+        self.llegada = (x, y)
         self.visitas += 1
         self.ultima_visita[hoja.numero] = self.visitas
         return hoja, es_nuevo
@@ -294,6 +303,7 @@ class Libreta:
         if self.actual is None:
             return None
         direccion = direccion_de_salida(orientacion, salida)
+        self.salio_derecho = salida == AvisoLugar.ADELANTE
         for camino in self.actual.salidas:
             if camino.direccion == direccion:
                 self.saliendo_por = camino
@@ -355,6 +365,32 @@ class Libreta:
         pronto = ahora_s - self.hora_salida < FRACCION_TRAMO_MINIMA * camino.segundos
         cerca = math.hypot(self.actual.x - x, self.actual.y - y) <= self.margen_m
         return pronto and cerca
+
+    def _el_mismo_cruce(self, x, y, direcciones, ahora_s):
+        """True si el aviso es el mismo cruce que esta dejando, visto de nuevo.
+
+        08/12 17:03: volvio al 1 y el detector lo noto al entrar al cruce (antes del
+        medio). Salio "adelante" (sin girar ni acomodarse), a 45 cm el detector vio otra
+        vez la salida de la largada y anoto un 4 nuevo: el mismo cruce. Igual al salir de
+        una curva girando: el 6 a 18 cm del 5. Pasa si, antes de segundos_mismo_lugar:
+        - las salidas que ve (sin contar por donde vino) son salidas del lugar que deja;
+        - y esta cerca de donde llego a ese lugar: margen_cruce_m si salio "adelante"
+          (no se acomodo en el medio), margen_m si giro (ya estaba en el medio). Una
+          curva de verdad a 44 cm del 1 (la del 2, saliendo con un giro) no entra.
+        """
+        if (self.margen_cruce_m <= 0 or self.actual is None or self.llegada is None
+                or self.saliendo_por is None or ahora_s is None or self.hora_salida is None
+                or ahora_s - self.hora_salida >= self.segundos_mismo_lugar):
+            return False
+        if not set(direcciones) <= {s.direccion for s in self.actual.salidas}:
+            return False
+        maximo = self.margen_cruce_m if self.salio_derecho else self.margen_m
+        return math.hypot(x - self.llegada[0], y - self.llegada[1]) <= maximo
+
+    def corregir_llegada(self, dx, dy):
+        """Mapeo anclo la posicion (la corrio dx, dy): la llegada se corre igual."""
+        if self.llegada is not None:
+            self.llegada = (self.llegada[0] + dx, self.llegada[1] + dy)
 
     def _por_el_camino(self, x, y, direcciones, de_donde_vino):
         """El lugar al que lleva la salida que esta recorriendo, si ya lo sabe.

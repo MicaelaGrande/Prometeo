@@ -99,7 +99,10 @@ class NodoMapeo(Node):
         # Salto maximo al anclar (partida.yaml, anclar_max_cm; 0 = sin limite)
         self.anclar_max_m = self.declare_parameter('anclar_max_cm', 30.0).value / 100
         self.pose_ahora = None    # la ultima de odom_laberinto (para anclar)
-        self.libreta = Libreta(margen_m, margen_camino_m=margen_camino_m)
+        # 08/12: el mismo cruce visto de nuevo al salir "adelante" (ver libreta._el_mismo_cruce)
+        margen_cruce_m = self.declare_parameter('margen_cruce_m', 0.6).value
+        self.libreta = Libreta(margen_m, margen_camino_m=margen_camino_m,
+                               margen_cruce_m=margen_cruce_m)
         self.orientacion = None   # la del ultimo aviso
         self.activo = False       # solo trabaja en automatico (la llave arranca en MANUAL)
         self.hora_inicio = None   # cuando arranco la ronda en automatico (para la largada)
@@ -381,6 +384,7 @@ class NodoMapeo(Node):
         mensaje.pose.pose.position.y = self.pose_ahora.position.y + dy
         mensaje.pose.pose.orientation = self.pose_ahora.orientation
         self.pub_posicion.publish(mensaje)
+        self.libreta.corregir_llegada(dx, dy)
         self.get_logger().info(
             f'Anclo en el {hoja.numero}: corrijo la posicion {dx * 100:+.0f}, {dy * 100:+.0f} cm')
 

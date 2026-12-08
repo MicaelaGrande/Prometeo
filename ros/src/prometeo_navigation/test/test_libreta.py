@@ -473,3 +473,61 @@ def test_sin_limite_ancla_como_antes():
     hoja = SimpleNamespace(x=3.22, y=1.04)
     dx, dy = correccion_de_ancla(hoja, 3.93, 1.65, 0.0)
     assert dx == pytest.approx(-0.71) and dy == pytest.approx(-0.61)
+
+
+# ===== El mismo cruce visto de nuevo al salir (08/12 17:03) =====
+OESTE_RAD, ESTE_RAD = math.pi / 2, -math.pi / 2
+
+
+def test_sale_adelante_y_ve_el_mismo_cruce_a_45_cm_no_es_nuevo():
+    # volvio al 1 mirando al oeste, salio adelante y a 45 cm vio otra vez la largada
+    libreta = Libreta(margen_cruce_m=0.6)
+    uno, _ = libreta.anotar('bifurcacion', 1.27, 0.0, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
+    libreta.tomar_salida(OESTE_RAD, 'adelante', 0.3)
+    hoja, nuevo = libreta.anotar('bifurcacion', 1.27, 0.45, OESTE_RAD,
+                                 ['izquierda', 'adelante'], 2.2)
+    assert hoja is uno and not nuevo and libreta.sigue_en_el_mismo
+    assert len(libreta.lugares) == 1
+
+
+def test_una_curva_de_verdad_a_44_cm_saliendo_con_un_giro_es_nueva():
+    # el 2 de verdad: sale del 1 girando a la derecha (este), curva a 44 cm
+    libreta = Libreta(margen_cruce_m=0.6)
+    libreta.anotar('bifurcacion', 1.27, 0.0, 0.0, ['izquierda', 'derecha'], 0.0)
+    libreta.tomar_salida(0.0, 'derecha', 3.0)
+    hoja, nuevo = libreta.anotar('curva', 1.44, -0.41, ESTE_RAD, ['derecha'], 5.5)
+    assert nuevo and hoja.numero == 2
+
+
+def test_sale_girando_de_una_curva_y_la_ve_de_nuevo_a_18_cm_no_es_nuevo():
+    # 17:03:31: el 6 a 18 cm del 5 (curva: oeste -> norte)
+    libreta = Libreta(margen_cruce_m=0.6)
+    cinco, _ = libreta.anotar('curva', 1.27, 0.86, OESTE_RAD, ['derecha'], 0.0)
+    libreta.tomar_salida(OESTE_RAD, 'derecha', 4.0)
+    hoja, nuevo = libreta.anotar('bifurcacion', 1.31, 1.04, 0.0, ['adelante', 'derecha'], 5.1)
+    assert hoja is cinco and not nuevo
+
+
+def test_el_mismo_cruce_con_una_salida_que_no_tenia_es_nuevo():
+    # 16:38: salio del 1 adelante (oeste) y a 40 cm una curva al norte: el 1 no tiene norte
+    libreta = Libreta(margen_cruce_m=0.6)
+    libreta.anotar('bifurcacion', 1.45, 0.27, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
+    libreta.tomar_salida(OESTE_RAD, 'adelante', 0.3)
+    _, nuevo = libreta.anotar('curva', 1.45, 0.67, OESTE_RAD, ['derecha'], 1.8)
+    assert nuevo
+
+
+def test_el_mismo_cruce_apagado_como_antes():
+    libreta = Libreta()
+    libreta.anotar('bifurcacion', 1.27, 0.0, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
+    libreta.tomar_salida(OESTE_RAD, 'adelante', 0.3)
+    _, nuevo = libreta.anotar('bifurcacion', 1.27, 0.45, OESTE_RAD, ['izquierda', 'adelante'], 2.2)
+    assert nuevo
+
+
+def test_al_anclar_la_llegada_se_corre_igual():
+    # llego al 1 en (1.53, -0.02), mapeo anclo -26, +2: la posicion paso a (1.27, 0.00)
+    libreta = Libreta(margen_cruce_m=0.6)
+    libreta.anotar('bifurcacion', 1.53, -0.02, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
+    libreta.corregir_llegada(-0.26, 0.02)
+    assert libreta.llegada == pytest.approx((1.27, 0.0))

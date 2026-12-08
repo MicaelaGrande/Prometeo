@@ -28,6 +28,11 @@
     # anclajes buenos de ese dia fueron de 10-25 cm. Un salto mas grande: lo reconoce
     # igual pero no mueve la posicion (y avisa en el panel).
     anclar_max_cm: 30.0              # 0 = sin limite (como antes)
+    # 08/12 17:03: salio del 1 "adelante" (sin acomodarse en el medio) y a 45 cm el detector vio
+    # otra vez la salida de la largada: anoto el mismo cruce como un 4 nuevo. Un aviso a menos de
+    # esto de donde llego, con salidas que ese lugar ya tiene, es el mismo cruce. Si salio girando
+    # (ya estaba en el medio) el limite es margen_m (0.3): la curva 2 de verdad esta a 44 cm del 1.
+    margen_cruce_m: 0.6              # 0 = apagado (como antes)
 
 
     # --- El nodo mover (lo usa: mover.py) ----------------------------------------
@@ -121,9 +126,12 @@
     # pasillo y gira en proporcion a lo que le falta. 15:32 (del 12 al 11) se torcio 26 grados
     # y cruzo el pasillo de pared a pared: el firmware solo no lo corrigio. Si pide girar mas
     # de 0,05 rad/s el firmware deja de centrar (centrado.c); derecho y al medio vuelve a centrar.
-    ganancia_rumbo: 0.02             # rad/s por grado que le falta (10 grados -> 0.2). 0 = APAGADO
-                                     #  (vuelve el seguidor de pared de antes)
-    giro_max_rumbo: 0.3              # rad/s: tope del giro
+    # 08/12 17:02: avanzando, el firmware casi no hace el giro pedido: pidiendo 0.3 gira de verdad
+    # +0.02 rad/s, y pidiendo 0 se va -0.04 (a la derecha). Con 0.3 de tope pedia el maximo y
+    # seguia torcido (curva 10, callejon 3: se fue contra la pared derecha). Se pide mas fuerte.
+    ganancia_rumbo: 0.05             # rad/s por grado que le falta (10 grados -> 0.5). 0 = APAGADO
+                                     #  (vuelve el seguidor de pared de antes). Antes 0.02
+    giro_max_rumbo: 0.7              # rad/s: tope del giro (antes 0.3)
     centrado_grados_por_cm: 0.8      # grados hacia el medio por cm corrido (10 cm -> 8 grados)
     centrado_max_grados: 12.0        # nunca apunta mas que esto fuera del cardinal (simulado: con 8
                                      #  tardaba ~9 s en centrar 20 cm; con 12, ~6 s y sin pasarse)
