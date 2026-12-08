@@ -65,11 +65,11 @@ MIN_COLOR_FILL = 0.05
 # A box this close (pixels) to the image edge holds a cut arrow
 BORDER_MARGIN = 2
 
-# Deposit tray (class 'caja'), 30 x 30 cm in the regulations
-BOX_SIZE = 0.30  # m
-# Height of its front face, where the colors are painted (assumed
-# 2026-12-06, to be measured on the real tray)
-BOX_HEIGHT = 0.10  # m
+# Deposit tray (class 'caja'), measured on the real one (2026-12-08). The
+# colors are painted on its front face: blue 11.5, green 11, red 11.5 cm
+BOX_WIDTH = 0.34  # m, the front face
+BOX_DEPTH = 0.093  # m, front to back
+BOX_HEIGHT = 0.095  # m, the front face
 # The colors are looked for in the bottom strip of the box this many times
 # as tall as the face, so a slightly taller face still fits
 BOX_FACE_MARGIN = 1.2
@@ -397,20 +397,20 @@ def part_position(contour, camera, away, depth):
     return foot + away * depth / 2
 
 
-def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE,
+def box_from_yolo(yolo, masks, camera, shape, depth=BOX_DEPTH,
                   height=BOX_HEIGHT):
     """Return the whole tray and one detection per colored part seen.
 
     [] if the tray YOLO found does not reach the floor.
     - Whole tray (color ''): the bottom edge of the box is where the tray
-      touches the floor; its center is size / 2 further from the camera.
+      touches the floor; its center is depth / 2 further from the camera.
       polygon is that front edge.
     - Each part (BOX_ORDER colors): the biggest blob of that color in the
       front face of the tray, the bottom strip of the box as tall as the
       face (height), not enlarged (so a floor zone around or behind the
       tray is left out). The colors are painted on the front face of the tray, standing
       up: the bottom edge of the blob is where that part of the face
-      touches the floor, and the cube is dropped size / 2 behind it, in the
+      touches the floor, and the cube is dropped depth / 2 behind it, in the
       middle of the tray behind its color (part_position).
       A color too small or missing is left out.
     Measuring the colors, and not cutting the box in thirds, keeps each
@@ -431,7 +431,7 @@ def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE,
     rectangle = np.array([[[x1, y1]], [[x2, y1]], [[x2, y2]], [[x1, y2]]],
                          dtype=np.int32)
     tray = Detection(
-        kind=BOX, color='', position=front + away * size / 2,
+        kind=BOX, color='', position=front + away * depth / 2,
         polygon=[tuple(map(float, p)) for p in edge]
         if all(p is not None for p in edge) else [],
         confidence=yolo.confidence, partial=partial, contour=rectangle)
@@ -452,7 +452,7 @@ def box_from_yolo(yolo, masks, camera, shape, size=BOX_SIZE,
         if moments['m00'] <= 0:
             continue
         u = moments['m10'] / moments['m00']
-        point = part_position(contour, camera, away, size)
+        point = part_position(contour, camera, away, depth)
         if point is None:
             continue
         parts.append(Detection(

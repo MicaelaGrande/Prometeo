@@ -125,7 +125,7 @@ class VisionNode(Node):
         self.declare_parameter('min_area.zone', config.min_area_zone)
         tray = TrayConfig()
         self.declare_parameter('tray.enabled', True)
-        self.declare_parameter('tray.width', tray.width)
+        self.declare_parameter('tray.depth', tray.depth)
         self.declare_parameter('tray.height', tray.height)
         self.declare_parameter('tray.min_area', tray.min_area)
         self.declare_parameter('tray.max_gap', tray.max_gap)
@@ -180,7 +180,7 @@ class VisionNode(Node):
 
     def _tray_config(self):
         return TrayConfig(
-            width=self._param('tray.width'),
+            depth=self._param('tray.depth'),
             height=self._param('tray.height'),
             min_area=self._param('tray.min_area'),
             max_gap=self._param('tray.max_gap'),
@@ -199,7 +199,7 @@ class VisionNode(Node):
         box = find_tray(masks, camera, config)
         if box is None:
             return [], masks
-        return (box_from_yolo(box, masks, camera, shape, config.width,
+        return (box_from_yolo(box, masks, camera, shape, config.depth,
                               config.height),
                 blank_box(masks, box.box))
 

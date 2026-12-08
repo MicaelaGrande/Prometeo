@@ -15,7 +15,7 @@ NO_GO_COLOR = 'red'
 # RGB (0-1) of the whole deposit tray, which has no color of its own
 BOX_RGB = (1.0, 0.85, 0.0)
 BOX_PART_MARKER_SIZE = 0.05  # m, sphere where a cube is dropped
-BOX_SIZE_MARKER = 0.30  # m, the tray drawn in RViz
+BOX_MARKER = (0.093, 0.34)  # m, (depth, width) of the tray drawn in RViz
 
 
 def detection_rgb(detection, colors):
@@ -133,7 +133,7 @@ def make_markers(detections, frame_id, stamp, cube_size, colors):
             if d.color:   # a part: where that cube is dropped
                 m.scale.x = m.scale.y = m.scale.z = BOX_PART_MARKER_SIZE
             else:         # the whole tray, flat on the floor
-                m.scale.x = m.scale.y = BOX_SIZE_MARKER
+                m.scale.x, m.scale.y = BOX_MARKER
                 m.scale.z = 0.01
         elif d.kind == CUBE:
             m = _marker(d.kind, i, Marker.CUBE, frame_id, stamp, rgb)

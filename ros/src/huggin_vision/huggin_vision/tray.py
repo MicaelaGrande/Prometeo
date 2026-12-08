@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import cv2
 from huggin_vision.detections import BOX
 from huggin_vision.yolo_detect import (
-    BOX_HEIGHT, BOX_ORDER, BOX_SIZE, expected_height, YoloBox)
+    BOX_DEPTH, BOX_HEIGHT, BOX_ORDER, expected_height, YoloBox)
 
 # Confidence of a tray seen with its three colors, and with only two
 THREE_COLORS_CONFIDENCE = 0.9
@@ -37,8 +37,8 @@ TWO_COLORS_CONFIDENCE = 0.6
 class TrayConfig:
     """Size of the tray and how strict the search is."""
 
-    width: float = BOX_SIZE  # m, the three panels together
-    height: float = BOX_HEIGHT  # m, of the panels
+    depth: float = BOX_DEPTH  # m, front to back (where the cube is dropped)
+    height: float = BOX_HEIGHT  # m, of the front face
     min_area: int = 300  # pixels, smaller blobs are not panels
     # Gap allowed between two panels, as a fraction of the panel height
     max_gap: float = 0.3
