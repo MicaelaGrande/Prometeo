@@ -87,10 +87,12 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.15           # m/s por el pasillo (04/12: 0.30 arrancaba muy fuerte; con 0.25 las
-                                     #  ruedas llegaban a 0.46: el firmware se pasa)
-    velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
-                                     #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme)
+    velocidad_avance: 0.25           # m/s por el pasillo. 08/12, ESP nueva: va a lo pedido (0.28 -> 0.28
+                                     #  reales), la vieja iba ~1.8x (0.15 -> 0.27). Con 0.15 iba lento y
+                                     #  a los tirones. (04/12, ESP vieja: con 0.25 las ruedas llegaban a 0.46)
+    velocidad_avance_min: 0.25       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
+                                     #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme).
+                                     #  08/12: igual que velocidad_avance, como estaba con la ESP vieja
     rampa_avance_s: 1.0              # arranca a velocidad_avance_min y llega a velocidad_avance en esto
     frenar_sin_ancho_cm: 60.0        # sin ancho aprendido, empieza a frenar con el frente a esto (04/12: era 40)
                                      #  (con ancho aprendido frena desde un ancho de pasillo)
