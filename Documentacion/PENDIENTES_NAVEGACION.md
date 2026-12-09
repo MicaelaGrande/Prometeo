@@ -18,18 +18,53 @@ Cada cambio de la lista pasa a "Probado" con la fecha y la grabación.
 | Base: prueba de las 17:28 | `8d98569` | Mapea bien casi siempre. A veces pierde la bifurcación pegada al 4 |
 | Botón "Volver (prueba)" en el panel (PROVISORIO) | `7f15733` | Anda: la vuelta sigue el camino de la libreta mientras el mapa está bien |
 | Regla del mismo cruce apagada (`margen_cruce_m: 0`) | `2d95a0b` | Bien: el 4 vuelve a aparecer (antes lo tomaba como "Sigo en el 1") |
+| Velocidad de avance 0.15 → **0.12** (0,22 m/s reales) | (este commit) | 09/12 ~19:30: mapeó 15 lugares, solo 5 "Sigo en el N" (antes 29-60), frena a 16-20 cm. Errores que quedan: ver abajo |
 
 Grabación 18:51 del 08/12: mapeó bien los 8 lugares. La vuelta se trabó en el 6
 (tenía que doblar al costado desde una puerta, ver C y F abajo).
 
-### Pruebas sin código (antes de cambiar nada)
+Largada del 09/12 ~19:30 con 0.12 (sin grabación: el grabador se cortó; log en
+`~/Documentos/Robotica/grabar/jetson_0912/panel.log`):
+- **6:** volviendo del 7 (mirando al oeste, con el oeste pendiente adelante) el detector
+  avisó "curva a la izquierda": **el frente dijo pared donde no había**. Como era curva,
+  Decisión mandó la izquierda sin preguntarle a mapeo.
+- **10:** llegando desde el 6 avisó "izquierda y adelante": **el frente dijo abierto donde
+  hay pared**. Quedó anotado un oeste pendiente que no existe.
+- **1:** volviendo del 2 (mirando al oeste) avisó también la derecha: **el costado derecho
+  dijo abierto** donde hay pared (norte falso).
+- **Vuelta:** se apretó Volver entre el 14 y el 11. La media vuelta ignora los avisos y
+  justo ignoró el 11; después vio una bifurcación que no reconoció, la anotó como **lugar
+  NUEVO 16** (a 28 cm del 11) y como no estaba conectada: "AYUDA: no sé volver". Es el E.
 
-- [ ] **Ruedas:** `ros2 run my_robot_bringup medir_avance.py` (4 vueltas de 1 m, comparar
-      con la cinta). Repetir con `-p velocidad:=0.15` y `0.25`: ¿el error es fijo?
-- [ ] **Giros:** `ros2 run my_robot_bringup medir_giro.py`. ¿Vuelve al mismo lugar?
-- [ ] **Ultrasonidos fantasma:** `ros2 run my_robot_bringup medir_fantasmas.py` con el robot
-      quieto: "centrado", "pegado" (costado a ~15 cm) y "tapados" (costados tapados).
-      Si con los costados tapados no hay fantasmas, es el rebote del TRIG compartido.
+### Pruebas sin código (09/12, hechas)
+
+- [x] **Ruedas** (`medir_avance.py`, cinta). El robot va **~1,8 veces lo pedido** y el
+      error de los encoders **depende de la velocidad**:
+
+      | Pedida | Real | Encoders cuentan de menos | Sigue de largo al frenar |
+      |---|---|---|---|
+      | 0,10 | 0,17 | 1 % | ~5-9 cm |
+      | 0,12 | 0,22 | 3 % | ~9 cm |
+      | 0,15 | 0,28 | 8 % | ~14 cm |
+      | 0,20 | 0,36 | 7 % | ~18 cm |
+      | 0,25 | 0,45 | 9 % | ~21 cm |
+
+      Sigue de largo lo que recorre en ~medio segundo. La nota vieja "con menos de 0,15 no
+      se mueve" (02/12) era del firmware anterior. Grabación: `grabacion_184546.txt` (0,25).
+- [x] **Giros** (`medir_giro.py`, 90°). **Gira a ~1,8 rad/s (~100°/s) pidas lo que pidas**
+      (probado de 0,3 a 1,1): pedir menos no lo hace más lento. Se pasa 16-29°, lo que ya
+      compensa el anticipo aprendido de `giro.py` (25° al empezar): **no hay nada que cambiar**.
+      Las ruedas no sirven para medir giros (patinan): se usa la IMU. Grabación:
+      `grabacion_190018.txt`.
+- [x] **Ultrasonidos fantasma** (`medir_fantasmas.py`, robot quieto). Con los costados
+      tapados: 0 fantasmas. Pegado a una pared (3-4 cm): casi nada. Con costados a 23-30 cm:
+      **el frente puede quedar clavado en la distancia del costado** ("ultrasonicos2": 30 fijo
+      un minuto, igual que el costado derecho, con la pared de adelante más lejos). Eso no lo
+      saca ningún filtro de lecturas: ver el cambio 3. Grabación: `grabacion_153154.txt`.
+- [ ] **Pared por cámara** (`pared_camara.py`, PROVISORIO, sin commitear): busca la línea
+      piso-pared en el centro de la imagen y la pasa a cm con una tabla (calibrar a 20, 40,
+      60 y 100 cm con la cinta, servo de la cámara en 90°). Probado solo con imágenes
+      inventadas. Esperando que ande la cámara (ver "Para otros equipos").
 
 ### Pendiente (en este orden, uno por prueba)
 
@@ -40,22 +75,34 @@ Grabación 18:51 del 08/12: mapeó bien los 8 lugares. La vuelta se trabó en el
 2. **Que el frente no corrija la posición del mapa** (`correccion_max_testigo_cm: 0.0`).
    `avanzar.py:309-315` le cree al frente: movió la posición 48-104 cm por largada.
    Depende de la prueba de las ruedas.
-3. **Filtrar el frente:** una caída brusca recién vale si la confirma la lectura
-   siguiente, y el frente no puede bajar más rápido de lo que avanzan las ruedas.
-   Depende de la prueba de fantasmas.
-4. **A: el ancho de la puerta con las ruedas, no con el frente** (`lugares.py:289-294`) y
+3. **El frente controlado por los encoders:** mientras avanza, si las ruedas dicen que
+   avanzó X cm, el frente tiene que haber bajado ~X. Si no bajó (clavado en la distancia de
+   un costado) o bajó de golpe mucho más (fantasma), esa lectura no vale. Es lo contrario
+   de hoy (`avanzar.py:309-315`: el frente corrige a los encoders). Quieto no sirve: para
+   eso, la cámara.
+4. **Corregir los encoders con un factor** (`escala_encoders`, falta el código). A 0,12:
+   **1,03**. Si se cambia la velocidad, medirlo de nuevo a esa velocidad.
+5. **Frenado aprendido al avanzar y retroceder** (como el anticipo del giro): cada vez que
+   frena, medir con los encoders cuánto siguió de largo y cortar eso antes la próxima vez.
+   Hoy es fijo: `frenado_acomodo_cm: 10` (acomodo) y `parar_avance_cm: 20` (con el frente).
+   Necesita el 4.
+6. **A: el ancho de la puerta con las ruedas, no con el frente** (`lugares.py:289-294`) y
    3 lecturas para la esquina (`lugares.py:306-309`). Es lo que fundió el 1 con el 4.
-5. **B: después de girar, volver a detectar recién cuando avanzó de verdad** (~15 cm con
+7. **B: después de girar, volver a detectar recién cuando avanzó de verdad** (~15 cm con
    las ruedas; si no hay ruedas, por tiempo). Una primera lectura ya abierta se compara
    contra el ancho del pasillo (no se pierde el lugar pegado). Probar antes con las
    grabaciones: cuántos "Sigo en el N" desaparecen y que no se pierda ningún lugar.
-6. **C: el lugar como zona con centro** (donde se abrió el costado + medio pasillo − 10 cm
+8. **C: el lugar como zona con centro** (donde se abrió el costado + medio pasillo − 10 cm
    del sensor). El acomodo de las puertas vuelve a ese centro con las ruedas, no con el
    frente (`conductor.py:478`).
-7. **E: la vuelta termina en el lugar 0**, avanzando la distancia del tramo 1→0 con las
+9. **E: la vuelta termina en el lugar 0**, avanzando la distancia del tramo 1→0 con las
    ruedas (no 5.9 s de reloj). Contesta "llegué" a Decisión y no hace nada más (sin la
    media vuelta provisoria). Volviendo no anota lugares nuevos. Si después Decisión pide
    explorar, mapeo da primero la media vuelta. La línea verde del panel llega al 0.
+10. **Velocidad variable:** rápido (~0,15-0,18 pedido) en los tramos largos (frente lejos,
+   costados parejos) y 0,12 cuando algo empieza a cambiar (primer salto de un costado, o
+   frente cerca). Volviendo, con el largo de cada tramo de la libreta: rápido y frenar
+   ~30 cm antes del lugar esperado. Necesita el 3 (frente confiable).
 
 ### Decidido no hacer
 
@@ -71,14 +118,23 @@ Grabación 18:51 del 08/12: mapeó bien los 8 lugares. La vuelta se trabó en el
   (`sensores.c:104`, commit `6bd4e88`): disparan juntos y el frente escucha el rebote de
   los costados. Con un TRIG aparte para el frente vuelven las dos fases (costados, y el
   frente 60 ms después).
+- **Firmware (09/12):** no sigue las velocidades que se le piden. Avanzando va ~1,8 veces
+  lo pedido, y girando va siempre a ~1,8 rad/s aunque se pida 0,3. Navegación lo compensa
+  (velocidad 0,12 y anticipo del giro), pero si arreglan el control hay que volver a medir.
+  El 09/12 a las ~19:01 la ESP del robot se reinició (o la reiniciaron): un minuto sin datos.
 - **Firmware:** el rumbo con IMU de Natasha (`e338128`, rama `feature/firmware/rumbo-imu`,
   apagado) corregiría que el robot vaya torcido. Si lo activan: `ganancia_rumbo: 0`.
   Antes de flashear, guardar el binario que anda.
 - **Decisión (Natasha):** si llega el mismo lugar enseguida, no hacer nada (segunda
   protección, además del arreglo B). Hoy al volver con cubo pide soltar ahí mismo, sin
   acercarse al contenedor con visión.
-- **Visión:** más adelante, avisar "pared cerca adelante" como tercera opinión para el
-  frente.
+- **Visión / cámara (09/12):** la ESP32-CAM nueva (MAC `94:B5:55:F7:14:10`; la vieja se
+  quemó) tiene un firmware anterior al 4/12 (sin servo, el LED late cada 1 s). Se conecta un
+  momento al router `prometeo` (192.168.4.3) y se va: no contesta ni ping ni `/stream`. Hay
+  que grabarle el firmware de `firmware/esp32_cam` de la rama actual. La MAC de
+  `panel.launch.py:82` es la de la placa quemada (no molesta: `buscar_camara.py:106` no la
+  chequea). Con la cámara andando y fija en 90°, calibrar `pared_camara.py`. Si visión
+  publica algún día la distancia a la pared de adelante, usar la de ellos y borrar el nuestro.
 
 ---
 

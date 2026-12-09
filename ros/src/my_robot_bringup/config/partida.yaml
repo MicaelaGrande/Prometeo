@@ -108,12 +108,16 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_avance: 0.15           # m/s por el pasillo. 08/12 13:24, firmware con LAZO_KFF 50 (antes 10):
-                                     #  0.25 pedido -> 0.42 reales y choco en un callejon. Con 0.15 se espera
-                                     #  ~0.25 real. (Con la config anterior iba a lo pedido; la ESP vieja ~1.8x)
-    velocidad_avance_min: 0.15       # m/s al frenar cerca de una pared (y al retroceder si se atasca)
-                                     #  (robot real 02/12: con menos de 0.15 no se mueve; 0.20 firme).
-                                     #  Igual que velocidad_avance
+    velocidad_avance: 0.12           # m/s por el pasillo (antes 0.15). Firmware con LAZO_KFF 50 va ~1.8x lo
+                                     #  pedido. Medido 09/12 con medir_avance (cinta), pedida -> real / error
+                                     #  de encoders / sigue de largo al frenar:
+                                     #    0.10 -> 0.17 / 1 % / ~5-9 cm      0.12 -> 0.22 / 3 % / ~9 cm
+                                     #    0.15 -> 0.28 / 8 % / ~14 cm       0.20 -> 0.36 / 7 % / ~18 cm
+                                     #    0.25 -> 0.45 / 9 % / ~21 cm
+                                     #  0.12: frena en poco y los encoders casi no se equivocan.
+    velocidad_avance_min: 0.12       # m/s al frenar cerca de una pared (y al retroceder si se atasca).
+                                     #  Igual que velocidad_avance. (La nota del 02/12 "con menos de 0.15 no
+                                     #  se mueve" era del firmware anterior: el 09/12 a 0.10 avanza bien.)
     rampa_avance_s: 1.0              # arranca a velocidad_avance_min y llega a velocidad_avance en esto
     frenar_sin_ancho_cm: 60.0        # sin ancho aprendido, empieza a frenar con el frente a esto (04/12: era 40)
                                      #  (con ancho aprendido frena desde un ancho de pasillo)
