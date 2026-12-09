@@ -5,6 +5,83 @@ Primero leer "Decisiones tomadas": explican por qué el código está como está
 
 ---
 
+## Pruebas en el robot desde el 08/12: probado y pendiente  ← EMPEZAR ACÁ
+
+Rama de trabajo: `prueba/desde-8d98569` (la prueba de las 17:28 del 08/12, que anduvo
+mejor). Regla: **un cambio por prueba, y se commitea recién cuando se probó en el robot**.
+Cada cambio de la lista pasa a "Probado" con la fecha y la grabación.
+
+### Probado
+
+| Qué | Commit | Resultado |
+|---|---|---|
+| Base: prueba de las 17:28 | `8d98569` | Mapea bien casi siempre. A veces pierde la bifurcación pegada al 4 |
+| Botón "Volver (prueba)" en el panel (PROVISORIO) | `7f15733` | Anda: la vuelta sigue el camino de la libreta mientras el mapa está bien |
+| Regla del mismo cruce apagada (`margen_cruce_m: 0`) | `2d95a0b` | Bien: el 4 vuelve a aparecer (antes lo tomaba como "Sigo en el 1") |
+
+Grabación 18:51 del 08/12: mapeó bien los 8 lugares. La vuelta se trabó en el 6
+(tenía que doblar al costado desde una puerta, ver C y F abajo).
+
+### Pruebas sin código (antes de cambiar nada)
+
+- [ ] **Ruedas:** `ros2 run my_robot_bringup medir_avance.py` (4 vueltas de 1 m, comparar
+      con la cinta). Repetir con `-p velocidad:=0.15` y `0.25`: ¿el error es fijo?
+- [ ] **Giros:** `ros2 run my_robot_bringup medir_giro.py`. ¿Vuelve al mismo lugar?
+- [ ] **Ultrasonidos fantasma:** `ros2 run my_robot_bringup medir_fantasmas.py` con el robot
+      quieto: "centrado", "pegado" (costado a ~15 cm) y "tapados" (costados tapados).
+      Si con los costados tapados no hay fantasmas, es el rebote del TRIG compartido.
+
+### Pendiente (en este orden, uno por prueba)
+
+1. **No girar hacia una pared y salir del bucle** (sin pedir ayuda). Si la salida pedida
+   es pared: buscar la abertura con el sensor de ese costado (hasta 30 cm, en
+   partida.yaml). Si no aparece, o se repite el mismo lugar 3 veces sin avanzar, salir
+   por la abertura que más lo acerque a la largada. Reusa `_salida_es_pared` de `2a8160b`.
+2. **Que el frente no corrija la posición del mapa** (`correccion_max_testigo_cm: 0.0`).
+   `avanzar.py:309-315` le cree al frente: movió la posición 48-104 cm por largada.
+   Depende de la prueba de las ruedas.
+3. **Filtrar el frente:** una caída brusca recién vale si la confirma la lectura
+   siguiente, y el frente no puede bajar más rápido de lo que avanzan las ruedas.
+   Depende de la prueba de fantasmas.
+4. **A: el ancho de la puerta con las ruedas, no con el frente** (`lugares.py:289-294`) y
+   3 lecturas para la esquina (`lugares.py:306-309`). Es lo que fundió el 1 con el 4.
+5. **B: después de girar, volver a detectar recién cuando avanzó de verdad** (~15 cm con
+   las ruedas; si no hay ruedas, por tiempo). Una primera lectura ya abierta se compara
+   contra el ancho del pasillo (no se pierde el lugar pegado). Probar antes con las
+   grabaciones: cuántos "Sigo en el N" desaparecen y que no se pierda ningún lugar.
+6. **C: el lugar como zona con centro** (donde se abrió el costado + medio pasillo − 10 cm
+   del sensor). El acomodo de las puertas vuelve a ese centro con las ruedas, no con el
+   frente (`conductor.py:478`).
+7. **E: la vuelta termina en el lugar 0**, avanzando la distancia del tramo 1→0 con las
+   ruedas (no 5.9 s de reloj). Contesta "llegué" a Decisión y no hace nada más (sin la
+   media vuelta provisoria). Volviendo no anota lugares nuevos. Si después Decisión pide
+   explorar, mapeo da primero la media vuelta. La línea verde del panel llega al 0.
+
+### Decidido no hacer
+
+- Ignorar el costado de donde vino hasta ver pared: pierde la curva que se abre hacia ese
+  lado justo después de doblar (de la largada al 1, doblar a la derecha, curva 2).
+- Cambiar "confío en el camino" de la libreta (D): anduvo bien.
+- Callejón en "mirar alrededor" con el frente a menos de 40 (`1d64b9b`): con el frente
+  malo daba media vuelta en la largada.
+
+### Para otros equipos (no es código nuestro)
+
+- **Firmware / hardware:** los 3 ultrasonidos comparten un cable de TRIG
+  (`sensores.c:104`, commit `6bd4e88`): disparan juntos y el frente escucha el rebote de
+  los costados. Con un TRIG aparte para el frente vuelven las dos fases (costados, y el
+  frente 60 ms después).
+- **Firmware:** el rumbo con IMU de Natasha (`e338128`, rama `feature/firmware/rumbo-imu`,
+  apagado) corregiría que el robot vaya torcido. Si lo activan: `ganancia_rumbo: 0`.
+  Antes de flashear, guardar el binario que anda.
+- **Decisión (Natasha):** si llega el mismo lugar enseguida, no hacer nada (segunda
+  protección, además del arreglo B). Hoy al volver con cubo pide soltar ahí mismo, sin
+  acercarse al contenedor con visión.
+- **Visión:** más adelante, avisar "pared cerca adelante" como tercera opinión para el
+  frente.
+
+---
+
 ## Decisiones tomadas (no volver a discutirlas)
 
 - **No suponer que la trayectoria salió bien** (01/12): en cada paso se VERIFICA con los
