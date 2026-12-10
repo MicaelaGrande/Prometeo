@@ -73,7 +73,10 @@ class NodoDetectorLugares(Node):
             ('frente_esquina_max_cm', 28.0),
             # Puerta: el costado tiene que quedar abierto al menos esto (F0 - F1). Menos es
             # un parpadeo del sensor (en la curva 2 de Gazebo: 1,4 cm -> salio bifurcacion).
-            ('ancho_puerta_min_cm', 15.0),
+            # 10/12: medida con las ruedas, las puertas falsas de recien doblar (el robot
+            # todavia en el cruce que deja) dan 16-18 cm y las reales 41-65: 30 las separa.
+            # Por una abertura de menos de 30 cm el robot no pasa. Antes 15.
+            ('ancho_puerta_min_cm', 30.0),
         ]}
         self.detector = DetectorDeLugares(
             p['salto_cm'], p['lecturas_necesarias'], p['distancia_frente_cm'],
