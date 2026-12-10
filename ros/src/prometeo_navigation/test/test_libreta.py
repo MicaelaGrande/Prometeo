@@ -572,3 +572,68 @@ def test_si_el_destino_esta_dentro_de_los_30_cm_confia_en_el_camino():
     # el aviso cae a 22 cm del 11 (y a 16 cm del 12): el 11 no esta lejos, gana el camino
     hoja, _ = libreta.anotar('curva', 0.15, 2.40, math.pi / 2, [AvisoLugar.DERECHA])
     assert hoja is once
+
+
+# --- Metros del tramo: volviendo, menos de la mitad es que no llego (10/12) ---
+
+def _seis_siete_ocho():
+    """Como la largada de las 16:06: 6 (bifurcacion) -> 7 (curva) -> 8 (callejon) -> 7."""
+    libreta = Libreta(margen_m=0.30)
+    seis, _ = libreta.anotar('bifurcacion', 3.19, 0.64, 0.0,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])       # mirando al norte
+    libreta.tomar_salida(0.0, AvisoLugar.DERECHA)                               # al este
+    siete, _ = libreta.anotar('curva', 3.29, -0.44, -math.pi / 2, [AvisoLugar.DERECHA])
+    libreta.tomar_salida(-math.pi / 2, AvisoLugar.DERECHA)                      # al sur
+    libreta.anotar('callejon', 2.22, -0.56, math.pi, [])
+    libreta.tomar_salida(math.pi, Mover.Goal.VUELTA)                            # al norte
+    otra_vez, _ = libreta.anotar('curva', 3.18, -0.56, 0.0, [AvisoLugar.IZQUIERDA])
+    assert otra_vez is siete
+    libreta.corregir_llegada(0.11, 0.12)            # mapeo anclo en el 7: +11, +12 cm
+    libreta.tomar_salida(0.0, AvisoLugar.IZQUIERDA)                             # al oeste, al 6
+    return libreta, seis, siete
+
+
+def test_el_tramo_guarda_sus_metros():
+    libreta, seis, siete = _seis_siete_ocho()
+    este = [s for s in seis.salidas if s.direccion == ESTE][0]
+    oeste = [s for s in siete.salidas if s.direccion == OESTE][0]
+    assert este.metros == pytest.approx(1.085, abs=0.01)
+    assert oeste.metros == este.metros               # el mismo tramo, al reves
+
+
+def test_puerta_falsa_a_los_37_cm_no_es_llegar_al_6():
+    # 16:08:18: a los 37 cm de salir del 7 avisa una bifurcacion falsa. Antes: "llegue al 6"
+    libreta, seis, siete = _seis_siete_ocho()
+    hoja, nuevo = libreta.anotar('bifurcacion', 3.39, -0.07, math.pi / 2,
+                                 [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])
+    assert hoja is siete and not nuevo and libreta.sigue_en_el_mismo
+    assert 'todavia no llegue' in libreta.aviso
+    # sigue y llega al 6 de verdad (16:08:23): lo reconoce sin dudas (antes: un 9 nuevo)
+    libreta.aviso = ''
+    libreta.tomar_salida(math.pi / 2, AvisoLugar.ADELANTE)
+    hoja, nuevo = libreta.anotar('bifurcacion', 3.39, 0.91, math.pi / 2,
+                                 [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])
+    assert hoja is seis and not nuevo
+    assert libreta.reconocido_sin_dudas
+    assert len(libreta.lugares) == 3
+
+
+def test_sin_metros_usa_la_regla_del_tiempo_como_antes():
+    libreta, seis, siete = _seis_siete_ocho()
+    for s in siete.salidas:
+        s.metros = None
+    hoja, _ = libreta.anotar('bifurcacion', 3.39, -0.07, math.pi / 2,
+                             [AvisoLugar.IZQUIERDA, AvisoLugar.ADELANTE])
+    assert hoja is seis                               # como el 10/12: "llegue al 6"
+
+
+def test_tramo_corto_no_se_sabe_y_llega():
+    # 10/12 15:04: tramo de 24 cm (salia de un lugar falso pegado al 11). Anduvo 11:
+    # falta 13, menos que el margen (30): no se puede saber, llega como antes.
+    libreta = Libreta(margen_m=0.30)
+    once, _ = libreta.anotar('curva', 0.14, 2.84, math.pi / 2, [AvisoLugar.DERECHA])  # oeste
+    libreta.tomar_salida(math.pi / 2, AvisoLugar.DERECHA)                           # al norte
+    libreta.anotar('bifurcacion', 0.33, 2.99, 0.0, [AvisoLugar.ADELANTE, AvisoLugar.DERECHA])
+    libreta.tomar_salida(0.0, Mover.Goal.VUELTA)                                    # al sur
+    hoja, _ = libreta.anotar('curva', 0.33 - 0.11, 2.99, math.pi, [AvisoLugar.IZQUIERDA])
+    assert hoja is once

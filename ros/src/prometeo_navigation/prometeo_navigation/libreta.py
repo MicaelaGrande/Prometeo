@@ -133,6 +133,11 @@ class Salida:
     # None si todavia no lo recorrio entero.
     segundos: Optional[float] = None
 
+    # Cuantos metros mide el tramo (de las ruedas: de donde llego al lugar hasta donde
+    # aviso el siguiente). Volviendo por aca, menos de la mitad es que no llego (ver
+    # _todavia_no_pudo_llegar). None si todavia no lo recorrio entero.
+    metros: Optional[float] = None
+
 
 @dataclass
 class Lugar:
@@ -219,6 +224,7 @@ class Libreta:
         self.actual = self.largada
         self.saliendo_por = self.largada.salidas[0]
         self.hora_salida = ahora_s
+        self.llegada = None         # sale de la largada (ver _desde)
 
     def llegar_a_la_largada(self, ahora_s=None):
         """Mapeo avisa que el robot llego a la largada (el detector no la reconoce).
@@ -228,6 +234,7 @@ class Libreta:
         """
         self._unir(self.largada, NORTE, ahora_s)
         self.actual = self.largada
+        self.llegada = None         # el proximo tramo sale de la largada (ver _desde)
         return self.largada
 
     def anotar(self, tipo, x, y, orientacion, salidas, ahora_s=None):
@@ -290,7 +297,7 @@ class Libreta:
             hoja = Lugar(len(self.lugares) + 1, x, y, tipo,
                          [Salida(d) for d in direcciones] + [atras])
             self.lugares.append(hoja)
-        self._unir(hoja, de_donde_vino, ahora_s)
+        self._unir(hoja, de_donde_vino, ahora_s, (x, y))
         self.actual = hoja
         self.llegada = (x, y)
         self.visitas += 1
@@ -314,7 +321,15 @@ class Libreta:
                 return camino
         return None
 
-    def _unir(self, hoja, de_donde_vino, ahora_s=None):
+    def _desde(self):
+        """De donde salio el robot en este tramo: donde llego al lugar que deja (x, y)."""
+        if self.llegada is not None:
+            return self.llegada
+        if self.actual is not None:
+            return (self.actual.x, self.actual.y)      # la largada: (0, 0)
+        return None
+
+    def _unir(self, hoja, de_donde_vino, ahora_s=None, posicion=None):
         """Une la salida que tomo en el lugar anterior con la de este lugar por donde llego.
 
         Las dos quedan PROBADAS y cada una dice a que lugar lleva. Si llego a un lugar
@@ -327,12 +342,17 @@ class Libreta:
         segundos = None
         if ahora_s is not None and self.hora_salida is not None:
             segundos = ahora_s - self.hora_salida
+        metros = None
+        desde = self._desde()
+        if posicion is not None and desde is not None:
+            metros = math.hypot(posicion[0] - desde[0], posicion[1] - desde[1])
         self.saliendo_por.estado = PROBADA     # ahora si: la recorrio entera
         # Nunca se pisa un camino que ya se conocia: si se pierde, la libreta queda
         # partida y no sabe volver a la largada.
         if self.saliendo_por.lleva_a is None:
             self.saliendo_por.lleva_a = hoja.numero
             self.saliendo_por.segundos = segundos
+            self.saliendo_por.metros = metros
         elif self.saliendo_por.lleva_a != hoja.numero:
             # suma al aviso que ya hubiera (por ejemplo el de _otro_exacto), no lo pisa
             self.aviso = (self.aviso + '. ' if self.aviso else '') + (
@@ -345,6 +365,7 @@ class Libreta:
                 if camino.lleva_a is None:
                     camino.lleva_a = anterior.numero
                     camino.segundos = segundos      # el mismo tramo, al reves
+                    camino.metros = metros
         self.saliendo_por = None
 
     def buscar(self, x, y, direcciones):
@@ -359,7 +380,30 @@ class Libreta:
         return self._mas_cercano(self.parecidos(x, y, direcciones), x, y)
 
     def _todavia_no_pudo_llegar(self, x, y, ahora_s):
-        """True si salio por un camino que ya recorrio, paso menos de la mitad de lo que
+        """True si salio por un camino que ya recorrio y todavia no pudo llegar al otro lado.
+
+        Si sabe cuantos metros mide el tramo: anduvo menos de la mitad (con las ruedas),
+        este donde este. 10/12 16:08:18: volviendo del 7 al 6 (1,08 m), a los 37 cm el
+        detector aviso una puerta falsa de recien doblar; "por el camino" dijo "llegue al
+        6" (no lo frenaba la regla de abajo: estaba a 38 cm del 7, no a 30) y el 6 de
+        verdad quedo anotado como un 9 nuevo. Se perdio ese anclado y el mapa se corrio.
+        """
+        camino = self.saliendo_por
+        desde = self._desde()
+        if camino is not None and camino.metros is not None and desde is not None:
+            anduvo = math.hypot(x - desde[0], y - desde[1])
+            # Y lo que falta tiene que ser mas que margen_m: en un tramo corto (10/12 15:04,
+            # 24 cm) la mitad es menos que el error de la posicion y no se puede saber
+            if (anduvo < FRACCION_TRAMO_MINIMA * camino.metros
+                    and camino.metros - anduvo > self.margen_m):
+                self.aviso = (f'anduve {anduvo * 100:.0f} cm de los {camino.metros * 100:.0f} '
+                              f'del tramo al {camino.lleva_a}: todavia no llegue')
+                return True
+            return False
+        return self._todavia_no_pudo_llegar_por_tiempo(x, y, ahora_s)
+
+    def _todavia_no_pudo_llegar_por_tiempo(self, x, y, ahora_s):
+        """Sin los metros del tramo (como antes): True si salio por un camino que ya recorrio, paso menos de la mitad de lo que
         tardo ese tramo y sigue cerca (margen_m) del lugar que deja: es el mismo lugar
         visto de nuevo al salir. Las dos cosas juntas: si la ida tuvo una pausa (la ESP32
         se reinicio), el tramo quedo largo, y una vuelta normal no debe parecer pronta."""
