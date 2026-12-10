@@ -223,6 +223,7 @@ class DetectorDeLugares:
         # cuanto anduvo hasta que se cerro (la puerta, en cm). Ver _avance_cm.
         self.posicion_inicial = None
         self.avance_puerta_cm = None
+        self.f0_previo = None   # ver _volver_a_buscar
         # Que costados quedaron abiertos en este lugar (se anotan al pasar a MIDIENDO_LUGAR)
         self.izquierda_abierta = False
         self.derecha_abierta = False
@@ -250,6 +251,12 @@ class DetectorDeLugares:
             frente_sirve = frente_cm is not None and math.isfinite(frente_cm)
             if (izquierda or derecha) and frente_sirve:
                 self.frente_inicial_cm = frente_cm
+                if self.f0_previo is not None:
+                    f0, donde = self.f0_previo
+                    if donde is None or posicion is None or math.hypot(
+                            posicion[0] - donde[0], posicion[1] - donde[1]) < 0.30:
+                        self.frente_inicial_cm = max(f0, frente_cm)
+                    self.f0_previo = None
                 self.posicion_inicial = posicion
                 self.izquierda_abierta = izquierda
                 self.derecha_abierta = derecha
@@ -266,6 +273,24 @@ class DetectorDeLugares:
                     self.etapa = AVISADO
                     return armar_lugar(False, False, False)
         return None
+
+    def _volver_a_buscar(self):
+        """De MIDIENDO_LUGAR a EN_PASILLO: lo que midio no era un lugar. Los promedios
+        de los costados se quedan (son las paredes del pasillo por el que va)."""
+        # Si enseguida se vuelve a abrir un costado (a menos de 30 cm), sigue siendo el
+        # mismo lugar: usa el F0 de antes (la curva 2 de Gazebo: parpadea y se reabre)
+        self.f0_previo = (self.frente_inicial_cm, self.posicion_inicial)
+        self.etapa = EN_PASILLO
+        self.confirmador_izquierda = Confirmador(self.lecturas_necesarias)
+        self.confirmador_derecha = Confirmador(self.lecturas_necesarias)
+        self.confirmador_frente = Confirmador(self.lecturas_necesarias)
+        self.cierre_izquierda = Confirmador(self.lecturas_necesarias)
+        self.cierre_derecha = Confirmador(self.lecturas_necesarias)
+        self.puerta_confirmada = False
+        self.frente_inicial_cm = None
+        self.posicion_inicial = None
+        self.izquierda_abierta = False
+        self.derecha_abierta = False
 
     def _avance_cm(self, posicion, frente_cm):
         """Cuanto anduvo el robot desde que se abrio el costado (cm), o None si no se sabe.
@@ -301,19 +326,34 @@ class DetectorDeLugares:
 
         # Puerta: confirmada con N lecturas "cerrado", igual que al abrirse, para que
         # una lectura mala no la invente.
-        if self.izquierda_abierta and self._se_cerro(
-                izquierda_cm, self.promedio_izquierda, self.cierre_izquierda):
-            self.puerta_confirmada = True
-        if self.derecha_abierta and self._se_cerro(
-                derecha_cm, self.promedio_derecha, self.cierre_derecha):
+        cerro_izquierda = self.izquierda_abierta and self._se_cerro(
+            izquierda_cm, self.promedio_izquierda, self.cierre_izquierda)
+        cerro_derecha = self.derecha_abierta and self._se_cerro(
+            derecha_cm, self.promedio_derecha, self.cierre_derecha)
+        if cerro_izquierda or cerro_derecha:
             self.puerta_confirmada = True
 
         avance = self._avance_cm(posicion, frente_cm) if self.puerta_confirmada else None
         if avance is not None and avance < self.ancho_puerta_min_cm:
-            # Se cerro demasiado pronto: no es una puerta, fue una lectura que parpadeo.
+            # Se cerro demasiado pronto: ese costado no era una puerta (un parpadeo, o el
+            # cruce que deja visto al salir). Ese costado deja de contar como abierto (si
+            # se vuelve a abrir, cuenta de nuevo, con el F0 de antes: la curva 2 de
+            # Gazebo). Si no queda ningun costado abierto, no era un lugar: vuelve a
+            # buscar. 10/12: antes solo se olvidaba del cierre y seguia midiendo; el
+            # costado, ya cerrado, volvia a confirmar la puerta unos cm mas adelante, y
+            # asi hasta que el avance pasaba el minimo: la falsa salia igual (30-35 cm).
             self.puerta_confirmada = False
+            if cerro_izquierda:
+                self.izquierda_abierta = False
+                self.confirmador_izquierda = Confirmador(self.lecturas_necesarias)
+            if cerro_derecha:
+                self.derecha_abierta = False
+                self.confirmador_derecha = Confirmador(self.lecturas_necesarias)
             self.cierre_izquierda = Confirmador(self.lecturas_necesarias)
             self.cierre_derecha = Confirmador(self.lecturas_necesarias)
+            if not (self.izquierda_abierta or self.derecha_abierta):
+                self._volver_a_buscar()
+                return None
 
         if self.puerta_confirmada:
             # F1 tiene que ser un numero, como F0: sin dato o sin eco, espera aca.
