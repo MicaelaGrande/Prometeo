@@ -6,9 +6,14 @@
 # a un cubo.
 #
 # Reglas:
-#   - Sigue un color por vez, siempre en el orden rojo, verde y azul.
-#     Arranca con el primero que falte, cuando ve su flecha.
-#   - Mientras sigue ese color, ignora las flechas y los cubos de los otros.
+#   - Sigue un color por vez. Elige el de la primera flecha que ve, de los
+#     colores que todavia faltan. Si en la misma imagen ve flechas de dos o
+#     tres colores, desempata con ORDEN_DE_COLORES (rojo, verde, azul).
+#   - Mientras sigue ese color, ignora las flechas de los otros.
+#   - Si se cruza con el cubo de otro color que todavia falta, lo aprovecha:
+#     cambia a ese color y va a buscarlo. El color que seguia no se abandona,
+#     queda pendiente. Si ve su cubo y otro a la vez, prefiere el suyo. Si era
+#     una falsa alarma, vuelve al color que seguia antes.
 #   - Si el brazo no puede agarrar el cubo, lo intenta hasta MAXIMO_DE_INTENTOS
 #     veces en total. Si falla todas, abandona ese color y sigue con el proximo.
 #   - El color se libera recien al depositar el cubo: el brazo lo suelta en el
@@ -52,7 +57,8 @@ VERDE = 'green'
 AZUL = 'blue'
 TODOS_LOS_COLORES = {ROJO, VERDE, AZUL}
 
-# En que orden se buscan los cubos. Es una lista (con corchetes) y no un
+# Desempate: si en la misma imagen ve flechas de varios colores que faltan,
+# elige el primero de esta lista. Es una lista (con corchetes) y no un
 # conjunto (con llaves), porque en una lista el orden importa.
 ORDEN_DE_COLORES = [ROJO, VERDE, AZUL]
 
@@ -101,6 +107,10 @@ MINIMO_FLECHA = 2
 # y va hacia el cubo), y en la competencia el fondo azul parecia un cubo azul.
 IMAGENES_CUBO = 5
 MINIMO_CUBO = 4
+# Elegir color: al menos 3 de las ultimas 4. Mas estricto que para seguir
+# flechas, porque la primera flecha que ve decide todo el recorrido.
+IMAGENES_ELEGIR = 4
+MINIMO_ELEGIR = 3
 
 # Parte de la bandeja: al menos 3 de las ultimas 5. Equivocarse no es tan grave
 # (Navegacion solo se acomoda), pero un reflejo no deberia moverla.
@@ -180,7 +190,8 @@ class Decision:
 
     def __init__(self, confianza_minima=0.6, imagenes_cubo=IMAGENES_CUBO,
                  minimo_cubo=MINIMO_CUBO, distancia_min_cubo=DISTANCIA_MIN_CUBO,
-                 distancia_max_cubo=DISTANCIA_MAX_CUBO):
+                 distancia_max_cubo=DISTANCIA_MAX_CUBO, imagenes_elegir=IMAGENES_ELEGIR,
+                 minimo_elegir=MINIMO_ELEGIR):
         # Las detecciones con menos confianza que esto se ignoran.
         self.confianza_minima = confianza_minima
 
@@ -188,6 +199,10 @@ class Decision:
         # cuantas lo tiene que ver (el nodo los puede cambiar con parametros).
         self.imagenes_cubo = imagenes_cubo
         self.minimo_cubo = minimo_cubo
+
+        # Lo mismo para la flecha que elige el color.
+        self.imagenes_elegir = imagenes_elegir
+        self.minimo_elegir = minimo_elegir
 
         # Entre que distancias (metros) un cubo es creible, y cuantos se
         # descartaron por estar fuera (se ve en /decision/estado).
@@ -204,6 +219,11 @@ class Decision:
 
         # El color que esta siguiendo. None significa que todavia no eligio.
         self.color_actual = None
+        # Si cambio de color por cruzarse con un cubo de otro color: el que
+        # seguia antes (None si no seguia ninguno). Sirve para volver a ese
+        # color si el cubo era una falsa alarma. None si no cambio.
+        self.color_anterior = None
+        self.cambio_de_color = False
 
         self.estado = BUSCANDO_COLOR
 
@@ -214,7 +234,7 @@ class Decision:
 
         # Las claves de lo que se vio en las ultimas imagenes. Guarda las que
         # hacen falta para el filtro mas largo y tira la mas vieja sola.
-        self.ultimas = deque(maxlen=max(IMAGENES_FLECHA, imagenes_cubo))
+        self.ultimas = deque(maxlen=max(IMAGENES_FLECHA, imagenes_cubo, imagenes_elegir))
         # En cuales de las ultimas imagenes vio la parte de la bandeja de su color
         # (True o False por imagen), para el filtro de ver_bandeja.
         self.bandeja_vista = deque(maxlen=IMAGENES_BANDEJA)
@@ -228,13 +248,15 @@ class Decision:
         # vuelve a frenar enseguida.
         self.ignorar_cubos = False
 
-    def proximo_color(self):
-        """El primer color de ORDEN_DE_COLORES que todavia falta.
+    def elegir_color(self, flechas):
+        """El color a seguir, entre las flechas que vio en esta imagen.
 
-        Devuelve None si ya no falta ninguno.
+        Solo cuentan los colores que todavia faltan. Si hay flechas de varios,
+        desempata con ORDEN_DE_COLORES. Devuelve None si no hay ninguna que sirva.
         """
+        vistos = {f.color for f in flechas if f.kind == FLECHA}
         for color in ORDEN_DE_COLORES:
-            if color in self.cubos_faltantes:
+            if color in vistos and color in self.cubos_faltantes:
                 return color
         return None
 
@@ -255,13 +277,17 @@ class Decision:
         self.cubos_descartados += 1
         return False
 
-    def le_creo(self, d):
+    def le_creo(self, d, para_elegir=False):
         """True si la deteccion d se repitio lo suficiente en las ultimas imagenes.
 
         Flecha: en MINIMO_FLECHA de las ultimas IMAGENES_FLECHA.
+        Flecha para elegir color (para_elegir=True): en minimo_elegir de las
+        ultimas imagenes_elegir.
         Cubo: en minimo_cubo de las ultimas imagenes_cubo.
         """
-        if d.kind == FLECHA:
+        if para_elegir:
+            cuantas, minimo = self.imagenes_elegir, self.minimo_elegir
+        elif d.kind == FLECHA:
             cuantas, minimo = IMAGENES_FLECHA, MINIMO_FLECHA
         else:
             cuantas, minimo = self.imagenes_cubo, self.minimo_cubo
@@ -300,39 +326,60 @@ class Decision:
         # Filtro de imagenes repetidas: anota lo que vio en esta imagen y se
         # queda solo con lo que se repite lo suficiente (ver le_creo).
         self.ultimas.append({clave(d) for d in utiles})
+        vistas = utiles
         utiles = [d for d in utiles if self.le_creo(d)]
 
-        # 1) Si todavia no eligio color, espera la flecha del proximo color
-        #    del orden. Las flechas de los otros colores no lo hacen arrancar.
+        # 1) Si todavia no eligio color, arranca con la primera flecha que ve
+        #    de un color que falte (si hay de varios, desempata elegir_color).
+        #    Para elegir, la flecha tiene que pasar el filtro mas estricto.
         if self.estado == BUSCANDO_COLOR:
-            siguiente = self.proximo_color()
-            for d in utiles:
-                if d.kind == FLECHA and d.color == siguiente:
-                    self.color_actual = d.color
-                    self.estado = SIGUIENDO
-                    break
+            candidatas = [f for f in vistas
+                          if f.kind == FLECHA and self.le_creo(f, para_elegir=True)]
+            elegido = self.elegir_color(candidatas)
+            if elegido is not None:
+                self.color_actual = elegido
+                self.estado = SIGUIENDO
+
+        # 2) Cubos: si ve un cubo de un color que falta, va a buscarlo, sea o no
+        #    de su color (lo aprovecha). Vale con o sin color elegido.
+        if not self.ignorar_cubos:   # si hubo una falsa alarma en este pasillo, no
+            elegido = self.elegir_cubo(utiles)
+            if elegido is not None:
+                if elegido != self.color_actual:
+                    # Se cruzo con el cubo de otro color: cambia, y se acuerda
+                    # del que seguia por si es una falsa alarma.
+                    self.color_anterior = self.color_actual
+                    self.cambio_de_color = True
+                    self.color_actual = elegido
+                self.estado = ACERCANDO
+                self.flecha_pendiente = None
+                return Orden(ACERCARSE)
 
         # Si sigue sin color, no hay nada mas que hacer con esta imagen.
         if self.estado != SIGUIENDO:
             return None
 
-        # 2) Ya tiene color: mira solo lo de su color. Lo demas se ignora.
+        # 3) Flechas: solo las de su color. Las demas se ignoran.
         for d in utiles:
-            if d.color != self.color_actual:
-                continue
-
-            if d.kind == CUBO:
-                if self.ignorar_cubos:
-                    continue  # hubo una falsa alarma en este pasillo
-                # Encontro su cubo: deja de seguir flechas y se acerca.
-                self.estado = ACERCANDO
-                self.flecha_pendiente = None
-                return Orden(ACERCARSE)
-
-            if d.kind == FLECHA:
+            if d.kind == FLECHA and d.color == self.color_actual:
                 # La guarda para cuando llegue a la bifurcacion.
                 self.flecha_pendiente = d
 
+        return None
+
+    def elegir_cubo(self, detecciones):
+        """El color del cubo al que ir, entre los cubos de esta imagen.
+
+        Solo cuentan los colores que todavia faltan. Si esta su color, ese.
+        Si no, desempata con ORDEN_DE_COLORES. None si no hay ninguno.
+        """
+        vistos = {d.color for d in detecciones
+                  if d.kind == CUBO and d.color in self.cubos_faltantes}
+        if self.color_actual in vistos:
+            return self.color_actual
+        for color in ORDEN_DE_COLORES:
+            if color in vistos:
+                return color
         return None
 
     def ver_bandeja(self, detecciones):
@@ -436,15 +483,20 @@ class Decision:
         """Navegacion alta avisa que NO pudo llegar al cubo (bloqueada o cancelada).
 
         Lo mas probable es que no fuera un cubo (por ejemplo, el fondo azul del
-        laberinto). Es una falsa alarma: sigue con el mismo color por el pasillo e
-        ignora los cubos hasta el proximo lugar.
+        laberinto). Es una falsa alarma: sigue por el pasillo e ignora los cubos
+        hasta el proximo lugar. Si habia cambiado de color por ese cubo, vuelve al
+        color que seguia antes (o a buscar color, si no seguia ninguno).
         Devuelve Orden(SEGUIR), o None si no se estaba acercando.
         """
         # Solo tiene sentido si se estaba acercando a su cubo.
         if self.estado != ACERCANDO:
             return None
 
-        self.estado = SIGUIENDO
+        # Si habia cambiado de color por este cubo, vuelve al que seguia antes.
+        if self.cambio_de_color:
+            self.color_actual = self.color_anterior
+            self.olvidar_cambio_de_color()
+        self.estado = SIGUIENDO if self.color_actual is not None else BUSCANDO_COLOR
         self.intentos = 0
         self.flecha_pendiente = None
         self.ultimas.clear()
@@ -465,8 +517,13 @@ class Decision:
             return None
 
         self.estado = VOLVIENDO
+        self.olvidar_cambio_de_color()   # ya lo tiene: el color nuevo queda firme
         self.bandeja_vista.clear()   # la bandeja se empieza a buscar de cero
         return Orden(VOLVER)
+
+    def olvidar_cambio_de_color(self):
+        self.color_anterior = None
+        self.cambio_de_color = False
 
     def cubo_no_agarrado(self):
         """El brazo avisa que no pudo agarrar el cubo.
@@ -505,6 +562,7 @@ class Decision:
         self.cubos_faltantes.discard(self.color_actual)
         self.colores_abandonados.add(self.color_actual)
         self.color_actual = None
+        self.olvidar_cambio_de_color()   # el color de antes sigue pendiente
         self.flecha_pendiente = None
         self.ultimas.clear()
         self.bandeja_vista.clear()

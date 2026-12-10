@@ -14,10 +14,11 @@ SHAPE = (480, 640)
 MOUNT = CameraMount(x=0.1, y=0.0, height=0.25, pitch_deg=30.0)
 CAMERA = view_from_mount(K, MOUNT, 90.0)
 COLORS = ('blue', 'green', 'red')
-# Tray 30 cm wide, panels 10 cm tall; its front face at FRONT_X
-# (x forward, y to the left). Panels from left (+y) to right (-y)
-FRONT_X, WIDTH, HEIGHT = 0.55, 0.30, 0.10
-SLOTS = (0.10, 0.0, -0.10)  # center y of the left, middle, right panel
+# The real tray: 34 cm wide, 9.3 deep, colors on its 9.5 cm tall front
+# face, at FRONT_X (x forward, y to the left). Panels from left (+y) to
+# right (-y): (center y, width)
+FRONT_X, WIDTH, DEPTH, HEIGHT = 0.55, 0.34, 0.093, 0.095
+SLOTS = ((0.1125, 0.115), (0.0, 0.11), (-0.1125, 0.115))
 
 
 def to_pixel(point):
@@ -40,10 +41,9 @@ def panel(mask, x, y_center, width, height):
 
 def tray(order=COLORS, missing=(), x=FRONT_X, gap=0.005, masks=None):
     masks = masks if masks is not None else empty_masks()
-    third = WIDTH / 3
-    for color, y in zip(order, SLOTS):
+    for color, (y, width) in zip(order, SLOTS):
         if color not in missing:
-            panel(masks[color], x, y, third - gap, HEIGHT)
+            panel(masks[color], x, y, width - gap, HEIGHT)
     return masks
 
 
@@ -69,12 +69,13 @@ def test_found_tray_is_measured_like_a_yolo_one():
     found = {d.color: d for d in box_from_yolo(
         find_tray(masks, CAMERA), masks, CAMERA, SHAPE)}
     assert set(found) == {'', 'blue', 'green', 'red'}
-    # Whole tray: front face plus half the tray behind it
+    # Whole tray and each part: half the depth behind the front face, where
+    # the cube is dropped
     assert found[''].position[:2] == pytest.approx(
-        (FRONT_X + WIDTH / 2, 0.0), abs=0.03)
-    # Parts left to right: blue, green, red
-    assert found['blue'].position[1] > found['green'].position[1] \
-        > found['red'].position[1]
+        (FRONT_X + DEPTH / 2, 0.0), abs=0.02)
+    for color, (y, _) in zip(COLORS, SLOTS):
+        assert found[color].position[:2] == pytest.approx(
+            (FRONT_X + DEPTH / 2, y), abs=0.02)
 
 
 def test_two_colors_seen_from_a_side_give_less_confidence():

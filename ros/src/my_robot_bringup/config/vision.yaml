@@ -63,11 +63,12 @@
     # Bandeja de deposito, solo en el modo OpenCV (en el modo YOLO la encuentra
     # YOLO). Se buscan los paneles azul, verde y rojo pegados, de izquierda a
     # derecha, y tan altos como la bandeja a esa distancia.
-    # MEDIDAS SUPUESTAS (2026-12-06): confirmar con la bandeja real.
+    # Medidas de la bandeja real (2026-12-08): 34 cm de ancho (azul 11,5,
+    # verde 11, rojo 11,5), 9,5 de alto y 9,3 de profundidad.
     tray:
       enabled: true
-      width: 0.30            # ancho de la bandeja (m), y su fondo
-      height: 0.10           # alto de los paneles de color (m)
+      depth: 0.093           # profundidad (m): el cubo se suelta a la mitad
+      height: 0.095          # alto de la cara pintada (m)
       min_area: 300          # manchas mas chicas (pixeles) no son paneles
       max_gap: 0.3           # hueco permitido entre paneles (fraccion del alto)
       max_bottom_step: 0.3   # diferencia de la base entre paneles (fraccion del alto)
@@ -99,7 +100,9 @@
         lower: [165, 30, 60]
         upper: [10, 255, 255]
       blue:
-        lower: [100, 70, 60]
+        # V minimo 35 (antes 60): el azul marino de la bandeja mide V ~57.
+        # PROVISORIO (fotos de celular, 2026-12-08): confirmar con la ESP32-CAM
+        lower: [100, 70, 35]
         upper: [130, 255, 255]
       green:
         lower: [40, 30, 60]
