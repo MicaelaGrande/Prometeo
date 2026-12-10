@@ -617,3 +617,53 @@ def test_mirar_alrededor_una_lectura_corta_del_frente_no_inventa_un_callejon():
     avisos = [detector.actualizar(12, 12, f) for f in (100, 17, 100, 100, 100)]
     assert all(a is None for a in avisos)
     assert detector.etapa == EN_PASILLO
+
+
+# --- La puerta medida con las ruedas (arreglo A, 10/12) ---
+
+def _a_midiendo_con_posicion(detector, f0, norte):
+    """Pasillo y despues la izquierda se abre en 'norte' (m) con el frente en f0."""
+    detector.actualizar(5, 54, 197, (norte - 0.12, 0.0))
+    detector.actualizar(5, 53, 77, (norte - 0.10, 0.0))
+    detector.actualizar(130, 49, 70, (norte - 0.04, 0.0))
+    detector.actualizar(130, 49, 69, (norte - 0.02, 0.0))
+    detector.actualizar(130, 49, f0, (norte, 0.0))
+    assert detector.etapa == MIDIENDO_LUGAR
+
+
+def test_puerta_con_f0_malo_la_ven_las_ruedas():
+    # 10/12 12:15:57, el 5: se abre la izquierda con el frente en 57 (malo: la pared
+    # estaba a mas de 1,5 m) en norte 1,52; se cierra en 2,09 con el frente en 121.
+    # Con el frente: 57 - 121 = -64, "parpadeo". Con las ruedas: 57 cm, es una puerta.
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65,
+                                 frente_esquina_max_cm=28.0, ancho_puerta_min_cm=15.0)
+    _a_midiendo_con_posicion(detector, f0=57.6, norte=1.52)
+    for norte, frente in [(1.66, 163), (1.83, 145), (1.98, 128)]:
+        assert detector.actualizar(80, 40, frente, (norte, 0.0)) is None
+    assert detector.actualizar(19, 38, 121, (2.09, 0.0)) is None
+    assert detector.actualizar(18, 36, 116, (2.12, 0.0)) is None
+    lugar = detector.actualizar(19, 36, 111, (2.16, 0.0))
+    assert lugar == (Lugar.BIFURCACION, [Lugar.IZQUIERDA, Lugar.ADELANTE])
+    assert round(detector.avance_puerta_cm) == 64
+
+
+def test_parpadeo_con_las_ruedas_sigue_siendo_parpadeo():
+    # Se abre y se cierra en 5 cm de ruedas, aunque el frente diga otra cosa: no es puerta
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65,
+                                 frente_esquina_max_cm=20.0, ancho_puerta_min_cm=15.0)
+    _a_midiendo_con_posicion(detector, f0=90, norte=1.00)
+    assert detector.actualizar(20, 40, 60, (1.02, 0.0)) is None
+    assert detector.actualizar(20, 40, 55, (1.04, 0.0)) is None
+    assert detector.actualizar(20, 40, 50, (1.05, 0.0)) is None   # 90-50 = 40, ruedas 5
+    assert detector.etapa == MIDIENDO_LUGAR
+
+
+def test_sin_posicion_mide_con_el_frente_como_antes():
+    # Si no llega /odom, el F0 malo vuelve a descartar la puerta (como antes del arreglo)
+    detector = DetectorDeLugares(15.0, 3, 15.0, fraccion_esquina=0.65,
+                                 frente_esquina_max_cm=28.0, ancho_puerta_min_cm=15.0)
+    llevar_a_midiendo(detector, izquierda=130, derecha=40, f0=57.6)
+    assert detector.actualizar(19, 38, 121) is None
+    assert detector.actualizar(18, 36, 116) is None
+    assert detector.actualizar(19, 36, 111) is None
+    assert detector.etapa == MIDIENDO_LUGAR

@@ -219,20 +219,26 @@ class DetectorDeLugares:
         self.puerta_confirmada = False
         self.frente_inicial_cm = None  # F0: el frente cuando se confirmo el costado abierto
         self.frente_final_cm = None    # F1: el frente cuando se confirmo la puerta
+        # Donde estaba el robot (x, y en m, de las ruedas) cuando se abrio el costado, y
+        # cuanto anduvo hasta que se cerro (la puerta, en cm). Ver _avance_cm.
+        self.posicion_inicial = None
+        self.avance_puerta_cm = None
         # Que costados quedaron abiertos en este lugar (se anotan al pasar a MIDIENDO_LUGAR)
         self.izquierda_abierta = False
         self.derecha_abierta = False
 
-    def actualizar(self, izquierda_cm, derecha_cm, frente_cm):
+    def actualizar(self, izquierda_cm, derecha_cm, frente_cm, posicion=None):
         """Recibe las lecturas de los tres ultrasonidos y cambia de etapa si corresponde.
 
+        posicion: (x, y) del robot en metros, de las ruedas (/odom), o None si no hay.
+        Sirve para medir cuanto anduvo con el costado abierto (ver _avance_cm).
         Devuelve (tipo, salidas) la UNICA vez que avisa un lugar (como lo arma
         armar_lugar). El resto del tiempo devuelve None.
         """
         if self.etapa == MIRANDO_ALREDEDOR:
             return self._mirar_alrededor(izquierda_cm, derecha_cm, frente_cm)
         if self.etapa == MIDIENDO_LUGAR:
-            return self._medir_lugar(izquierda_cm, derecha_cm, frente_cm)
+            return self._medir_lugar(izquierda_cm, derecha_cm, frente_cm, posicion)
         if self.etapa == EN_PASILLO:
             izquierda = self._mirar_costado(izquierda_cm, self.promedio_izquierda,
                                             self.confirmador_izquierda, frente_cm)
@@ -244,6 +250,7 @@ class DetectorDeLugares:
             frente_sirve = frente_cm is not None and math.isfinite(frente_cm)
             if (izquierda or derecha) and frente_sirve:
                 self.frente_inicial_cm = frente_cm
+                self.posicion_inicial = posicion
                 self.izquierda_abierta = izquierda
                 self.derecha_abierta = derecha
                 self.etapa = MIDIENDO_LUGAR
@@ -260,7 +267,22 @@ class DetectorDeLugares:
                     return armar_lugar(False, False, False)
         return None
 
-    def _medir_lugar(self, izquierda_cm, derecha_cm, frente_cm):
+    def _avance_cm(self, posicion, frente_cm):
+        """Cuanto anduvo el robot desde que se abrio el costado (cm), o None si no se sabe.
+
+        Con las ruedas (/odom) si hay posicion al abrirse y ahora. Si no, como antes:
+        F0 - frente. 10/12 12:15:57: al abrirse el costado el frente midio 57 cm (la
+        pared real estaba a mas de 1,5 m); al cerrarse, 116: 57 - 116 = -59, "parpadeo",
+        y descarto una puerta de verdad (fundio dos lugares). Con las ruedas: 60 cm.
+        """
+        if posicion is not None and self.posicion_inicial is not None:
+            return 100.0 * math.hypot(posicion[0] - self.posicion_inicial[0],
+                                      posicion[1] - self.posicion_inicial[1])
+        if frente_cm is not None and math.isfinite(frente_cm):
+            return self.frente_inicial_cm - frente_cm
+        return None
+
+    def _medir_lugar(self, izquierda_cm, derecha_cm, frente_cm, posicion=None):
         """MIDIENDO_LUGAR: sigue avanzando hasta saber que lugar es.
 
         Puerta: un costado que se habia abierto se vuelve a cerrar antes de la
@@ -286,8 +308,8 @@ class DetectorDeLugares:
                 derecha_cm, self.promedio_derecha, self.cierre_derecha):
             self.puerta_confirmada = True
 
-        if (self.puerta_confirmada and frente_cm is not None and math.isfinite(frente_cm)
-                and self.frente_inicial_cm - frente_cm < self.ancho_puerta_min_cm):
+        avance = self._avance_cm(posicion, frente_cm) if self.puerta_confirmada else None
+        if avance is not None and avance < self.ancho_puerta_min_cm:
             # Se cerro demasiado pronto: no es una puerta, fue una lectura que parpadeo.
             self.puerta_confirmada = False
             self.cierre_izquierda = Confirmador(self.lecturas_necesarias)
@@ -297,6 +319,7 @@ class DetectorDeLugares:
             # F1 tiene que ser un numero, como F0: sin dato o sin eco, espera aca.
             if frente_cm is not None and math.isfinite(frente_cm):
                 self.frente_final_cm = frente_cm
+                self.avance_puerta_cm = avance
                 self.etapa = AVISADO
                 return armar_lugar(self.izquierda_abierta, True, self.derecha_abierta)
             return None

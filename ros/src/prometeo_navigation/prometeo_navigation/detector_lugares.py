@@ -135,7 +135,10 @@ class NodoDetectorLugares(Node):
                 throttle_duration_sec=5.0)
             return
         izquierda, derecha, frente = (distancia_a_lectura(cm) for cm in mensaje.data)
-        lugar = self.detector.actualizar(izquierda, derecha, frente)
+        # La posicion de las ruedas: con ella mide cuanto anduvo con el costado abierto
+        posicion = (None if self.odom is None
+                    else (self.odom.position.x, self.odom.position.y))
+        lugar = self.detector.actualizar(izquierda, derecha, frente, posicion)
 
         if self.detector.etapa != self.etapa_avisada:
             self.etapa_avisada = self.detector.etapa
@@ -156,7 +159,9 @@ class NodoDetectorLugares(Node):
         self.pub_lugar.publish(aviso)
         self.get_logger().info(
             f'LUGAR: {tipo} {salidas} en ({aviso.x:.2f}, {aviso.y:.2f}) '
-            f'F0={self.detector.frente_inicial_cm} F1={self.detector.frente_final_cm}')
+            f'F0={self.detector.frente_inicial_cm} F1={self.detector.frente_final_cm}'
+            + ('' if self.detector.avance_puerta_cm is None
+               else f' puerta={self.detector.avance_puerta_cm:.0f} cm'))
 
 
 def numero_o_menos_uno(cm):
