@@ -283,7 +283,7 @@
       <table id="br-juntas"></table>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo-cubo" title="Base, hombro y codo a reposo; la pinza queda como está">Reposo con cubo</button><button id="br-reposo">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1355,6 +1355,8 @@ $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrad
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
 $("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
+// Reposo con cubo: base, hombro y codo a reposo, la pinza queda como esta (no suelta el cubo)
+$("br-reposo-cubo").onclick = () => brMandar([...BR_REPOSO.slice(0, 3), brPedido[3]], "reposo con cubo");
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
