@@ -171,7 +171,7 @@ class Libreta:
     """
 
     def __init__(self, margen_m=0.30, segundos_mismo_lugar=8.0, margen_camino_m=1.0,
-                 margen_cruce_m=0.0):
+                 margen_cruce_m=0.0, margen_otro_m=0.40):
         # Cuanto se puede equivocar /odom: dos avisos a menos de esto pueden ser el
         # mismo lugar. Se ajusta probando (el robot real patina al girar).
         self.margen_m = margen_m
@@ -182,6 +182,9 @@ class Libreta:
         # Si sale por una salida que ya sabe a donde lleva, el lugar al que llega es ese,
         # aunque la posicion este corrida hasta esto (ver anotar).
         self.margen_camino_m = margen_camino_m
+        # Si el lugar al que lleva el camino esta lejos y encaja a medias, otro lugar con
+        # la forma exacta a menos de esto (y mas cerca) gana (ver _otro_exacto).
+        self.margen_otro_m = margen_otro_m
         # Si sale de un lugar "adelante" (sin girar, sin acomodarse en el medio), todavia
         # puede estar dentro del cruce hasta esto: un aviso ahi con salidas que ese lugar
         # ya tiene es el mismo cruce visto de nuevo (ver _el_mismo_cruce). 0 = apagado
@@ -331,7 +334,9 @@ class Libreta:
             self.saliendo_por.lleva_a = hoja.numero
             self.saliendo_por.segundos = segundos
         elif self.saliendo_por.lleva_a != hoja.numero:
-            self.aviso = (f'la salida {self.saliendo_por.direccion} del {anterior.numero} ya '
+            # suma al aviso que ya hubiera (por ejemplo el de _otro_exacto), no lo pisa
+            self.aviso = (self.aviso + '. ' if self.aviso else '') + (
+                          f'la salida {self.saliendo_por.direccion} del {anterior.numero} ya '
                           f'llevaba al {self.saliendo_por.lleva_a}: no la cambio por el '
                           f'{hoja.numero}')
         for camino in hoja.salidas:
@@ -413,11 +418,39 @@ class Libreta:
                   and (suyas <= direcciones or direcciones <= suyas)
                   and distancia <= self.margen_camino_m)
         self._camino_encaja = encaja
+        otro = self._otro_exacto(x, y, direcciones, destino, suyas, distancia)
+        if otro is not None:
+            self._camino_encaja = False     # no ancla en un lugar elegido asi
+            self.aviso = (f'por el camino era el {destino.numero} (a {distancia:.2f} m, '
+                          f'salidas {sorted(suyas)}), pero el {otro.numero} tiene la forma '
+                          f'exacta y esta mas cerca: elijo el {otro.numero}')
+            return otro
         if not encaja:
             self.aviso = (f'por el camino llegue al {destino.numero}, aunque lo que veo no '
                           f'encaja (salidas {sorted(direcciones)} contra {sorted(suyas)}, a '
                           f'{distancia:.2f} m): confio en el camino')
         return destino
+
+    def _otro_exacto(self, x, y, direcciones, destino, suyas, distancia):
+        """Otro lugar que le gana al destino del camino, o None.
+
+        09/12 21:32: volviendo del 14 al oeste el detector no aviso el 11 (lo junto con
+        el 12). Por el camino tocaba el 11 (a 65 cm, con una salida de mas), pero el 12
+        estaba a 31 cm con la forma exacta. Gana otro lugar solo si:
+        - el destino no tiene exactamente las salidas que se ven;
+        - el destino esta lejos: a mas de margen_m (fuera de lo que se corre /odom);
+        - el otro tiene exactamente las salidas que se ven (contando por donde vino);
+        - el otro esta a menos de margen_otro_m y mas cerca que el destino.
+        """
+        if suyas == direcciones or distancia <= self.margen_m:
+            return None
+        candidatos = [
+            hoja for hoja in self.lugares
+            if hoja is not destino
+            and {s.direccion for s in hoja.salidas} == direcciones
+            and math.hypot(hoja.x - x, hoja.y - y) <= self.margen_otro_m
+            and math.hypot(hoja.x - x, hoja.y - y) < distancia]
+        return self._mas_cercano(candidatos, x, y)
 
     def parecidos(self, x, y, direcciones):
         """Todos los lugares anotados que coinciden en posicion (con el margen) y forma."""

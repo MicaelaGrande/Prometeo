@@ -531,3 +531,44 @@ def test_al_anclar_la_llegada_se_corre_igual():
     libreta.anotar('bifurcacion', 1.53, -0.02, OESTE_RAD, ['izquierda', 'adelante'], 0.0)
     libreta.corregir_llegada(-0.26, 0.02)
     assert libreta.llegada == pytest.approx((1.27, 0.0))
+
+
+# --- Otro lugar exacto le gana al camino (09/12 21:32, grabacion_212821) ---
+
+def _once_doce_catorce(x12=0.127, y12=2.586):
+    """La libreta como estaba a las 21:31:59: sale del 14 al oeste, que lleva al 11."""
+    libreta = Libreta(margen_m=0.30)
+    once = Lugar(11, 0.295, 2.233, 'bifurcacion',
+                 [Salida(ESTE, PROBADA, 14), Salida(OESTE, PROBADA, 12),
+                  Salida(NORTE, PROBADA, 10)])
+    doce = Lugar(12, x12, y12, 'curva', [Salida(NORTE, PROBADA, 13), Salida(ESTE, PROBADA, 11)])
+    catorce = Lugar(14, 0.05, 1.04, 'curva', [Salida(NORTE, PROBADA, 15), Salida(OESTE, PROBADA, 11)])
+    libreta.lugares = [once, doce, catorce]
+    libreta.actual = catorce
+    libreta.tomar_salida(math.pi / 2, AvisoLugar.ADELANTE)   # mirando al oeste: sale al oeste
+    return libreta, once, doce
+
+
+def test_el_detector_se_salteo_el_11_y_elige_el_12_que_encaja_exacto():
+    libreta, once, doce = _once_doce_catorce()
+    # aviso real: curva ['derecha'] en (-0.16, 2.69) mirando al oeste = salidas norte y este
+    hoja, es_nuevo = libreta.anotar('curva', -0.160, 2.694, math.pi / 2, [AvisoLugar.DERECHA])
+    assert hoja is doce and not es_nuevo
+    assert not libreta.reconocido_sin_dudas            # no ancla
+    assert 'elijo el 12' in libreta.aviso
+    # las uniones que ya sabia no se pisan
+    assert [s for s in libreta.lugares[2].salidas if s.direccion == OESTE][0].lleva_a == 11
+    assert [s for s in doce.salidas if s.direccion == ESTE][0].lleva_a == 11
+
+
+def test_si_el_otro_esta_a_mas_de_40_cm_confia_en_el_camino():
+    libreta, once, doce = _once_doce_catorce(x12=0.127, y12=2.30)   # 12 a ~48 cm
+    hoja, _ = libreta.anotar('curva', -0.160, 2.694, math.pi / 2, [AvisoLugar.DERECHA])
+    assert hoja is once
+
+
+def test_si_el_destino_esta_dentro_de_los_30_cm_confia_en_el_camino():
+    libreta, once, doce = _once_doce_catorce()
+    # el aviso cae a 22 cm del 11 (y a 16 cm del 12): el 11 no esta lejos, gana el camino
+    hoja, _ = libreta.anotar('curva', 0.15, 2.40, math.pi / 2, [AvisoLugar.DERECHA])
+    assert hoja is once
