@@ -46,7 +46,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
+from std_msgs.msg import Empty, Float32, Float32MultiArray, String
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
@@ -147,8 +147,8 @@ class NodoMover(Node):
         self.create_subscription(String, 'estado_motores', self.al_estado_motores, 10)
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
-        # 11/12: mapeo avisa si esta volviendo (los pasillos van a velocidad_vuelta)
-        self.create_subscription(Bool, '/navegacion/rapido', self.al_cambiar_rapido, 10)
+        # 11/12: volviendo, mapeo avisa cuantos cm del tramo puede ir a velocidad_vuelta
+        self.create_subscription(Float32, '/navegacion/rapido_cm', self.al_cambiar_rapido, 10)
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Odometry, '/navegacion/poner_posicion', self.al_poner, 10)
@@ -301,10 +301,10 @@ class NodoMover(Node):
 
     def al_cambiar_rapido(self, mensaje):
         with self.lock:
-            if self.conductor.rapido != mensaje.data:
-                self.get_logger().info('Volviendo: pasillos a %.2f' % self.conductor.velocidad_vuelta
-                                       if mensaje.data else 'Ya no vuelvo: velocidad normal')
-            self.conductor.rapido = mensaje.data
+            if mensaje.data > 0:
+                self.get_logger().info('Volviendo: los primeros %.0f cm del tramo a %.2f'
+                                       % (mensaje.data, self.conductor.velocidad_vuelta))
+            self.conductor.rapido_cm = max(0.0, mensaje.data)
 
     def al_llegar_a_lugar(self, lugar):
         with self.lock:

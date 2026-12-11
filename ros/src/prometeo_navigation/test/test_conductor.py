@@ -621,15 +621,17 @@ def test_frente_que_no_coincide_con_las_ruedas_no_se_usa():
     assert not frente_no_coincide(lugar)
 
 
-def test_volviendo_los_pasillos_van_a_velocidad_vuelta():
+def test_volviendo_va_rapido_solo_hasta_cerca_del_lugar_siguiente():
     c = conductor()
     c.velocidad_vuelta = c.pv.velocidad + 0.03
     c.cambio_de_modo(auto=True, terminado=False)
     c.paso(Mundo().entrada())
     assert c._pieza.p.velocidad == c.pv.velocidad          # explorando: la normal
-    c.rapido = True
-    c._empezar_a_avanzar()                                 # el pasillo siguiente
-    assert c._pieza.p.velocidad == c.velocidad_vuelta
-    c.rapido = False
+    c.rapido_cm = 30.0                                      # mapeo: 30 cm rapido
     c._empezar_a_avanzar()
+    assert c._pieza.p.velocidad == c.velocidad_vuelta
+    mundo = Mundo()
+    correr(c, mundo, segundos=mundo.t + 6.0)
+    assert c._pieza.p.velocidad == c.pv.velocidad          # despues de 30 cm, la normal
+    c._empezar_a_avanzar()                                  # el mismo tramo otra vez: normal
     assert c._pieza.p.velocidad == c.pv.velocidad

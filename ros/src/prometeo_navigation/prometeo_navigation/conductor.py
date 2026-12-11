@@ -114,10 +114,12 @@ class Conductor:
         self.retroceso_bandeja_cm = retroceso_bandeja_cm
         self.desde_la_bandeja = False              # la proxima VUELTA retrocede eso primero
         self.servo_camara = 90.0                   # lo ultimo que se mando al servo de la camara
-        # 11/12: volviendo (mapeo lo avisa por /navegacion/rapido) los pasillos van a esta
-        # velocidad, si esta puesta. Cambia desde el pasillo siguiente
-        self.rapido = False
+        # 11/12: volviendo, mapeo avisa (/navegacion/rapido_cm) cuantos cm del tramo
+        # siguiente puede ir a velocidad_vuelta: los metros conocidos del tramo menos un
+        # margen. Despues vuelve a la normal, ANTES de llegar al lugar. 0 = normal
+        self.rapido_cm = 0.0
         self.velocidad_vuelta = None
+        self._rapido_hasta_cm = 0.0
         self.garra = garra
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
@@ -446,8 +448,12 @@ class Conductor:
         if self.ancho.valor is not None:
             objetivo = max(objetivo, self.ancho.valor / 2 - self.geo.costado_al_costado)
         pv = self.pv
-        if self.rapido and self.velocidad_vuelta and self.velocidad_vuelta > self.pv.velocidad:
+        self._rapido_hasta_cm = 0.0
+        if (self.rapido_cm > 0 and self.velocidad_vuelta
+                and self.velocidad_vuelta > self.pv.velocidad):
             pv = replace(self.pv, velocidad=self.velocidad_vuelta)
+            self._rapido_hasta_cm = self.rapido_cm
+            self.rapido_cm = 0.0                   # una vez por tramo
         self._pieza = Avanzar(pv, self.geo, self.pa, self.pg, self.ancho, self._base(),
                               objetivo, 0.0, self._ve_si_se_mueve())
         self.etapa = AVANZANDO
@@ -459,6 +465,10 @@ class Conductor:
         orden = self._pieza.paso(self.angulo, e.frente, e.izquierda, e.derecha,
                                  encoders_cm, e.ahora, e.dt, e.frenado, rumbo_imu=rumbo_imu)
         self.posicion.avanzar((self._pieza.avanzado_cm - antes) / 100)
+        if self._rapido_hasta_cm and self._pieza.avanzado_cm >= self._rapido_hasta_cm:
+            self._rapido_hasta_cm = 0.0
+            self._pieza.p = self.pv                 # cerca del lugar: velocidad normal
+            self._pieza.avisos.append('cerca del lugar siguiente: velocidad normal')
         self._pasar_avisos(self._pieza.avisos)
         if self._pieza.freno_por_cerca:
             self._mirando_desde = e.ahora           # si nadie avisa, sigue (paso)

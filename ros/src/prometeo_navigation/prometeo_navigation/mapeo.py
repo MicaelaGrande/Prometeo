@@ -66,7 +66,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.task import Future
-from std_msgs.msg import Bool, Empty, Float32MultiArray, String
+from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
 from huggin_vision_msgs.msg import DetectionArray
 
@@ -107,6 +107,9 @@ def libreta_a_json(libreta, camino=()):
         'camino': list(camino),
     })
 
+
+# 11/12: volviendo, deja de ir rapido esto antes del final conocido del tramo (m)
+MARGEN_RAPIDO_M = 0.7
 
 class NodoMapeo(Node):
 
@@ -162,8 +165,8 @@ class NodoMapeo(Node):
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(String, '/decision/estado', self.al_estado_decision, 10)
         self.pub_seguridad = self.create_publisher(Bool, '/prometeo/seguridad_habilitada', 10)
-        # 11/12: volviendo, el mover va mas rapido por los pasillos (velocidad_vuelta)
-        self.pub_rapido = self.create_publisher(Bool, '/navegacion/rapido', 10)
+        # 11/12: volviendo, cuantos cm del tramo puede ir rapido el mover (velocidad_vuelta)
+        self.pub_rapido = self.create_publisher(Float32, '/navegacion/rapido_cm', 10)
         self.pub_brazo = self.create_publisher(Float32MultiArray, '/prometeo/brazo/cmd', 10)
         ActionServer(self, Volver, '/volver', self.ejecutar_volver,
                      cancel_callback=self.al_cancelar_volver)
@@ -369,6 +372,12 @@ class NodoMapeo(Node):
             self.segundos_final = largada[0].segundos if largada else None
         self.get_logger().info(
             f'Vuelta: {" -> ".join(map(str, self.camino))} -> largada. Salgo al {direccion}')
+        # Rapido solo lo que sabe que mide el tramo, menos un margen para frenar antes del
+        # lugar siguiente. Sin metros conocidos (o tramo corto): velocidad normal
+        tramo = [s for s in hoja.salidas if s.direccion == direccion]
+        metros = tramo[0].metros if tramo else None
+        rapido_cm = max(0.0, (metros - MARGEN_RAPIDO_M) * 100) if metros else 0.0
+        self.pub_rapido.publish(Float32(data=rapido_cm))
         self.pedir_mover(salida_hacia(orientacion, direccion), ultimo)
 
     def pedir_mover(self, salida, ultimo, al_final=None, intentos=6, siempre=False,
@@ -573,7 +582,8 @@ class NodoMapeo(Node):
 
     def publicar(self):
         self.pub_libreta.publish(String(data=libreta_a_json(self.libreta, self.camino)))
-        self.pub_rapido.publish(Bool(data=self.volviendo is not None))
+        if self.volviendo is None:
+            self.pub_rapido.publish(Float32(data=0.0))
 
 
 def main():
