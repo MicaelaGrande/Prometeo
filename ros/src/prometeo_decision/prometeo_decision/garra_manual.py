@@ -10,8 +10,8 @@
 #      El panel lo muestra y activa los botones Listo / No pude.
 #   3. Los operadores mueven la garra y aprietan un boton: el panel publica
 #      /garra/respuesta y este nodo le contesta a Decision LISTO o FALLO.
-#   4. Si nadie aprieta nada en tiempo_max_brazo_s (partida.yaml), cuenta como
-#      No pude (Decision reintenta o sigue con otra cosa).
+#   4. Espera sin limite de tiempo (11/12): hasta que aprieten un boton, o hasta
+#      que Decision cancele el pedido (PARAR / Reiniciar).
 #
 # Mientras espera, el robot queda quieto: Decision no pide nada mas hasta la respuesta.
 #
@@ -25,18 +25,16 @@
 #                     un click viejo conteste un pedido nuevo.
 #
 # Se corre (lo lanza autonomia.launch.py con sin_brazo:=false):
-#   ros2 run prometeo_decision garra_manual --ros-args --params-file .../partida.yaml
+#   ros2 run prometeo_decision garra_manual
 
 import json
 import threading
-import time
 
 import rclpy
 from rclpy.action import ActionServer, CancelResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
@@ -92,7 +90,7 @@ class Espera:
     def __init__(self, numero):
         self.numero = numero
         self.evento = threading.Event()
-        self.resultado = None   # LISTO, NO_PUDE, o None si se reemplazo o se acabo el tiempo
+        self.resultado = None   # LISTO, NO_PUDE, o None si se reemplazo o se cancelo
 
     def contestar(self, resultado):
         self.resultado = resultado
@@ -103,14 +101,6 @@ class GarraManual(Node):
 
     def __init__(self):
         super().__init__('garra_manual')
-        # El mismo tiempo que espera Decision (partida.yaml), asi el panel deja de
-        # mostrar el pedido cuando Decision ya lo dio por fallado.
-        self.tiempo_max = self.declare_parameter(
-            'tiempo_max_brazo_s', Parameter.Type.DOUBLE).value
-        if self.tiempo_max is None:
-            raise RuntimeError(
-                'Falta tiempo_max_brazo_s: lanzar con autonomia.launch.py, o agregar '
-                '--ros-args --params-file .../my_robot_bringup/config/partida.yaml')
 
         self.candado = threading.Lock()
         self.numero = 0          # id del ultimo pedido
@@ -127,8 +117,7 @@ class GarraManual(Node):
                      callback_group=grupo)
         self.publicar_pedido(pedido(0))
         self.create_timer(1.0, lambda: self.publicar_pedido(self.ultimo_pedido))
-        self.get_logger().info(
-            f'Garra a mano lista: espera Listo / No pude hasta {self.tiempo_max:.0f} s')
+        self.get_logger().info('Garra a mano lista: espera Listo / No pude (sin limite de tiempo)')
 
     def publicar_pedido(self, texto):
         self.ultimo_pedido = texto
@@ -145,16 +134,11 @@ class GarraManual(Node):
         self.publicar_pedido(pedido(espera.numero, accion, color))
         self.get_logger().info(f'Pedido {espera.numero}: {texto_del_pedido(accion, color)}')
 
-        fin = time.monotonic() + self.tiempo_max
+        # Sin limite de tiempo: hasta la respuesta, o hasta que Decision cancele
         cancelado = False
         while not espera.evento.wait(0.1):
             if goal_handle.is_cancel_requested:
                 cancelado = True
-                break
-            if time.monotonic() >= fin:
-                self.get_logger().warn(
-                    f'Pedido {espera.numero}: nadie contesto en {self.tiempo_max:.0f} s, '
-                    'cuenta como No pude')
                 break
 
         with self.candado:

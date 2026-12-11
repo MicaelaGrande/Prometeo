@@ -808,7 +808,7 @@ function mostrarPedidoGarra(texto) {
   let p; try { p = JSON.parse(texto); } catch (e) { return; }
   const hay = !!p.accion;
   const nuevo = hay && (!pedidoGarra || pedidoGarra.id !== p.id);
-  if (!hay && pedidoGarra && garraContestada !== pedidoGarra.id) anotar("Garra: nadie contestó a tiempo, cuenta como No pude", "freno");
+  if (!hay && pedidoGarra && garraContestada !== pedidoGarra.id) anotar("Garra: el pedido se cerró sin respuesta (PARAR o Reiniciar)", "freno");
   pedidoGarra = hay ? p : null;
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
