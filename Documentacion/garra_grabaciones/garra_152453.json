@@ -1,0 +1,634 @@
+[
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "15:26:09.596",
+    "fin": "15:27:09.611",
+    "duracion_s": 60.0,
+    "robot_x_y_rumbo": [
+      1.985,
+      -0.504,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      22.068965911865234,
+      26.689655303955078,
+      5.551723957061768
+    ],
+    "cubo_antes": {
+      "hora": "15:26:06.494",
+      "x_m": 0.241,
+      "y_m": 0.051,
+      "z_m": 0.106,
+      "confianza": 0.91,
+      "hace_s": 3.1
+    },
+    "cubo_durante": {
+      "hora": "15:26:55.577",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.94
+    },
+    "movimientos": [],
+    "nota": "se corto sin respuesta: Decision volvio a pedir"
+  },
+  {
+    "id": 2,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "15:27:09.611",
+    "fin": "15:28:09.619",
+    "duracion_s": 60.0,
+    "robot_x_y_rumbo": [
+      1.985,
+      -0.504,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      22.068965911865234,
+      25.810344696044922,
+      5.551723957061768
+    ],
+    "cubo_antes": {
+      "hora": "15:27:08.232",
+      "x_m": 0.138,
+      "y_m": -0.05,
+      "z_m": 0.113,
+      "confianza": 0.93,
+      "hace_s": 1.4
+    },
+    "cubo_durante": {
+      "hora": "15:27:17.918",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.94
+    },
+    "movimientos": [
+      {
+        "t_s": 7.01,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 7.6,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 7.9,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 8.3,
+        "base": 100.0,
+        "hombro": 34.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 9.0,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 10.74,
+        "base": 100.0,
+        "hombro": 42.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 10.81,
+        "base": 100.0,
+        "hombro": 46.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 11.89,
+        "base": 100.0,
+        "hombro": 50.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.39,
+        "base": 100.0,
+        "hombro": 54.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.5,
+        "base": 100.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.22,
+        "base": 100.0,
+        "hombro": 62.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.3,
+        "base": 100.0,
+        "hombro": 66.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.4,
+        "base": 100.0,
+        "hombro": 70.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.72,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.8,
+        "base": 100.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 19.4,
+        "base": 100.0,
+        "hombro": 82.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 19.5,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 20.0,
+        "base": 100.0,
+        "hombro": 90.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 20.8,
+        "base": 100.0,
+        "hombro": 94.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 20.9,
+        "base": 100.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.71,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.8,
+        "base": 100.0,
+        "hombro": 106.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.19,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.3,
+        "base": 100.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.5,
+        "base": 96.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.6,
+        "base": 92.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.71,
+        "base": 88.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.8,
+        "base": 84.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.5,
+        "base": 80.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.6,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.8,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.9,
+        "base": 68.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.19,
+        "base": 64.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.29,
+        "base": 60.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.19,
+        "base": 56.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.6,
+        "base": 60.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.7,
+        "base": 64.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.9,
+        "base": 68.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.8,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 33.9,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 36.66,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 52.9,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 8.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 54.6,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 56.79,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 60.0,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 16.0,
+        "pinza": 90.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir"
+  },
+  {
+    "id": 3,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "15:28:09.619",
+    "fin": "15:29:09.718",
+    "duracion_s": 60.1,
+    "robot_x_y_rumbo": [
+      1.985,
+      -0.504,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      22.068965911865234,
+      25.810344696044922,
+      5.551723957061768
+    ],
+    "cubo_antes": {
+      "hora": "15:28:09.273",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.94,
+      "hace_s": 0.3
+    },
+    "cubo_durante": {
+      "hora": "15:28:11.167",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.94
+    },
+    "movimientos": [
+      {
+        "t_s": 1.79,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 1.89,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 3.41,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 28.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 3.49,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 5.59,
+        "base": 72.0,
+        "hombro": 102.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 5.69,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 9.38,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 28.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 9.48,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 11.7,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 15.39,
+        "base": 72.0,
+        "hombro": 102.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 16.29,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 18.1,
+        "base": 72.0,
+        "hombro": 94.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 18.19,
+        "base": 72.0,
+        "hombro": 90.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 20.79,
+        "base": 72.0,
+        "hombro": 86.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 20.89,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 23.48,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 23.58,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 28.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 24.79,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 24.89,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 26.28,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 40.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 26.39,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 44.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 30.69,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 48.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 30.78,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.1,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 40.75,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "15:30:19.499",
+    "fin": null,
+    "duracion_s": null,
+    "robot_x_y_rumbo": [
+      0.283,
+      -0.281,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      20.775861740112305,
+      27.568965911865234,
+      3.931034564971924
+    ],
+    "cubo_antes": {
+      "hora": "15:30:18.208",
+      "x_m": 0.156,
+      "y_m": -0.005,
+      "z_m": 0.114,
+      "confianza": 0.92,
+      "hace_s": 1.3
+    },
+    "cubo_durante": null,
+    "movimientos": []
+  }
+]
