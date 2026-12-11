@@ -1,0 +1,62 @@
+[
+  {
+    "id": 5,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "15:31:21.534",
+    "fin": "15:32:19.524",
+    "duracion_s": 58.0,
+    "robot_x_y_rumbo": [
+      0.283,
+      -0.281,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      20.44827651977539,
+      28.741378784179688,
+      26.879310607910156
+    ],
+    "cubo_antes": null,
+    "cubo_durante": {
+      "hora": "15:31:28.973",
+      "x_m": 0.371,
+      "y_m": 0.014,
+      "z_m": 0.1,
+      "confianza": 0.92
+    },
+    "movimientos": [],
+    "nota": "se corto sin respuesta: Decision volvio a pedir"
+  },
+  {
+    "id": 6,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "15:32:19.524",
+    "fin": "15:33:19.615",
+    "duracion_s": 60.1,
+    "robot_x_y_rumbo": [
+      0.283,
+      -0.281,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      107.3448257446289,
+      53.41379165649414,
+      21.775861740112305
+    ],
+    "cubo_antes": {
+      "hora": "15:32:10.749",
+      "x_m": 0.413,
+      "y_m": 0.027,
+      "z_m": 0.095,
+      "confianza": 0.9,
+      "hace_s": 8.8
+    },
+    "cubo_durante": null,
+    "movimientos": []
+  }
+]
