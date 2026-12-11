@@ -1524,6 +1524,13 @@ const BR_COMBOS = {
   padEstirar: [[1, +1, false], [2, +1, true]],
   padRecoger: [[1, -1, false], [2, -1, true]],
 };
+// Suma a "a" un paso de la tecla combinada k (hombro "grados", codo grados x proporcion).
+// Si alguno de los dos se pasaria de su limite, no suma nada.
+function brComboSumar(a, k, grados) {
+  const combo = BR_COMBOS[k], proporcion = +$("br-combo").value || 0, prueba = a.slice();
+  for (const [i, signo, usaProporcion] of combo) prueba[i] += signo * grados * (usaProporcion ? proporcion : 1);
+  if (combo.every(([i]) => brLim(i, prueba[i]) === Math.round(prueba[i] * 10) / 10)) a.splice(0, 4, ...prueba);
+}
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
 function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
 function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
@@ -1582,14 +1589,7 @@ setInterval(() => {
   }
   // + Estirar / − Recoger: hombro y codo juntos (codo = proporcion x hombro). Si alguno de
   // los dos llegaria a su limite, no se mueve ninguno: asi el brazo no pierde la forma.
-  const proporcion = +$("br-combo").value || 0;
-  for (const k of brApretadas) {
-    const combo = BR_COMBOS[k];
-    if (!combo) continue;
-    const prueba = a.slice();
-    for (const [i, signo, usaProporcion] of combo) prueba[i] += signo * paso * (usaProporcion ? proporcion : 1);
-    if (combo.every(([i]) => brLim(i, prueba[i]) === Math.round(prueba[i] * 10) / 10)) a.splice(0, 4, ...prueba);
-  }
+  for (const k of brApretadas) if (BR_COMBOS[k]) brComboSumar(a, k, paso);
   const lim = a.map((v, i) => brLim(i, v));
   if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, "teclado", true);
 }, BR_TICK_MS);
@@ -1653,6 +1653,11 @@ const padTecla = p => document.querySelector(`#br-pad [data-code="${p.code}"]`);
 garraEtiquetas();
 function padApretar(p) {
   padTecla(p).classList.add("on");
+  if (p.brazo && BR_COMBOS[p.brazo]) {   // + / -: un paso enseguida con los dos servos, y si se mantiene sigue
+    const a = brPedido.slice(); brComboSumar(a, p.brazo, BR_PASO);
+    const lim = a.map((v, i) => brLim(i, v));
+    if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, p.t.toLowerCase(), true);
+  }
   if (p.brazo) brApretadas.add(p.brazo);
   else if (p.camara) camApretadas.add(p.camara);
   else p.accion();
