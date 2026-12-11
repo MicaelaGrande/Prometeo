@@ -52,6 +52,7 @@ from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
 
 from prometeo_navigation.acercar import Garra, ParametrosAcercar
+from prometeo_navigation.bandeja import ParametrosBandeja
 from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import ParametrosAvance
 from prometeo_navigation.conductor import (
@@ -105,7 +106,11 @@ DECIMALES = (
     'giro_max_acercarse', 'angulo_max_avanzando_grados', 'frenar_desde_cm',
     'distancia_para_alinear_cm', 'confianza_cubo', 'tiempo_sin_ver_s', 'max_a_ciegas_cm',
     'giro_busqueda_grados', 'retroceso_busqueda_cm', 'velocidad_retroceso',
-    'radio_cilindro_cm', 'margen_cilindro_cm', 'tolerancia_testigo_cm')
+    'radio_cilindro_cm', 'margen_cilindro_cm', 'tolerancia_testigo_cm',
+    # partida.yaml: acercarse a la bandeja (11/12, bandeja.py)
+    'bandeja_velocidad', 'bandeja_velocidad_cerca', 'bandeja_cerca_cm', 'bandeja_confianza',
+    'bandeja_tiempo_sin_ver_s', 'bandeja_frente_pegado_cm', 'bandeja_extra_cm',
+    'bandeja_max_derecho_cm', 'bandeja_quieto_s', 'bandeja_retroceso_cm')
 
 
 class NodoMover(Node):
@@ -228,6 +233,11 @@ class NodoMover(Node):
             v['retroceso_busqueda_cm'], v['velocidad_retroceso'], v['costado_minimo_cm'],
             v['max_busquedas'], v['radio_cilindro_cm'], v['margen_cilindro_cm'],
             v['tolerancia_testigo_cm'])
+        bandeja = ParametrosBandeja(
+            v['bandeja_velocidad'], v['bandeja_velocidad_cerca'], v['bandeja_cerca_cm'],
+            v['ganancia_centrar'], v['giro_max_acercarse'], v['bandeja_confianza'],
+            v['bandeja_tiempo_sin_ver_s'], v['bandeja_frente_pegado_cm'], v['bandeja_extra_cm'],
+            v['bandeja_max_derecho_cm'], v['bandeja_quieto_s'], v['movimiento_minimo_cm'])
         garra = Garra(v['garra_al_costado_cm'], v['garra_adelante_cm'], v['garra_tolerancia_cm'],
                       v['robot_largo_cm'] / 2, v['sensor_frente_adelante_cm'])
         return Conductor(geo, giro, acomodo, avance, acercar, garra,
@@ -236,7 +246,8 @@ class NodoMover(Node):
                          anticipo_inicial=r(v['anticipo_giro_grados']),
                          imu_congelada_s=v['imu_congelada_s'],
                          imu_congelada_ruedas=v['imu_congelada_ruedas'],
-                         espera_mirar_s=v['espera_mirar_s'])
+                         espera_mirar_s=v['espera_mirar_s'],
+                         bandeja=bandeja, retroceso_bandeja_cm=v['bandeja_retroceso_cm'])
 
     # --- lo que llega -------------------------------------------------------------
 

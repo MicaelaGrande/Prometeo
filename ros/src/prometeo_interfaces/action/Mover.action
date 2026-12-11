@@ -2,7 +2,8 @@
 # Acciones (constantes: en el codigo, Mover.Goal.IR_A_SALIDA y Mover.Goal.ACERCARSE)
 string IR_A_SALIDA="ir_a_salida"
 string ACERCARSE="acercarse"
-string accion          # IR_A_SALIDA o ACERCARSE
+string ACERCARSE_BANDEJA="acercarse_bandeja"   # 11/12: lo pide Mapeo al final de la vuelta con cubo
+string accion          # IR_A_SALIDA, ACERCARSE o ACERCARSE_BANDEJA
 # Salida especial, ademas de las de Lugar: dar media vuelta (callejon)
 string VUELTA="vuelta"
 string salida          # Lugar.IZQUIERDA, Lugar.ADELANTE, Lugar.DERECHA o VUELTA (solo IR_A_SALIDA)

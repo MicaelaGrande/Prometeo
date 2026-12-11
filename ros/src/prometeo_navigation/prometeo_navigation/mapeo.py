@@ -29,8 +29,9 @@
 # probar, o retroceder al lugar con opciones mas cercano).
 #
 # modo_actual (de la llave, ver prometeo_interfaces/msg/Modo.msg): solo trabaja en AUTO.
-# Al pasar a AUTO arranca la ronda: la libreta sale de la largada (lugar 0) hacia el
-# norte, y se anota la hora para medir el primer tramo.
+# La PRIMERA vez que pasa a AUTO arranca la ronda: la libreta sale de la largada (lugar 0)
+# hacia el norte, y se anota la hora para medir el primer tramo. Si despues pasan a MANUAL
+# (plan B: acomodarlo un poco) y vuelven a AUTO, sigue con la libreta como estaba.
 # En TERMINADO no hace nada mas.
 #
 #   /navegacion/lugar (detector)        ──► Libreta.anotar()        ──┐
@@ -54,6 +55,7 @@
 
 import json
 import math
+from collections import deque
 from dataclasses import asdict
 
 import rclpy
@@ -64,10 +66,13 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.task import Future
-from std_msgs.msg import Empty, String
+from std_msgs.msg import Bool, Empty, Float32MultiArray, String
+
+from huggin_vision_msgs.msg import DetectionArray
 
 from prometeo_interfaces.action import Mover, Volver
 from prometeo_interfaces.msg import Lugar as AvisoLugar
+from prometeo_navigation.bandeja import bandeja_entera
 from prometeo_navigation.exploracion import elegir_salida
 from prometeo_navigation.libreta import LARGADA, Libreta, correccion_de_ancla, salida_hacia
 from prometeo_navigation.modos import AUTO
@@ -75,6 +80,20 @@ from prometeo_navigation.vuelta import camino_a_la_largada
 
 # Si no se sabe cuanto tardo el primer tramo (la largada), avanza esto antes de frenar
 SEGUNDOS_LARGADA_SI_NO_SE_SABE = 3.0
+
+# La bandeja (11/12): al final de la vuelta, si la camara la ve en VISTAS_BANDEJA de las
+# ultimas IMAGENES_BANDEJA imagenes, adelante y a menos de DISTANCIA_MAX_BANDEJA_M, el
+# robot se acerca y se pega a ella en vez de dar media vuelta.
+VISTAS_BANDEJA = 3
+IMAGENES_BANDEJA = 5
+DISTANCIA_MAX_BANDEJA_M = 1.6
+CONFIANZA_BANDEJA = 0.5
+# Saludo con la garra al terminar la ronda: [base, hombro, codo, pinza] (grados, como el
+# panel). Brazo en reposo; pinza 90 = abierta, 30 = cerrada. Abre y cierra dos veces.
+SALUDO = ([100.0, 30.0, 20.0, 90.0], [100.0, 30.0, 20.0, 30.0],
+          [100.0, 30.0, 20.0, 90.0], [100.0, 30.0, 20.0, 30.0],
+          [100.0, 30.0, 20.0, 90.0])
+SALUDO_PASO_S = 0.8
 
 
 def libreta_a_json(libreta, camino=()):
@@ -116,6 +135,10 @@ class NodoMapeo(Node):
         # Durante la media vuelta en el pasillo del cubo no se anotan lugares: el cilindro
         # esta cerca y el detector podria creer que es un callejon.
         self.ignorar_lugares = False
+        # La bandeja (11/12): None = no la busca; si no, las ultimas imagenes (True = la vio)
+        self.mirando_bandeja = None
+        self.en_la_bandeja = False     # pegado a la bandeja, esperando que suelten el cubo
+        self.saludo = None             # los pasos que faltan del saludo de la garra
 
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(AvisoLugar, '/navegacion/lugar', self.al_llegar, 10)
@@ -130,6 +153,12 @@ class NodoMapeo(Node):
         self.mover = ActionClient(self, Mover, '/mover')
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
         self.pub_posicion = self.create_publisher(Odometry, '/navegacion/poner_posicion', 10)
+        # La bandeja (11/12): la ve la camara, se apaga el freno para pegarse, Decision dice
+        # si quedan colores despues de soltar, y al terminar la garra saluda.
+        self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
+        self.create_subscription(String, '/decision/estado', self.al_estado_decision, 10)
+        self.pub_seguridad = self.create_publisher(Bool, '/prometeo/seguridad_habilitada', 10)
+        self.pub_brazo = self.create_publisher(Float32MultiArray, '/prometeo/brazo/cmd', 10)
         ActionServer(self, Volver, '/volver', self.ejecutar_volver,
                      cancel_callback=self.al_cancelar_volver)
         self.publicar()
@@ -184,15 +213,21 @@ class NodoMapeo(Node):
         if activo == self.activo:
             return   # la llave repite el modo una vez por segundo
         self.activo = activo
-        if activo:
+        if activo and self.hora_inicio is None:
             # Arranca la ronda: sale de la largada (lugar 0) y desde aca se mide el
             # primer tramo, hasta el primer lugar
             self.hora_inicio = self.ahora()
             self.libreta.arrancar(self.hora_inicio)
             self.publicar()
             self.get_logger().info('Automatico: arranca la ronda, anoto lugares')
+        elif activo:
+            # 10/12, plan B: pasaron a MANUAL para acomodarlo un poco (por ejemplo frente
+            # al cubo) y volvieron a AUTO. La ronda sigue con la libreta como estaba: no
+            # vuelve a la largada. La posicion la siguen contando las ruedas. Si lo sacaron
+            # a otro pasillo, la libreta no lo sabe. Ronda nueva: reiniciar el stack.
+            self.get_logger().info('Automatico otra vez: sigo la ronda con la libreta como estaba')
         else:
-            # La llave es de una sola via: si deja de estar en AUTO, es que termino.
+            # En MANUAL no anota nada: lo que mueva la persona no son lugares de la ronda.
             self.get_logger().info(f'Modo {mensaje.data}: no anoto mas')
 
     def al_pedir_explorar(self, _mensaje):
@@ -324,7 +359,8 @@ class NodoMapeo(Node):
             f'Vuelta: {" -> ".join(map(str, self.camino))} -> largada. Salgo al {direccion}')
         self.pedir_mover(salida_hacia(orientacion, direccion), ultimo)
 
-    def pedir_mover(self, salida, ultimo, al_final=None, intentos=6, siempre=False):
+    def pedir_mover(self, salida, ultimo, al_final=None, intentos=6, siempre=False,
+                    accion=Mover.Goal.IR_A_SALIDA):
         """Le pide una salida a /mover. Reintenta si la rechaza (siempre=True: aunque no
         se este volviendo, por ejemplo al retomar).
 
@@ -341,7 +377,7 @@ class NodoMapeo(Node):
         def reintentar():
             temporizador.cancel()
             if (siempre or self.volviendo is not None) and self.activo:
-                self.pedir_mover(salida, ultimo, al_final, intentos - 1, siempre)
+                self.pedir_mover(salida, ultimo, al_final, intentos - 1, siempre, accion)
 
         def al_aceptar(futuro):
             nonlocal temporizador
@@ -356,7 +392,7 @@ class NodoMapeo(Node):
         temporizador = None
 
         self.mover.send_goal_async(
-            Mover.Goal(accion=Mover.Goal.IR_A_SALIDA, salida=salida)
+            Mover.Goal(accion=accion, salida=salida)
         ).add_done_callback(al_aceptar)
 
     def esperar_la_largada(self):
@@ -366,10 +402,13 @@ class NodoMapeo(Node):
         camara lo va a reconocer y el robot se va a acercar (eso toca Decision).
         """
         segundos = self.segundos_final or SEGUNDOS_LARGADA_SI_NO_SE_SABE
-        self.get_logger().info(f'Hacia la largada: media vuelta en {segundos:.1f} s')
+        self.get_logger().info(f'Hacia la largada: media vuelta en {segundos:.1f} s '
+                               '(si veo la bandeja antes, me acerco)')
+        self.mirando_bandeja = deque(maxlen=IMAGENES_BANDEJA)
 
         def llegar():
             self.temporizador.cancel()
+            self.mirando_bandeja = None
             self.get_logger().info('Llegue a la largada: doy media vuelta')
             # Llego mirando hacia afuera, al sur: del arranque al primer lugar no hay
             # giros (el primer giro ES el primer lugar), asi que se entra mirando al norte
@@ -394,6 +433,82 @@ class NodoMapeo(Node):
             fin = Volver.Result.BLOQUEADA
         if self.fin_volver is not None and not self.fin_volver.done():
             self.fin_volver.set_result(fin)
+
+    # ------------------------------ La bandeja (11/12) ------------------------------
+    # Solo en el ultimo tramo de la vuelta (la de Decision o el boton Volver): explorando
+    # nunca se busca la bandeja. Si la ve, en vez de dar media vuelta en la largada:
+    #   apaga el freno -> ACERCARSE_BANDEJA (se pega al centro) -> contesta /volver
+    #   (Decision pide Soltar; la garra va al color del cubo) -> si Decision sigue
+    #   buscando colores: prende el freno, retrocede 5 cm y da media vuelta (como al
+    #   arrancar); si termino: se queda y la garra saluda.
+
+    def al_ver(self, mensaje):
+        if self.mirando_bandeja is None:
+            return
+        bandeja = bandeja_entera(mensaje.detections, CONFIANZA_BANDEJA)
+        cerca = (bandeja is not None and math.hypot(bandeja.pose.position.x,
+                                                    bandeja.pose.position.y)
+                 <= DISTANCIA_MAX_BANDEJA_M)
+        self.mirando_bandeja.append(cerca)
+        if cerca and sum(self.mirando_bandeja) >= VISTAS_BANDEJA:
+            self.acercarse_a_la_bandeja(bandeja)
+
+    def acercarse_a_la_bandeja(self, bandeja):
+        self.mirando_bandeja = None
+        if self.temporizador is not None:
+            self.temporizador.cancel()
+        self.get_logger().info(
+            f'Veo la bandeja a {bandeja.pose.position.x * 100:.0f} cm: apago el freno y me '
+            'acerco (no doy media vuelta)')
+        # Llega a la largada mirando al sur (hacia la bandeja), como en llegar(): la media
+        # vuelta de despues se anota como salir de la largada hacia el norte.
+        self.orientacion = math.pi
+        self.libreta.llegar_a_la_largada(self.ahora())
+        self.publicar()
+        self.pub_seguridad.publish(Bool(data=False))
+        self.pedir_mover('', ultimo=False, siempre=True, accion=Mover.Goal.ACERCARSE_BANDEJA,
+                         al_final=self.al_llegar_a_la_bandeja)
+
+    def al_llegar_a_la_bandeja(self, resultado):
+        if resultado == Mover.Result.CANCELADA:
+            return
+        self.en_la_bandeja = True
+        if resultado != Mover.Result.TERMINADA:
+            self.avisar(f'No me pude pegar a la bandeja ({resultado}): suelten desde aca')
+        else:
+            self.get_logger().info('Pegado a la bandeja: termino la vuelta (ahora a soltar)')
+        if self.fin_volver is not None and not self.fin_volver.done():
+            self.fin_volver.set_result(Volver.Result.TERMINADA)
+
+    def al_estado_decision(self, mensaje):
+        texto = mensaje.data
+        if 'estado=terminado' in texto:
+            if self.saludo is None:
+                self.saludar()
+        elif self.en_la_bandeja and 'estado=buscando_color' in texto:
+            self.salir_de_la_bandeja()
+
+    def salir_de_la_bandeja(self):
+        # Soltaron el cubo y quedan colores: retrocede, media vuelta y entra otra vez
+        self.en_la_bandeja = False
+        self.get_logger().info('Soltaron el cubo y quedan colores: prendo el freno, '
+                               'retrocedo y doy media vuelta')
+        self.pub_seguridad.publish(Bool(data=True))
+        self.pedir_mover(Mover.Goal.VUELTA, ultimo=False, siempre=True,
+                         al_final=self.al_terminar_media_vuelta_en_la_largada)
+
+    def saludar(self):
+        # Termino la ronda: la garra abre y cierra dos veces (asi se ve que termino)
+        self.get_logger().info('Termino la ronda: saludo con la garra')
+        self.saludo = list(SALUDO)
+
+        def paso():
+            if not self.saludo:
+                reloj.cancel()
+                return
+            self.pub_brazo.publish(Float32MultiArray(data=self.saludo.pop(0)))
+
+        reloj = self.create_timer(SALUDO_PASO_S, paso)
 
     def al_moverse(self, odom):
         self.pose_ahora = odom.pose.pose
