@@ -197,14 +197,14 @@ def test_va_al_cubo_del_color_de_las_flechas():
 
 
 def test_si_lo_pierde_de_cerca_no_avanza_a_ciegas_frena_y_gira():
-    # La camara no lo ve a menos de 21 cm: lo pierde cerca y gira ahi, sin avanzar mas
+    # La camara no lo ve a menos de 21 cm: sigue con el ultrasonido hasta el freno y gira
     mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=21.0)
     a = acercar()
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    assert math.hypot(x, y) >= 17.0         # no se le vino encima
-    assert any('de cerca' in t for t in a.avisos)
+    assert math.hypot(x, y) >= 16.0         # no se le vino encima
+    assert any('el frente marca' in t for t in a.avisos)
 
 
 # ===== Buscar =====
@@ -269,12 +269,14 @@ def test_si_la_camara_lo_ve_mal_de_cerca_frena_con_el_frente_y_no_lo_empuja():
 
 
 def test_perdido_de_cerca_frena_enseguida():
-    # sin verlo 0,3 s de cerca ya frena (antes seguia 1 s)
+    # 11/12 20:00: sin verlo de cerca sigue derecho con el ultrasonido hasta el freno del
+    # frente (no frena donde la camara lo pierde, ni lo empuja)
     mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=24.0)
-    a = acercar()
+    a = acercar(frente_parar_cubo_cm=5.0)
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert a.etapa == TERMINADO and math.hypot(x, y) >= 20.0
+    assert a.etapa == TERMINADO and 18.0 <= math.hypot(x, y) <= 22.0
+    assert any('el frente marca' in t for t in a.avisos)
 
 
 def test_despues_del_freno_del_frente_se_arrima_3_cm_despacio():
@@ -297,4 +299,15 @@ def test_el_servo_apunta_a_donde_esta_el_cubo():
     a._posiciones.append(a._cubo)
     a.paso(0.0, [], INF, INF, INF, 0.0, 0.1)
     assert abs(a.servo_camara - 110.0) <= 1.0
+
+
+def test_baja_la_velocidad_con_el_ultrasonido_y_no_con_la_camara():
+    # La camara lo da a 60 cm, pero el frente marca 12: va despacio igual
+    a = acercar(frente_parar_cubo_cm=5.0)
+    a._cubo = (60.0, 0.0, 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    avance, _ = a.paso(0.0, [], 12.0, INF, INF, 0.0, 0.1)
+    assert avance < a.p.velocidad
+    avance, _ = a.paso(0.0, [], 40.0, INF, INF, 0.0, 0.2)
+    assert avance == a.p.velocidad
 
