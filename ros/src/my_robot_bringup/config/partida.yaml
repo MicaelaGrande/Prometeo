@@ -217,9 +217,9 @@
     # --- Acercarse a la bandeja (11/12; lo usa: mover.py, con bandeja.py) ---------
     # Solo al final de la vuelta CON cubo, si la camara ve la bandeja (Mapeo lo pide).
     # Se centra en el medio de la bandeja y se PEGA: la garra se mueve despues al color.
-    bandeja_velocidad: 0.06          # m/s mientras la ve lejos
+    bandeja_velocidad: 0.10          # m/s mientras la ve lejos (11/12: 0.06 era muy lento)
     bandeja_velocidad_cerca: 0.04    # m/s cerca y a ciegas (menos que el centrado del firmware)
-    bandeja_cerca_cm: 25.0           # con el frente a menos de esto, va a velocidad_cerca
+    bandeja_cerca_cm: 20.0           # con el frente a menos de esto, va a velocidad_cerca (11/12: 25 -> 20)
     bandeja_confianza: 0.5
     bandeja_tiempo_sin_ver_s: 1.0    # sin verla esto: sigue derecho con el frente
     bandeja_frente_pegado_cm: 3.0    # el ultrasonido no baja de ~3 cm (cubo empujado, 10/12)
