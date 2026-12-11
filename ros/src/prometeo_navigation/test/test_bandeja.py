@@ -107,3 +107,16 @@ def test_a_ciegas_mucho_sin_pegarse():
         cm += avance * 100 * 0.1
     assert a.etapa == BLOQUEADO
     assert 'a ciegas' in a.motivo
+
+
+def test_la_pierde_con_el_frente_a_65_y_igual_llega_a_pegarse():
+    # 11/12 14:14: la camara la perdio con el frente a 65 cm y los 60 fijos no alcanzaron
+    a = AcercarBandeja(P, 0.0)
+    t, cm, frente = 0.0, 0.0, 100.0
+    while not a.termino() and t < 60:
+        t += 0.1
+        dets = bandeja(frente / 100 + 0.2) if frente > 65 else None
+        avance, _ = a.paso(dets, frente, cm, t)
+        cm += avance * 100 * 0.1
+        frente = max(3.0, 100.0 - cm)
+    assert a.etapa == TERMINADO

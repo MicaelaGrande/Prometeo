@@ -138,6 +138,10 @@ class NodoMapeo(Node):
         # La bandeja (11/12): None = no la busca; si no, las ultimas imagenes (True = la vio)
         self.mirando_bandeja = None
         self.en_la_bandeja = False     # pegado a la bandeja, esperando que suelten el cubo
+        # 11/12: mientras se acerca al cubo (lo pide Decision) o a la bandeja no anota
+        # lugares: el cubo o la bandeja adelante parecen un callejon
+        self.decision_acercando = False
+        self.bandeja_en_curso = False
         self.saludo = None             # los pasos que faltan del saludo de la garra
 
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -169,6 +173,10 @@ class NodoMapeo(Node):
             return
         if self.ignorar_lugares:
             self.get_logger().info(f'Ignoro el aviso ({aviso.tipo}): doy media vuelta')
+            return
+        if self.decision_acercando or self.bandeja_en_curso:
+            self.get_logger().info(f'Ignoro el aviso ({aviso.tipo}): me estoy acercando al '
+                                   'cubo o a la bandeja')
             return
         self.orientacion = aviso.orientacion
         hoja, es_nuevo = self.libreta.anotar(
@@ -466,10 +474,12 @@ class NodoMapeo(Node):
         self.libreta.llegar_a_la_largada(self.ahora())
         self.publicar()
         self.pub_seguridad.publish(Bool(data=False))
+        self.bandeja_en_curso = True
         self.pedir_mover('', ultimo=False, siempre=True, accion=Mover.Goal.ACERCARSE_BANDEJA,
                          al_final=self.al_llegar_a_la_bandeja)
 
     def al_llegar_a_la_bandeja(self, resultado):
+        self.bandeja_en_curso = False
         if resultado == Mover.Result.CANCELADA:
             return
         self.en_la_bandeja = True
@@ -482,6 +492,8 @@ class NodoMapeo(Node):
 
     def al_estado_decision(self, mensaje):
         texto = mensaje.data
+        # Decision dice 'acercando' desde que pide acercarse hasta que la garra contesta
+        self.decision_acercando = 'estado=acercando' in texto
         if 'estado=terminado' in texto:
             if self.saludo is None:
                 self.saludar()

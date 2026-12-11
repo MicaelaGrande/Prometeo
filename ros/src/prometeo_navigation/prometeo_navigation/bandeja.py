@@ -23,6 +23,9 @@ from huggin_vision_msgs.msg import Detection
 
 SIGUIENDO = 'siguiendo'
 DERECHO = 'derecho'
+
+# Al perder la bandeja puede andar derecho lo que mide el frente + esto (cm)
+MARGEN_DERECHO_CM = 20.0
 ULTIMO = 'ultimo'
 TERMINADO = 'terminado'
 BLOQUEADO = 'bloqueado'
@@ -68,6 +71,7 @@ class AcercarBandeja:
         self._inicio = ahora
         self._visto_t = None           # la ultima vez que la vio (None = nunca)
         self._desde_cm = 0.0           # donde empezo la etapa DERECHO / ULTIMO
+        self._limite_derecho_cm = 0.0  # cuanto puede andar derecho (11/12: segun el frente)
         self._ultimo_frente = None     # la ultima lectura con eco
         self._quieto = (ahora, 0.0)    # (hora, cm) desde que no avanza
         self._giro = 0.0               # el ultimo giro para centrarla
@@ -110,14 +114,19 @@ class AcercarBandeja:
             if ahora - self._visto_t > self.p.tiempo_sin_ver_s:
                 self.etapa = DERECHO
                 self._desde_cm = avanzado_cm
+                # 11/12: la perdio con el frente a 65 cm y los 60 fijos no alcanzaron. Puede
+                # andar lo que mide el frente (+ margen), y nunca menos que max_derecho_cm
+                self._limite_derecho_cm = self.p.max_derecho_cm
+                if frente is not None and not math.isinf(frente):
+                    self._limite_derecho_cm = max(self.p.max_derecho_cm, frente + MARGEN_DERECHO_CM)
                 self.avisos.append('bandeja: la camara ya no la ve, sigo derecho con el frente')
             elif bandeja is not None:
                 x, y = bandeja.pose.position.x, bandeja.pose.position.y
                 self._giro = max(-self.p.giro_max,
                                  min(self.p.giro_max, self.p.ganancia_centrar * math.atan2(y, x)))
         if self.etapa == DERECHO:
-            if avanzado_cm - self._desde_cm > self.p.max_derecho_cm:
-                self.motivo = 'anduve %.0f cm a ciegas y no me pegue' % self.p.max_derecho_cm
+            if avanzado_cm - self._desde_cm > self._limite_derecho_cm:
+                self.motivo = 'anduve %.0f cm a ciegas y no me pegue' % self._limite_derecho_cm
                 return self._terminar(BLOQUEADO)
             return self._avanzar(self.p.velocidad_cerca, 0.0, avanzado_cm, ahora)
         lejos = frente is None or math.isinf(frente) or frente > self.p.cerca_cm
