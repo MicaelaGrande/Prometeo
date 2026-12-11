@@ -8,7 +8,7 @@ import random
 
 from huggin_vision_msgs.msg import Detection
 from prometeo_navigation.acercar import (
-    ALINEANDO, BLOQUEADO, BUSCANDO, TERMINADO, VERIFICANDO, Acercar, Garra,
+    ALINEANDO, BLOQUEADO, BUSCANDO, SIGUIENDO, TERMINADO, Acercar, Garra,
     ParametrosAcercar, frente_esperado, parada_del_cubo, rotar, tolerancia_angular)
 from prometeo_navigation.giro import ParametrosGiro
 
@@ -22,8 +22,8 @@ def parametros(**cambios):
     valores = dict(
         velocidad=0.08, velocidad_min=0.03, velocidad_a_ciegas=0.04, ganancia_centrar=2.0,
         giro_max=0.6, angulo_max_avanzando=G(30), frenar_desde_cm=15.0,
-        distancia_para_alinear_cm=30.0, confianza_cubo=0.6, lecturas_cubo=3,
-        tiempo_sin_ver_s=1.0, espera_quieto_s=0.3, max_alineaciones=3, max_a_ciegas_cm=15.0,
+        distancia_para_alinear_cm=18.0, confianza_cubo=0.6, lecturas_cubo=3,
+        tiempo_sin_ver_s=1.0, espera_quieto_s=0.3, max_alineaciones=3, max_a_ciegas_cm=8.0,
         giro_busqueda=G(15), retroceso_busqueda_cm=10.0, velocidad_retroceso=0.04,
         costado_minimo_cm=4.0, max_busquedas=2, radio_cilindro_cm=2.0, margen_cilindro_cm=1.0,
         tolerancia_testigo_cm=3.0)
@@ -145,38 +145,66 @@ def test_frente_esperado_hasta_el_cilindro():
 
 # ===== Acercarse =====
 
-def test_cubo_derecho_adelante_queda_en_la_garra():
-    mundo = Mundo([(60.0, 0.0, 'red')])
+def correr_midiendo_el_giro(a, mundo, segundos=60.0):
+    """Como correr(), pero devuelve cuanto giro el robot (grados) en el giro final."""
+    rumbo_al_frenar = None
+    while not a.termino() and mundo.t < segundos:
+        if a.etapa == ALINEANDO and rumbo_al_frenar is None:
+            rumbo_al_frenar = mundo.rumbo
+        orden = a.paso(mundo.rumbo, mundo.camara(), mundo.frente(), INF, INF,
+                       mundo.avanzado_cm, mundo.t)
+        mundo.mover(*orden)
+    return math.degrees(mundo.rumbo - rumbo_al_frenar)
+
+
+# 11/12: sin tramo a ciegas. Centra el cubo, frena a 18 cm (lo dice la camara) y gira
+# 7 grados a la derecha (la garra esta a la izquierda), ni mas ni menos.
+
+def test_centra_frena_a_18_y_gira_7_grados_a_la_derecha():
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=10.0)
     a = acercar()
-    etapas = correr(a, mundo)
-    assert ALINEANDO in etapas and VERIFICANDO in etapas
+    giro = correr_midiendo_el_giro(a, mundo)
     assert a.etapa == TERMINADO
+    assert abs(giro - (-7.0)) <= 1.5
     x, y = cubo_en_la_garra(mundo)
-    assert abs(x - 18) <= 1.5 and abs(y - 5) <= 1.5
+    assert abs(math.hypot(x, y) - 18) <= 2.0
+    assert 0.5 <= y <= 4.0                  # quedo a la izquierda, del lado de la garra
 
 
-def test_cubo_de_costado_queda_en_la_garra():
-    mundo = Mundo([(60.0, 15.0, 'red')])
+def test_cubo_de_costado_primero_lo_centra():
+    mundo = Mundo([(60.0, 15.0, 'red')], zona_ciega_cm=10.0)
     a = acercar()
-    correr(a, mundo)
+    giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert a.etapa == TERMINADO and abs(x - 18) <= 1.5 and abs(y - 5) <= 1.5
+    assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
+    assert abs(math.hypot(x, y) - 18) <= 2.0 and 0.5 <= y <= 4.0
 
 
 def test_con_ruido_de_vision_igual_llega():
-    mundo = Mundo([(60.0, -8.0, 'red')], ruido_cm=1.0)
+    mundo = Mundo([(60.0, -8.0, 'red')], zona_ciega_cm=10.0, ruido_cm=1.0)
     a = acercar()
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert a.etapa == TERMINADO and abs(x - 18) <= 2 and abs(y - 5) <= 2
+    assert a.etapa == TERMINADO and abs(math.hypot(x, y) - 18) <= 3.0
 
 
 def test_va_al_cubo_del_color_de_las_flechas():
-    mundo = Mundo([(40.0, -10.0, 'blue'), (70.0, 10.0, 'red')])   # el azul esta mas cerca
+    mundo = Mundo([(40.0, -10.0, 'blue'), (70.0, 10.0, 'red')], zona_ciega_cm=10.0)
     a = acercar(color='red')
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo, 'red')
-    assert a.etapa == TERMINADO and abs(x - 18) <= 1.5 and abs(y - 5) <= 1.5
+    assert a.etapa == TERMINADO and abs(math.hypot(x, y) - 18) <= 2.0
+
+
+def test_si_lo_pierde_de_cerca_no_avanza_a_ciegas_frena_y_gira():
+    # La camara no lo ve a menos de 21 cm: lo pierde cerca y gira ahi, sin avanzar mas
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=21.0)
+    a = acercar()
+    giro = correr_midiendo_el_giro(a, mundo)
+    x, y = cubo_en_la_garra(mundo)
+    assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
+    assert math.hypot(x, y) >= 17.0         # no se le vino encima
+    assert any('de cerca' in t for t in a.avisos)
 
 
 # ===== Buscar =====

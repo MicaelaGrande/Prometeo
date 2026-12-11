@@ -4,18 +4,16 @@
 # Solo logica, sin ROS: se prueba sin robot (test/test_acercar.py). Como las otras
 # partes: el nodo crea un Acercar y le pasa lo que ve y mide en cada vuelta.
 #
-#   1. SIGUIENDO: lleva el cubo al centro de la imagen y avanza, cada vez mas lento.
+#   1. SIGUIENDO: lleva el cubo al centro de la imagen y avanza, cada vez mas lento,
+#      hasta que la camara lo ve a distancia_para_alinear (desde el centro del robot).
 #      Si el PID del firmware lo corre un poco, no importa: vuelve a apuntar al cubo.
-#   2. A distancia_para_alinear (todavia lo ve) FRENA.
-#   3. ALINEANDO: gira, PARADO y con la IMU, el angulo chiquito que deja el cubo en
-#      la linea de la garra (maniobras.giro_para_la_garra). Parado, el PID del
-#      firmware esta apagado: no se pisan. La tolerancia sale de la de la garra.
-#   4. VERIFICANDO: quieto, mira con la camara si quedo alineado; si no, corrige.
-#   5. A_CIEGAS: avanza derecho y despacio (el firmware no centra) lo que falta,
-#      con los encoders; el frente es testigo solo si mide lo esperado hasta el
-#      cilindro (si lo pierde, NO se cree que hay lugar). Nunca deja que el cubo
-#      quede mas cerca que el frente del robot + el cilindro (lo chocaria).
-#   6. TERMINADO: sigue la garra a mano (Decision).
+#   2. ALINEANDO: parado y con la IMU, gira EXACTAMENTE giro_garra_grados (7) hacia el
+#      lado contrario a la garra, para que la garra lo agarre de costado. Si la camara
+#      lo pierde ya cerca (a menos de distancia_para_alinear + max_a_ciegas_cm), frena
+#      ahi y gira igual.
+#   3. TERMINADO: sigue la garra (Decision).
+#   11/12, pedido de Micaela: SIN tramo a ciegas (avanzaba de mas con las ruedas y
+#   chocaba el cubo) y sin calcular el giro: centra y gira 7 grados, ni mas ni menos.
 # Si lo pierde de vista, BUSCA de menos riesgo a mas: quieto; girar hacia donde lo
 # vio por ultima vez; enderezarse al cardinal y retroceder por el pasillo (por donde
 # vino, vigilando los costados); mirar de nuevo. Si no aparece: BLOQUEADO (Decision
@@ -29,16 +27,17 @@ from dataclasses import dataclass, replace
 from prometeo_navigation.acomodar import mediana
 from prometeo_navigation.giro import Giro
 from prometeo_navigation.maniobras import (
-    cubo_mas_cercano, giro_para_la_garra, normalizar_angulo)
+    cubo_mas_cercano, normalizar_angulo)
 
 # Etapas
 SIGUIENDO = 'siguiendo'
 ALINEANDO = 'alineando'
-VERIFICANDO = 'verificando'
-A_CIEGAS = 'a_ciegas'
 BUSCANDO = 'buscando'
 TERMINADO = 'terminado'
 BLOQUEADO = 'bloqueado'
+
+# El giro fijo para la garra (11/12) tiene que quedar dentro de +-esto (grados)
+TOLERANCIA_GIRO_GARRA_GRADOS = 1.5
 
 # Pasos de la busqueda, de menos riesgo a mas
 ESPERAR = 'esperar'
@@ -73,6 +72,7 @@ class ParametrosAcercar:
     radio_cilindro_cm: float        # PROVISORIO (Gazebo: 2): el cubo esta arriba de un cilindro
     margen_cilindro_cm: float
     tolerancia_testigo_cm: float    # el frente "ve el cilindro" si mide lo esperado +- esto
+    giro_garra_grados: float = 7.0  # 11/12: el giro fijo al final, hacia el lado contrario a la garra
 
 
 @dataclass
@@ -146,10 +146,6 @@ class Acercar:
             return self._siguiendo(visto, angulo, avanzado_cm, ahora)
         if self.etapa == ALINEANDO:
             return self._alineando(angulo, avanzado_cm, ahora)
-        if self.etapa == VERIFICANDO:
-            return self._verificando(angulo, avanzado_cm, ahora)
-        if self.etapa == A_CIEGAS:
-            return self._a_ciegas(visto, angulo, frente, avanzado_cm, ahora)
         return self._buscando(visto, angulo, izquierda, derecha, avanzado_cm, ahora)
 
     # --- ver el cubo -----------------------------------------------------------------
@@ -188,6 +184,15 @@ class Acercar:
     def _siguiendo(self, visto, angulo, avanzado_cm, ahora):
         if self._lo_perdio(ahora) or self._cubo is None:
             if self._lo_perdio(ahora):
+                cubo = self.cubo_ahora(angulo, avanzado_cm)
+                cerca = (cubo is not None and math.hypot(*cubo)
+                         <= self.p.distancia_para_alinear_cm + self.p.max_a_ciegas_cm)
+                if cerca:
+                    x, y = cubo
+                    # Lo perdio ya cerca (la camara no lo ve de tan cerca): frena y gira
+                    self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro '
+                                       'para la garra' % math.hypot(x, y))
+                    return self._empezar_alinear(angulo, avanzado_cm, ahora)
                 return self._empezar_busqueda(angulo, avanzado_cm, ahora)
             return 0.0, 0.0
         x, y = self.cubo_ahora(angulo, avanzado_cm)
@@ -204,13 +209,16 @@ class Acercar:
         return avance, giro
 
     def _empezar_alinear(self, angulo, avanzado_cm, ahora):
-        x, y = self.cubo_ahora(angulo, avanzado_cm)
-        giro = giro_para_la_garra(x, y, self.garra.al_costado_cm)
-        if giro is None:     # mas cerca que la garra: no se puede alinear girando
-            return self._empezar_a_ciegas(angulo, avanzado_cm, ahora, 'cubo demasiado cerca')
+        # Giro fijo: la garra esta a la izquierda (al_costado_cm > 0), asi que gira a la
+        # derecha para que el cubo quede de ese lado.
+        giro = math.radians(self.p.giro_garra_grados)
+        if self.garra.al_costado_cm > 0:
+            giro = -giro
         self.alineaciones += 1
-        tolerancia = tolerancia_angular(self.garra, math.hypot(x, y))
-        pg = replace(self.pg, tolerancia=tolerancia, tolerancia_aceptable=2 * tolerancia)
+        # Con la tolerancia comun (5 grados) un giro de 7 frenaria a los 2: este es chico
+        # y tiene que ser justo
+        pg = replace(self.pg, tolerancia=math.radians(TOLERANCIA_GIRO_GARRA_GRADOS),
+                     tolerancia_aceptable=math.radians(2 * TOLERANCIA_GIRO_GARRA_GRADOS))
         self._giro = Giro(normalizar_angulo(angulo + giro), 0, pg, ahora,
                           self.ve_si_se_mueve, self.anticipo)
         self.etapa = ALINEANDO
@@ -222,50 +230,10 @@ class Acercar:
             return orden
         self.anticipo = self._giro.anticipo
         if self._giro.aviso or self._giro.motivo:
-            self.avisos.append('alineando con la garra: ' + (self._giro.aviso or self._giro.motivo))
+            self.avisos.append('girando para la garra: ' + (self._giro.aviso or self._giro.motivo))
         self._giro = None
-        self.etapa = VERIFICANDO
-        self._desde = ahora
-        self._visto_t_antes = self._visto_t
+        self.etapa = TERMINADO
         return 0.0, 0.0
-
-    def _verificando(self, angulo, avanzado_cm, ahora):
-        if ahora - self._desde < self.p.espera_quieto_s:
-            return 0.0, 0.0
-        x, y = self.cubo_ahora(angulo, avanzado_cm)
-        visto_despues = self._visto_t > self._visto_t_antes
-        if not visto_despues:
-            return self._empezar_a_ciegas(angulo, avanzado_cm, ahora,
-                                          'no pude verificar con la camara: sigo con la cuenta')
-        if abs(y - self.garra.al_costado_cm) <= self.garra.tolerancia_cm:
-            return self._empezar_a_ciegas(angulo, avanzado_cm, ahora)
-        if self.alineaciones < self.p.max_alineaciones:
-            return self._empezar_alinear(angulo, avanzado_cm, ahora)
-        return self._empezar_a_ciegas(angulo, avanzado_cm, ahora,
-                                      'no quedo alineado con la garra (%.1f cm)' % (
-                                          y - self.garra.al_costado_cm))
-
-    def _empezar_a_ciegas(self, angulo, avanzado_cm, ahora, aviso=''):
-        if aviso:
-            self.avisos.append(aviso)
-        self.etapa = A_CIEGAS
-        return 0.0, 0.0
-
-    def _a_ciegas(self, visto, angulo, frente, avanzado_cm, ahora):
-        x, y = self.cubo_ahora(angulo, avanzado_cm)
-        if not visto and frente is not None and not math.isinf(frente):
-            esperado = frente_esperado(x, y, self.garra, self.p)
-            if abs(frente - esperado) <= self.p.tolerancia_testigo_cm:
-                # El frente ve el cilindro: es mas preciso que los encoders
-                distancia = frente + self.p.radio_cilindro_cm
-                x = self.garra.frente_sensor_cm + math.sqrt(max(0.0, distancia ** 2 - y ** 2))
-        falta = x - parada_del_cubo(self.garra, self.p)
-        if falta <= 0.5:
-            self.etapa = TERMINADO
-            return 0.0, 0.0
-        if self._lo_perdio(ahora) and falta > self.p.max_a_ciegas_cm:
-            return self._empezar_busqueda(angulo, avanzado_cm, ahora)
-        return self.p.velocidad_a_ciegas, 0.0
 
     # --- buscar ------------------------------------------------------------------------
 
