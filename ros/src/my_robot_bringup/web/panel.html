@@ -56,6 +56,9 @@
   .luces { display: flex; gap: 5px; flex-wrap: wrap; flex: 1 1 320px; min-width: 0; }
   .botones-llave { display: flex; gap: 8px; align-items: center; margin-left: auto; }
   .b-auto { background: #1d4f33; border-color: #2e7d4f; }
+  /* PROVISORIO (11/12): el boton de grabar */
+  .b-grabar { background: #3a3a3a; }
+  .b-grabar.grabando { background: #7a1712; border-color: #e0463d; }
   .b-parar { background: #b3261e; border-color: #e0463d; font-weight: 800; font-size: 16px; padding: 8px 22px; }
   .pedido-ayuda { display: none; flex-basis: 100%; background: #3a2e12; border: 1px solid #8a6a1f; color: #ffd98a;
                   border-radius: 8px; padding: 6px 10px; font-weight: 700; cursor: pointer; }
@@ -209,6 +212,8 @@
     <button class="b-auto" id="b-auto" disabled>Pasar a automático</button>
     <button id="b-manual" disabled title="Plan B: acomodarlo unos cm y volver a automático">Volver a manual</button>
     <button id="b-reiniciar">↺ Reiniciar</button>
+    <!-- PROVISORIO (11/12): graba en el robot (grabador_panel.py). Empieza solo la 1a vez en AUTO -->
+    <button class="b-grabar" id="b-grabar" title="Graba todo en el robot (en ~/Prometeo/ros/log/grabaciones). La primera vez que pasa a automático empieza sola">● Grabar</button>
     <button class="b-parar" id="b-parar">PARAR<kbd>ESPACIO</kbd></button>
   </div>
   <a class="otro-panel" href="/v2" title="Panel con pestañas (panel_v2.html)">Panel v2 ↗</a>
@@ -413,6 +418,7 @@ const T = {
   relanzador: P + "/relanzador/estado", rosout: "/rosout",
   imuEstado: P + "/imu/estado", imuCalibrar: P + "/imu/calibrar", imuCero: P + "/imu/poner_cero",
   probarVolver: P + "/navegacion/probar_volver",   // PROVISORIO (08/12)
+  grabadorOrden: "/grabador/orden", grabadorEstado: "/grabador/estado",   // PROVISORIO (11/12)
 };
 const TIPOS = {
   [T.modoActual]: "std_msgs/msg/String", [T.estadoSel]: "std_msgs/msg/String",
@@ -425,6 +431,7 @@ const TIPOS = {
   [T.camEstado]: "std_msgs/msg/String", [T.camIpActual]: "std_msgs/msg/String", [T.monitor]: "std_msgs/msg/String",
   [T.relanzador]: "std_msgs/msg/String", [T.imuEstado]: "std_msgs/msg/String",
   [T.estadoMover]: "std_msgs/msg/String", [T.rosout]: "rcl_interfaces/msg/Log",
+  [T.grabadorEstado]: "std_msgs/msg/String",   // PROVISORIO (11/12)
 };
 const PUBLICA = {
   [T.modo]: "std_msgs/msg/String", [T.manual]: "geometry_msgs/msg/Twist",
@@ -432,6 +439,7 @@ const PUBLICA = {
   [T.brazo]: "std_msgs/msg/Float32MultiArray", [T.camara]: "std_msgs/msg/Float32",
   [T.garraRespuesta]: "std_msgs/msg/String", [T.imuCalibrar]: "std_msgs/msg/Empty", [T.imuCero]: "std_msgs/msg/Empty",
   [T.probarVolver]: "std_msgs/msg/Empty",   // PROVISORIO (08/12)
+  [T.grabadorOrden]: "std_msgs/msg/String",   // PROVISORIO (11/12)
   [T.camIp]: "std_msgs/msg/String",
 };
 // Cada cuanto deberia llegar cada cosa (ms). Si pasa mas, la luz se pone roja.
@@ -577,6 +585,7 @@ function recibir(topic, msg) {
       break;
     }
     case T.decision: R.decision = leerDecision(msg.data); pintarDecision(); break;
+    case T.grabadorEstado: try { pintarGrabador(JSON.parse(msg.data)); } catch (e) {} break;
     case T.deteccion: mostrarVision(msg.detections || []); break;
     case T.camEstado: try { R.camEstado = JSON.parse(msg.data); } catch (e) {} break;
     case T.camIpActual: try { R.camIp = JSON.parse(msg.data); } catch (e) {} pintarCamIp(); break;
@@ -626,6 +635,26 @@ $("b-reiniciar").onclick = () => {
   if (!publicar(T.reiniciar, {})) { anotar("No se pudo pedir el reinicio: sin conexión", "freno"); return; }
   rastro = []; pedirMapa();
   anotar("Reinicio pedido: se relanza la autonomía (tarda unos segundos)", "modo-r");
+};
+
+// ===================== Grabar (PROVISORIO 11/12) =====================
+// grabador_panel.py graba en el robot. El boton empieza o para; la primera vez que la llave
+// pasa a AUTO empieza solo. Para traer el archivo: scp jetson2@JETSON2.local:<carpeta>/<archivo> .
+let grabador = { grabando: false, archivo: "" };
+function pintarGrabador(g) {
+  const antes = grabador;
+  grabador = g;
+  const b = $("b-grabar");
+  b.classList.toggle("grabando", !!g.grabando);
+  b.textContent = g.grabando
+    ? `■ Parar grabación ${Math.floor(g.segundos / 60)}:${String(g.segundos % 60).padStart(2, "0")} · ${g.mb} MB`
+    : "● Grabar";
+  if (g.grabando && !antes.grabando) anotar(`Grabando en el robot: ${g.archivo}`, "modo-r");
+  if (!g.grabando && antes.grabando) anotar(`Grabación guardada: ${g.carpeta}/${g.archivo} (${g.mb} MB)`, "modo-r");
+}
+$("b-grabar").onclick = () => {
+  const orden = grabador.grabando ? "parar" : "empezar";
+  if (!publicar(T.grabadorOrden, { data: orden })) anotar("No se pudo grabar: sin conexión", "freno");
 };
 
 // ===================== Decision =====================

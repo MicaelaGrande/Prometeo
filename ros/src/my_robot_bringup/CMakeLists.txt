@@ -15,6 +15,8 @@ install(
     scripts/camara_panel.py scripts/buscar_camara.py scripts/traccion_tuner.py
     scripts/monitor_topicos.py scripts/estado_camara.py scripts/relanzador_autonomia.py
     scripts/imu_sim.py scripts/ruedas_sim.py scripts/servidor_web.py
+    # PROVISORIO (11/12/2026): grabar desde el panel. Borrar con su linea en panel.launch.py
+    scripts/grabador_panel.py
     # PROVISORIOS (04/12/2026): medir factor de encoders y giro real. Borrar cuando se midio.
     scripts/medir_avance.py scripts/medir_giro.py
     # PROVISORIO (09/12/2026): contar lecturas fantasma de los ultrasonidos. Borrar cuando se sepa.

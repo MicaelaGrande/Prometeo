@@ -223,6 +223,11 @@ def generate_launch_description():
                      'sin_brazo': ParameterValue(LaunchConfiguration('sin_brazo'), value_type=bool)}],
         output='screen')
 
+    # PROVISORIO (11/12/2026): el boton Grabar del panel (texto, como grabar.sh). Graba en
+    # ~/Prometeo/ros/log/grabaciones; empieza solo la primera vez que pasa a AUTO.
+    grabador_panel = Node(package='my_robot_bringup', executable='grabador_panel.py',
+                          name='grabador_panel', output='screen', prefix='nice -n 10')
+
     # Graba cada recorrido autonomo (rosbag2) en dir_grabaciones. Vive aca y no en
     # autonomia.launch.py para sobrevivir al Reiniciar y cerrar bien la grabacion en curso.
     grabador = Node(
@@ -257,5 +262,5 @@ def generate_launch_description():
     aviso_dominio = LogInfo(msg=['ROS_DOMAIN_ID = ', os.environ.get('ROS_DOMAIN_ID', '33 (por defecto: el del firmware)'),
                                  '. El agente micro-ROS tiene que usar el mismo.'])
 
-    return LaunchDescription(dominio + [aviso_dominio] + arguments + [rosbridge, web, aviso, monitor, relanzador, grabador,
+    return LaunchDescription(dominio + [aviso_dominio] + arguments + [rosbridge, web, aviso, monitor, relanzador, grabador, grabador_panel,
                                           estado_camara, distancias] + camara + joystick)
