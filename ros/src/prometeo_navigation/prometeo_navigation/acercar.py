@@ -38,7 +38,6 @@ ALINEANDO = 'alineando'
 ARRIMANDO = 'arrimando'             # 11/12: despues del freno del frente, arrimar_cm mas
 TIEMPO_MAX_ARRIMAR_S = 3.0
 SERVO_MAX_GRADOS = 40.0             # 11/12: el servo apunta al cubo hasta +-esto
-FRENTE_CERCA_CM = 25.0              # 11/12: sin verlo y con el frente a esto, sigue derecho
 BUSCANDO = 'buscando'
 TERMINADO = 'terminado'
 BLOQUEADO = 'bloqueado'
@@ -211,15 +210,7 @@ class Acercar:
             self._arrimar_hasta = avanzado_cm + self.p.arrimar_cm
             self._desde = ahora
             return 0.0, 0.0
-        # 11/12 20:00 (Micaela): la distancia de la camara no es confiable. Con eco adelante,
-        # la distancia la da el ultrasonido: si la camara lo pierde con el frente cerca
-        # (queda abajo de la imagen), sigue derecho despacio hasta el freno del frente
-        hay_frente = frente is not None and not math.isinf(frente)
-        if (self._cubo is not None and not visto and hay_frente
-                and frente <= FRENTE_CERCA_CM and ahora - self._visto_t > self.p.sin_ver_cerca_s):
-            return self._velocidad_por_frente(frente), 0.0
-        if (not hay_frente and self._cubo is not None and self._visto_t is not None
-                and not visto):
+        if self._cubo is not None and self._visto_t is not None and not visto:
             cubo = self.cubo_ahora(angulo, avanzado_cm)
             if (cubo is not None and ahora - self._visto_t > self.p.sin_ver_cerca_s
                     and math.hypot(*cubo) <= self.p.distancia_para_alinear_cm
@@ -230,7 +221,7 @@ class Acercar:
         if self._lo_perdio(ahora) or self._cubo is None:
             if self._lo_perdio(ahora):
                 cubo = self.cubo_ahora(angulo, avanzado_cm)
-                cerca = (not hay_frente and cubo is not None and math.hypot(*cubo)
+                cerca = (cubo is not None and math.hypot(*cubo)
                          <= self.p.distancia_para_alinear_cm + self.p.max_a_ciegas_cm)
                 if cerca:
                     x, y = cubo
@@ -246,26 +237,16 @@ class Acercar:
         # no perderlo de vista. Solo apunta: la distancia sigue siendo la de siempre
         rumbo = math.degrees(math.atan2(y, x))
         self.servo_camara = SERVO_DERECHO + max(-SERVO_MAX_GRADOS, min(SERVO_MAX_GRADOS, rumbo))
-        if not hay_frente and distancia <= self.p.distancia_para_alinear_cm:
-            return self._empezar_alinear(angulo, avanzado_cm, ahora)   # sin eco: la camara
+        if distancia <= self.p.distancia_para_alinear_cm:
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
         desvio = math.atan2(y, x)
         giro = max(-self.p.giro_max, min(self.p.giro_max, self.p.ganancia_centrar * desvio))
         if abs(desvio) > self.p.angulo_max_avanzando:
             return 0.0, giro
-        if hay_frente:
-            return self._velocidad_por_frente(frente), giro
         falta = distancia - self.p.distancia_para_alinear_cm
         avance = self.p.velocidad if falta >= self.p.frenar_desde_cm else max(
             self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
         return avance, giro
-
-    def _velocidad_por_frente(self, frente):
-        """Frena con el ultrasonido: velocidad llena hasta frenar_desde_cm antes del freno
-        del frente, despues baja parejo hasta velocidad_min."""
-        falta = frente - self.p.frente_parar_cubo_cm
-        if falta >= self.p.frenar_desde_cm:
-            return self.p.velocidad
-        return max(self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
 
     def _arrimando(self, angulo, avanzado_cm, ahora):
         # Con las ruedas, sin mirar el ultrasonido (de tan cerca no mide). Si las ruedas no
