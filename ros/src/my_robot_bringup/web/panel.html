@@ -1484,7 +1484,7 @@ const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
   padBaseIzq: [0, +1], padBaseDer: [0, -1], padHombroAdel: [1, +1], padHombroAtras: [1, -1],
-  padCodoArriba: [2, +1], padCodoAbajo: [2, -1] };
+  padCodoArriba: [2, -1], padCodoAbajo: [2, +1] };
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
 function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
 function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
