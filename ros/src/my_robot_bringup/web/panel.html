@@ -669,7 +669,7 @@ function mostrarPedidoGarra(texto) {
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
   garraEtiquetas();
 }
-// Los botones Listo / No pude (y las teclas 1 / 3 del pad) dicen en que etapa esta
+// Los botones Listo / No pude (y las teclas 9 / 3 del pad) dicen en que etapa esta
 const GARRA_ETIQUETAS = {
   agarrar: ["Listo (agarré)", "No pude agarrar"],
   soltar: ["Listo (deposité)", "No pude depositar"],
@@ -677,7 +677,7 @@ const GARRA_ETIQUETAS = {
 function garraEtiquetas() {
   const [listo, noPude] = (pedidoGarra && GARRA_ETIQUETAS[pedidoGarra.accion]) || ["Listo", "No pude"];
   $("garra-listo").textContent = listo; $("garra-nopude").textContent = noPude;
-  for (const [codigo, texto] of [["Numpad1", listo], ["Numpad3", noPude]]) {
+  for (const [codigo, texto] of [["Numpad9", listo], ["Numpad3", noPude]]) {
     const tecla = document.querySelector(`#br-pad [data-code="${codigo}"]`);
     if (!tecla) continue;   // el pad todavia no se dibujo
     tecla.querySelector(".pt").textContent = texto;
@@ -1480,6 +1480,7 @@ const BR = [
   { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
 ];
 const BR_REPOSO = [100, 30, 20, 90];   // reposo elevado probado; pinza 90 = abierta
+const BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
@@ -1507,8 +1508,8 @@ $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrad
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
 $("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
-// Reposo con cubo: base, hombro y codo a reposo, la pinza queda como esta (no suelta el cubo)
-const brReposoConCubo = () => brMandar([...BR_REPOSO.slice(0, 3), brPedido[3]], "reposo con cubo");
+// Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40)
+const brReposoConCubo = () => brMandar(BR_REPOSO_CON_CUBO, "reposo con cubo");
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
@@ -1578,12 +1579,12 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "NumpadSubtract", n: "−" },
   { code: "Numpad7", n: "7", f: "⤴", t: "Hombro adel.", brazo: "padHombroAdel" },
   { code: "Numpad8", n: "8", f: "↑", t: "Codo arriba", brazo: "padCodoArriba" },
-  { code: "Numpad9", n: "9", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
+  { code: "Numpad9", n: "9", f: "✓", t: "Listo", clase: "listo", accion: () => responderGarra("listo") },
   { code: "NumpadAdd", n: "+", clase: "alto" },
   { code: "Numpad4", n: "4", f: "←", t: "Base izq.", brazo: "padBaseIzq" },
   { code: "Numpad5", n: "5", f: "✊", t: "Pinza abre/cierra", accion: () => brAlternarPinza() },
   { code: "Numpad6", n: "6", f: "→", t: "Base der.", brazo: "padBaseDer" },
-  { code: "Numpad1", n: "1", f: "✓", t: "Listo", clase: "listo", accion: () => responderGarra("listo") },
+  { code: "Numpad1", n: "1", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
   { code: "Numpad2", n: "2", f: "↓", t: "Codo abajo", brazo: "padCodoAbajo" },
   { code: "Numpad3", n: "3", f: "✗", t: "No pude", clase: "nopude", accion: () => responderGarra("no_pude") },
   { code: "NumpadEnter", n: "Enter", clase: "alto" },
