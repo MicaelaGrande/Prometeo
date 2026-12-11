@@ -730,7 +730,7 @@ function responderGarra(resultado) {
   //  - al depositar: reposo CON cubo (todavia lo tiene: no lo suelta afuera de la bandeja)
   if (resultado === "no_pude") {
     if (pedidoGarra.accion === "soltar") brReposoConCubo();
-    else brMandar(BR_REPOSO, "reposo (no pude agarrar)");
+    else brIrSubiendoCodo(BR_REPOSO, "reposo (no pude agarrar)");
   }
 }
 $("garra-listo").onclick = () => responderGarra("listo");
@@ -1511,7 +1511,7 @@ const BR = [
   { nombre: "Base", min: 40, max: 140 }, { nombre: "Hombro", min: 0, max: 150 },
   { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
 ];
-const BR_REPOSO = [100, 30, 20, 90];   // reposo elevado probado; pinza 90 = abierta
+const BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
 const BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
@@ -1531,6 +1531,7 @@ function brComboSumar(a, k, grados) {
   for (const [i, signo, usaProporcion] of combo) prueba[i] += signo * grados * (usaProporcion ? proporcion : 1);
   if (combo.every(([i]) => brLim(i, prueba[i]) === Math.round(prueba[i] * 10) / 10)) a.splice(0, 4, ...prueba);
 }
+let brSecuencia = 0;   // 11/12: para cancelar el segundo paso de un reposo
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
 function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
 function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
@@ -1539,7 +1540,8 @@ const brLim = (i, v) => Math.min(BR[i].max, Math.max(BR[i].min, Math.round(v * 1
 function brMostrar() {
   $("br-angulos").innerHTML = brPedido.map((v, i) => `${BR[i].nombre} <b>${v.toFixed(0)}°</b>`).join(" · ");
 }
-function brMandar(angulos, motivo, silencioso) {
+function brMandar(angulos, motivo, silencioso, deSecuencia) {
+  if (!deSecuencia) brSecuencia++;   // otra orden cancela el segundo paso de un reposo
   const a = angulos.map((v, i) => brLim(i, v));
   if (!publicar(T.brazo, { layout: { dim: [], data_offset: 0 }, data: a })) { if (!silencioso) anotar("Brazo: sin conexión"); return false; }
   brPedido = a; brMostrar();
@@ -1552,10 +1554,22 @@ $("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abiert
 $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrada").value));
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
-$("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
+// 11/12: a reposo en dos pasos para no chocar la camara: primero sube el codo (sin mover el
+// hombro) y, cuando llego, lleva el hombro para atras. Si mientras tanto se manda otra orden,
+// el segundo paso no se manda.
+const BR_GRADOS_POR_S = 45;   // lo que se mueve el servo (firmware)
+function brIrSubiendoCodo(destino, motivo) {
+  const id = ++brSecuencia, primero = brPedido.slice();
+  primero[2] = Math.min(brPedido[2], destino[2]);   // codo arriba = menos grados
+  const espera = Math.abs(brPedido[2] - primero[2]) / BR_GRADOS_POR_S * 1000 + 300;
+  if (primero[2] === brPedido[2]) return brMandar(destino, motivo, false, true);
+  brMandar(primero, motivo + ": primero sube el codo", false, true);
+  setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
+}
+$("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
-const brReposoConCubo = () => { brMandar(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
+const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
@@ -1564,8 +1578,10 @@ function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no
 // sigue el firmware: si el objetivo se adelantara, el brazo seguiria moviendose al soltar.
 const brApretadas = new Set();
 $("br-vel").value = brLeer("br-vel", 30);
-$("br-combo").value = brLeer("br-combo", 1.0);
-$("br-combo").onchange = () => brEscribir("br-combo", Math.min(5, Math.max(0, +$("br-combo").value || 0)));
+// 11/12: 0,55 = de reposo [30, 10] a donde agarraron el cubo [~85, ~45]: los dos servos
+// reparten el esfuerzo. Clave nueva: no se usa lo que haya guardado cada navegador antes.
+$("br-combo").value = brLeer("br-combo-1112", 0.55);
+$("br-combo").onchange = () => brEscribir("br-combo-1112", Math.min(5, Math.max(0, +$("br-combo").value || 0)));
 const brVelMostrar = () => { $("br-vel-v").textContent = $("br-vel").value + "°/s"; };
 $("br-vel").oninput = brVelMostrar; brVelMostrar();
 $("br-vel").onchange = () => brEscribir("br-vel", +$("br-vel").value);
