@@ -275,3 +275,18 @@ def test_perdido_de_cerca_frena_enseguida():
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and math.hypot(x, y) >= 20.0
+
+
+def test_despues_del_freno_del_frente_se_arrima_3_cm_despacio():
+    a = acercar(frente_parar_cubo_cm=5.0, arrimar_cm=3.0)
+    a._cubo = (25.0, 0.0, 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    t, cm = 0.0, 0.0
+    a.paso(0.0, [], 5.0, INF, INF, cm, t)
+    while a.etapa != ALINEANDO and t < 10:
+        t += DT
+        avance, giro = a.paso(0.0, [], 3.0, INF, INF, cm, t)
+        assert avance <= a.p.velocidad_a_ciegas and giro == 0.0
+        cm += avance * DT * 100
+    assert 3.0 <= cm <= 3.5
+
