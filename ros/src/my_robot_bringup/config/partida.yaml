@@ -101,8 +101,8 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_vuelta: 0.15           # 11/12: volviendo a la largada (0.28 m/s reales; sigue de largo
-                                     #  ~14 cm al frenar). Igual a velocidad_avance = sin cambio
+    velocidad_vuelta: 0.18           # 11/12: volviendo a la largada (0.15 = 0.28 m/s reales anduvo bien;
+                                     #  0.20 = 0.36). Igual a velocidad_avance = sin cambio
     velocidad_avance: 0.12           # m/s por el pasillo (antes 0.15). Firmware con LAZO_KFF 50 va ~1.8x lo
                                      #  pedido. Medido 09/12 con medir_avance (cinta), pedida -> real / error
                                      #  de encoders / sigue de largo al frenar:
@@ -186,7 +186,7 @@
     # SIN tramo a ciegas. Sin tiempo total: cada etapa tiene su limite.
     velocidad_acercarse: 0.08        # m/s siguiendo el cubo
     velocidad_acercarse_min: 0.03    # m/s
-    velocidad_a_ciegas: 0.04         # 11/12: ya no se usa (no hay tramo a ciegas)
+    velocidad_a_ciegas: 0.04         # 11/12: al arrimarse al cubo los ultimos cm (despacio)
     ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
     giro_max_acercarse: 0.6          # rad/s
     angulo_max_avanzando_grados: 30.0  # cubo mas de costado que esto: gira sin avanzar
@@ -197,6 +197,9 @@
     frente_parar_cubo_cm: 5.0        # 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
     sin_ver_cerca_s: 0.3             # 11/12: de cerca, sin verlo esto, frena (antes esperaba 1 s)
+    objetivo_cubo_cm: 0.5            # 11/12: quieto, se arrima hasta dejar el cubo a esto del frente
+    ajuste_frente_cubo_cm: 1.0       # 11/12: el ultrasonido marca esto de mas (marco 3 con 2 reales)
+    espera_medir_s: 0.5              # 11/12: quieto esto antes de medir el frente para arrimarse
     confianza_cubo: 0.6
     lecturas_cubo: 3                 # mediana de las ultimas posiciones del cubo (ruido de vision)
     tiempo_sin_ver_s: 1.0            # sin ver el cubo esto: lo perdio

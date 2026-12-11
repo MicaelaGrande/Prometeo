@@ -264,8 +264,10 @@ def test_si_la_camara_lo_ve_mal_de_cerca_frena_con_el_frente_y_no_lo_empuja():
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    assert math.hypot(x, y) >= 18.0                  # no se le vino encima
-    assert mundo.frente() > 2.0 or math.isinf(mundo.frente())
+    # Quieto, se arrimo hasta que el frente marque ~1,5 (0,5 reales + 1 que marca de mas),
+    # sin pasarse (el frente nunca en 0)
+    assert 15.0 <= math.hypot(x, y) <= 19.0
+    assert any('me arrimo' in t for t in a.avisos)
 
 
 def test_perdido_de_cerca_frena_enseguida():
@@ -274,4 +276,18 @@ def test_perdido_de_cerca_frena_enseguida():
     a = acercar()
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert a.etapa == TERMINADO and math.hypot(x, y) >= 20.0
+    assert a.etapa == TERMINADO and math.hypot(x, y) >= 15.0       # se arrima, sin chocar
+
+
+def test_frena_mide_quieto_y_se_arrima_hasta_medio_cm():
+    # El frente marca 6 quieto: se arrima 6 - 1 (de mas) - 0,5 = 4,5 cm con las ruedas
+    a = acercar(frente_parar_cubo_cm=5.0)
+    a._cubo = (25.0, 0.0, 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    t, cm = 0.0, 0.0
+    a.paso(0.0, [], 4.0, INF, INF, cm, t)              # el frente marca 4: frena
+    while a.etapa != ALINEANDO and t < 10:
+        t += DT
+        avance, _ = a.paso(0.0, [], 6.0, INF, INF, cm, t)
+        cm += avance * DT * 100
+    assert abs(cm - 4.5) <= 0.5

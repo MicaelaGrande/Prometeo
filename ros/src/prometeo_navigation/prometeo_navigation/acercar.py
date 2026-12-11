@@ -7,6 +7,8 @@
 #   1. SIGUIENDO: lleva el cubo al centro de la imagen y avanza, cada vez mas lento,
 #      hasta que la camara lo ve a distancia_para_alinear (desde el centro del robot).
 #      Si el PID del firmware lo corre un poco, no importa: vuelve a apuntar al cubo.
+#   1b. FRENANDO / ARRIMANDO (11/12): frena, mide el frente quieto y se arrima despacio
+#      con las ruedas hasta dejar el cubo a objetivo_cubo_cm (0,5) del frente.
 #   2. ALINEANDO: parado y con la IMU, gira EXACTAMENTE giro_garra_grados (7) hacia el
 #      lado contrario a la garra, para que la garra lo agarre de costado. Si la camara
 #      lo pierde ya cerca (a menos de distancia_para_alinear + max_a_ciegas_cm), frena
@@ -38,6 +40,11 @@ ALINEANDO = 'alineando'
 BUSCANDO = 'buscando'
 TERMINADO = 'terminado'
 BLOQUEADO = 'bloqueado'
+
+# 11/12: frenar, medir quieto y arrimarse a objetivo_cubo_cm antes del giro
+FRENANDO = 'frenando'
+ARRIMANDO = 'arrimando'
+TIEMPO_MAX_ARRIMAR_S = 5.0          # si las ruedas no avanzan, gira igual
 
 # El giro fijo para la garra (11/12) tiene que quedar dentro de +-esto (grados)
 TOLERANCIA_GIRO_GARRA_GRADOS = 1.5
@@ -79,7 +86,10 @@ class ParametrosAcercar:
     margen_cilindro_cm: float
     tolerancia_testigo_cm: float    # el frente "ve el cilindro" si mide lo esperado +- esto
     giro_garra_grados: float = 7.0  # 11/12: el giro fijo al final, hacia el lado contrario a la garra
-    frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
+    frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena (no lo empuja)
+    objetivo_cubo_cm: float = 0.5   # 11/12: quieto, se arrima hasta dejar el cubo a esto del frente
+    ajuste_frente_cubo_cm: float = 1.0  # el ultrasonido marca esto de mas (11/12: 3->2, 5->4)
+    espera_medir_s: float = 0.5     # quieto esto antes de medir el frente para arrimarse
     sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
 
 
@@ -154,6 +164,10 @@ class Acercar:
         visto = self._ver(detecciones, angulo, avanzado_cm, ahora)
         if self.etapa == SIGUIENDO:
             return self._siguiendo(visto, angulo, avanzado_cm, ahora, frente)
+        if self.etapa == FRENANDO:
+            return self._frenando(frente, angulo, avanzado_cm, ahora)
+        if self.etapa == ARRIMANDO:
+            return self._arrimando(angulo, avanzado_cm, ahora)
         if self.etapa == ALINEANDO:
             return self._alineando(angulo, avanzado_cm, ahora)
         return self._buscando(visto, angulo, izquierda, derecha, avanzado_cm, ahora)
@@ -198,7 +212,7 @@ class Acercar:
         if (self._cubo is not None and frente is not None and not math.isinf(frente)
                 and frente <= self.p.frente_parar_cubo_cm):
             self.avisos.append('el frente marca %.0f cm: freno y giro para la garra' % frente)
-            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+            return self._empezar_frenar(ahora)
         if self._cubo is not None and self._visto_t is not None and not visto:
             cubo = self.cubo_ahora(angulo, avanzado_cm)
             if (cubo is not None and ahora - self._visto_t > self.p.sin_ver_cerca_s
@@ -206,7 +220,7 @@ class Acercar:
                     + self.p.max_a_ciegas_cm):
                 self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro para la '
                                    'garra' % math.hypot(*cubo))
-                return self._empezar_alinear(angulo, avanzado_cm, ahora)
+                return self._empezar_frenar(ahora)
         if self._lo_perdio(ahora) or self._cubo is None:
             if self._lo_perdio(ahora):
                 cubo = self.cubo_ahora(angulo, avanzado_cm)
@@ -217,13 +231,13 @@ class Acercar:
                     # Lo perdio ya cerca (la camara no lo ve de tan cerca): frena y gira
                     self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro '
                                        'para la garra' % math.hypot(x, y))
-                    return self._empezar_alinear(angulo, avanzado_cm, ahora)
+                    return self._empezar_frenar(ahora)
                 return self._empezar_busqueda(angulo, avanzado_cm, ahora)
             return 0.0, 0.0
         x, y = self.cubo_ahora(angulo, avanzado_cm)
         distancia = math.hypot(x, y)
         if distancia <= self.p.distancia_para_alinear_cm:
-            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+            return self._empezar_frenar(ahora)
         desvio = math.atan2(y, x)
         giro = max(-self.p.giro_max, min(self.p.giro_max, self.p.ganancia_centrar * desvio))
         if abs(desvio) > self.p.angulo_max_avanzando:
@@ -232,6 +246,40 @@ class Acercar:
         avance = self.p.velocidad if falta >= self.p.frenar_desde_cm else max(
             self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
         return avance, giro
+
+    def _empezar_frenar(self, ahora):
+        # 11/12: frena, mide el frente QUIETO y se arrima despacio lo que falta (con las
+        # ruedas) para dejar el cubo a objetivo_cubo_cm. Despues gira los 7 grados
+        self.etapa = FRENANDO
+        self._desde = ahora
+        self._frentes = []
+        return 0.0, 0.0
+
+    def _frenando(self, frente, angulo, avanzado_cm, ahora):
+        if ahora - self._desde < self.p.espera_medir_s:
+            return 0.0, 0.0
+        if frente is not None and not math.isinf(frente):
+            self._frentes.append(frente)
+        if len(self._frentes) < 3 and ahora - self._desde < self.p.espera_medir_s + 0.5:
+            return 0.0, 0.0
+        if not self._frentes:
+            self.avisos.append('el frente no ve el cubo: giro desde aca')
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        medido = mediana(self._frentes)
+        falta = min(self.p.max_a_ciegas_cm,
+                    medido - self.p.ajuste_frente_cubo_cm - self.p.objetivo_cubo_cm)
+        if falta <= 0.3:
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        self.avisos.append('el frente marca %.0f cm: me arrimo %.1f cm' % (medido, falta))
+        self.etapa = ARRIMANDO
+        self._arrimar_hasta = avanzado_cm + falta
+        self._desde = ahora
+        return 0.0, 0.0
+
+    def _arrimando(self, angulo, avanzado_cm, ahora):
+        if avanzado_cm >= self._arrimar_hasta or ahora - self._desde > TIEMPO_MAX_ARRIMAR_S:
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        return self.p.velocidad_a_ciegas, 0.0
 
     def _empezar_alinear(self, angulo, avanzado_cm, ahora):
         # Giro fijo: la garra esta a la izquierda (al_costado_cm > 0), asi que gira a la
