@@ -291,3 +291,19 @@ def test_frena_mide_quieto_y_se_arrima_hasta_medio_cm():
         avance, _ = a.paso(0.0, [], 6.0, INF, INF, cm, t)
         cm += avance * DT * 100
     assert abs(cm - 4.5) <= 0.5
+
+
+def test_si_el_frente_mide_la_pared_no_se_arrima_de_mas():
+    # La camara lo dejo a ~22 cm del centro (cara a ~6 del frente) pero el ultrasonido
+    # marca 30: es la pared. No se arrima 8 cm (lo chocaria): usa lo de la camara
+    a = acercar(frente_parar_cubo_cm=5.0)
+    a._cubo = (22.0, 0.0, 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    t, cm = 0.0, 0.0
+    a._empezar_frenar(t)
+    while a.etapa not in (ALINEANDO, TERMINADO) and t < 10:
+        t += DT
+        avance, _ = a.paso(0.0, [], 30.0, INF, INF, cm, t)
+        cm += avance * DT * 100
+    assert cm <= 6.0 - 0.5 + 0.5
+    assert any('mide la pared' in x for x in a.avisos)

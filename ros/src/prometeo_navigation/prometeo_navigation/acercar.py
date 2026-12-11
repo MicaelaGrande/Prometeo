@@ -45,6 +45,8 @@ BLOQUEADO = 'bloqueado'
 FRENANDO = 'frenando'
 ARRIMANDO = 'arrimando'
 TIEMPO_MAX_ARRIMAR_S = 5.0          # si las ruedas no avanzan, gira igual
+MEDIO_CUBO_CM = 2.5                 # del centro del cubo a su cara de adelante
+FRENTE_NO_ES_EL_CUBO_CM = 6.0       # el frente mide esto mas que lo esperado: ve la pared
 
 # El giro fijo para la garra (11/12) tiene que quedar dentro de +-esto (grados)
 TOLERANCIA_GIRO_GARRA_GRADOS = 1.5
@@ -266,6 +268,15 @@ class Acercar:
             self.avisos.append('el frente no ve el cubo: giro desde aca')
             return self._empezar_alinear(angulo, avanzado_cm, ahora)
         medido = mediana(self._frentes)
+        # 11/12: a veces el ultrasonido ya no ve el cubo y mide la pared de atras. Si mide
+        # bastante mas que lo que deberia segun la camara, no le cree: usa la camara
+        cubo = self.cubo_ahora(angulo, avanzado_cm)
+        if cubo is not None:
+            esperado = math.hypot(*cubo) - self.garra.frente_robot_cm - MEDIO_CUBO_CM
+            if medido - self.p.ajuste_frente_cubo_cm > esperado + FRENTE_NO_ES_EL_CUBO_CM:
+                self.avisos.append('el frente marca %.0f cm pero el cubo deberia estar a %.0f: '
+                                   'mide la pared, uso la camara' % (medido, esperado))
+                medido = esperado + self.p.ajuste_frente_cubo_cm
         falta = min(self.p.max_a_ciegas_cm,
                     medido - self.p.ajuste_frente_cubo_cm - self.p.objetivo_cubo_cm)
         if falta <= 0.3:
