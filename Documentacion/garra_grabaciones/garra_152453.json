@@ -24,6 +24,8 @@
       "y_m": 0.051,
       "z_m": 0.106,
       "confianza": 0.91,
+      "servo_camara": null,
+      "camara_derecha": true,
       "hace_s": 3.1
     },
     "cubo_durante": {
@@ -31,12 +33,34 @@
       "x_m": 0.137,
       "y_m": -0.049,
       "z_m": 0.113,
-      "confianza": 0.94
+      "confianza": 0.94,
+      "servo_camara": 50.0,
+      "camara_derecha": false
+    },
+    "cubo_despues": {
+      "hora": "15:27:10.109",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.93,
+      "servo_camara": 50.0,
+      "camara_derecha": false
     },
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": false,
     "movimientos": [],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.08,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "69 de 207 imagenes"
   },
   {
     "id": 2,
@@ -63,6 +87,8 @@
       "y_m": -0.05,
       "z_m": 0.113,
       "confianza": 0.93,
+      "servo_camara": 50.0,
+      "camara_derecha": false,
       "hace_s": 1.4
     },
     "cubo_durante": {
@@ -70,10 +96,22 @@
       "x_m": 0.137,
       "y_m": -0.049,
       "z_m": 0.113,
-      "confianza": 0.94
+      "confianza": 0.94,
+      "servo_camara": 50.0,
+      "camara_derecha": false
+    },
+    "cubo_despues": {
+      "hora": "15:28:10.385",
+      "x_m": 0.137,
+      "y_m": -0.049,
+      "z_m": 0.113,
+      "confianza": 0.93,
+      "servo_camara": 50.0,
+      "camara_derecha": false
     },
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": false,
     "movimientos": [
       {
         "t_s": 7.01,
@@ -391,7 +429,367 @@
         "pinza": 90.0
       }
     ],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.18,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 7.05,
+        "base": 100.0,
+        "hombro": 29.100000381469727,
+        "codo": 19.100000381469727,
+        "pinza": 88.19999694824219
+      },
+      {
+        "t_s": 7.36,
+        "base": 100.0,
+        "hombro": 22.800003051757812,
+        "codo": 12.800003051757812,
+        "pinza": 75.5999755859375
+      },
+      {
+        "t_s": 7.96,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 7.400004863739014,
+        "pinza": 64.79995727539062
+      },
+      {
+        "t_s": 8.12,
+        "base": 100.0,
+        "hombro": 23.799999237060547,
+        "codo": 4.0,
+        "pinza": 55.79996109008789
+      },
+      {
+        "t_s": 8.14,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 8.34,
+        "base": 100.0,
+        "hombro": 26.899999618530273,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 8.65,
+        "base": 100.0,
+        "hombro": 33.20000076293945,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 8.76,
+        "base": 100.0,
+        "hombro": 34.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 9.23,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 11.0,
+        "base": 100.0,
+        "hombro": 41.600006103515625,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 11.11,
+        "base": 100.0,
+        "hombro": 46.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 12.1,
+        "base": 100.0,
+        "hombro": 50.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.68,
+        "base": 100.0,
+        "hombro": 53.600006103515625,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.81,
+        "base": 100.0,
+        "hombro": 57.600006103515625,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.93,
+        "base": 100.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.44,
+        "base": 100.0,
+        "hombro": 62.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.98,
+        "base": 100.0,
+        "hombro": 68.70000457763672,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 18.29,
+        "base": 100.0,
+        "hombro": 75.90001678466797,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 18.3,
+        "base": 100.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 19.54,
+        "base": 100.0,
+        "hombro": 81.60000610351562,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 19.78,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 20.22,
+        "base": 100.0,
+        "hombro": 90.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.19,
+        "base": 100.0,
+        "hombro": 94.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.84,
+        "base": 100.0,
+        "hombro": 97.60000610351562,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 22.26,
+        "base": 100.0,
+        "hombro": 103.00001525878906,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 22.28,
+        "base": 100.0,
+        "hombro": 106.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.5,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.62,
+        "base": 100.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.92,
+        "base": 94.19999694824219,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.26,
+        "base": 84.29998016357422,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.36,
+        "base": 84.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.67,
+        "base": 80.39999389648438,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.92,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.46,
+        "base": 71.49999237060547,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.96,
+        "base": 60.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.88,
+        "base": 63.600006103515625,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.11,
+        "base": 67.60000610351562,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.22,
+        "base": 68.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 33.03,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.1,
+        "base": 75.60000610351562,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.23,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 36.68,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 41.79999923706055
+      },
+      {
+        "t_s": 37.4,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 57.99999237060547
+      },
+      {
+        "t_s": 37.44,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 66.99999237060547
+      },
+      {
+        "t_s": 37.79,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 53.11,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 8.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 54.78,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 11.599998474121094,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 54.9,
+        "base": 76.0,
+        "hombro": 98.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 56.98,
+        "base": 72.39999389648438,
+        "hombro": 98.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 57.1,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "173 de 173 imagenes"
   },
   {
     "id": 3,
@@ -418,6 +816,8 @@
       "y_m": -0.049,
       "z_m": 0.113,
       "confianza": 0.94,
+      "servo_camara": 50.0,
+      "camara_derecha": false,
       "hace_s": 0.3
     },
     "cubo_durante": {
@@ -425,10 +825,14 @@
       "x_m": 0.137,
       "y_m": -0.049,
       "z_m": 0.113,
-      "confianza": 0.94
+      "confianza": 0.94,
+      "servo_camara": 50.0,
+      "camara_derecha": false
     },
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": true,
     "movimientos": [
       {
         "t_s": 1.79,
@@ -605,7 +1009,206 @@
         "codo": 4.0,
         "pinza": 40.0
       }
-    ]
+    ],
+    "brazo_real": [
+      {
+        "t_s": 0.17,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 16.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 2.18,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 2.19,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 3.81,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 29.799999237060547,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 3.84,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 5.82,
+        "base": 72.0,
+        "hombro": 102.9000015258789,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 6.01,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 9.65,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 26.200000762939453,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 9.81,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 11.88,
+        "base": 72.0,
+        "hombro": 106.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 15.59,
+        "base": 72.0,
+        "hombro": 102.39999389648438,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 15.71,
+        "base": 72.0,
+        "hombro": 102.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 16.35,
+        "base": 72.0,
+        "hombro": 101.0999984741211,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 16.55,
+        "base": 72.0,
+        "hombro": 98.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 18.36,
+        "base": 72.0,
+        "hombro": 94.39999389648438,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 18.74,
+        "base": 72.0,
+        "hombro": 90.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 21.01,
+        "base": 72.0,
+        "hombro": 86.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 23.68,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 23.89,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 28.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 25.21,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 26.68,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 40.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 26.87,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 44.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 31.2,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.43,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 80.99998474121094
+      },
+      {
+        "t_s": 34.21,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 41.399967193603516
+      },
+      {
+        "t_s": 34.32,
+        "base": 72.0,
+        "hombro": 82.0,
+        "codo": 52.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 41.94,
+        "base": 83.70001983642578,
+        "hombro": 70.29998016357422,
+        "codo": 40.29998016357422,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 43.68,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "cubo_visto": "99 de 192 imagenes"
   },
   {
     "id": 4,
@@ -632,11 +1235,25 @@
       "y_m": -0.005,
       "z_m": 0.114,
       "confianza": 0.92,
+      "servo_camara": 90.0,
+      "camara_derecha": true,
       "hace_s": 1.3
     },
     "cubo_durante": null,
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
-    "movimientos": []
+    "robot_se_movio": false,
+    "movimientos": [],
+    "brazo_real": [
+      {
+        "t_s": 0.09,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "cubo_visto": "0 de 223 imagenes"
   }
 ]

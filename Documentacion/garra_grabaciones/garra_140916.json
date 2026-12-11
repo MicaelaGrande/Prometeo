@@ -24,6 +24,8 @@
       "y_m": -0.011,
       "z_m": 0.106,
       "confianza": 0.65,
+      "servo_camara": null,
+      "camara_derecha": true,
       "hace_s": 0.4
     },
     "cubo_durante": {
@@ -31,10 +33,14 @@
       "x_m": 0.243,
       "y_m": 0.013,
       "z_m": 0.097,
-      "confianza": 0.86
+      "confianza": 0.86,
+      "servo_camara": 94.0,
+      "camara_derecha": false
     },
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": false,
     "movimientos": [
       {
         "t_s": 19.19,
@@ -324,7 +330,262 @@
         "pinza": 40.0
       }
     ],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.02,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 20.29,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.07,
+        "base": 100.0,
+        "hombro": 34.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.78,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 24.99,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 25.78,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 26.0,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 27.09,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 27.41,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 27.65,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 27.85,
+        "base": 100.0,
+        "hombro": 30.899999618530273,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 28.21,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.79,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 32.43,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.900000095367432,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 32.62,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 8.899999618530273,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 32.83,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 12.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.29,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 16.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.49,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.76,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 24.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 34.69,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 32.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 37.53,
+        "base": 100.0,
+        "hombro": 38.900001525878906,
+        "codo": 32.900001525878906,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 37.73,
+        "base": 100.0,
+        "hombro": 42.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 38.69,
+        "base": 100.0,
+        "hombro": 50.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 39.17,
+        "base": 100.0,
+        "hombro": 58.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 39.54,
+        "base": 100.0,
+        "hombro": 66.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 40.04,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 40.3,
+        "base": 100.0,
+        "hombro": 78.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 40.58,
+        "base": 100.0,
+        "hombro": 82.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 40.82,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 41.69,
+        "base": 100.0,
+        "hombro": 86.9000015258789,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 41.98,
+        "base": 100.0,
+        "hombro": 94.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.02,
+        "base": 100.0,
+        "hombro": 94.9000015258789,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.24,
+        "base": 100.0,
+        "hombro": 98.0,
+        "codo": 36.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 47.9,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 40.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 48.11,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 44.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 52.03,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 44.0,
+        "pinza": 40.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "85 de 283 imagenes"
   },
   {
     "id": 2,
@@ -351,6 +612,8 @@
       "y_m": 0.012,
       "z_m": 0.081,
       "confianza": 0.84,
+      "servo_camara": 94.0,
+      "camara_derecha": false,
       "hace_s": 16.7
     },
     "cubo_durante": {
@@ -358,10 +621,14 @@
       "x_m": 0.17,
       "y_m": 0.003,
       "z_m": 0.124,
-      "confianza": 0.82
+      "confianza": 0.82,
+      "servo_camara": 94.0,
+      "camara_derecha": false
     },
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": false,
     "movimientos": [
       {
         "t_s": 4.7,
@@ -581,7 +848,150 @@
         "pinza": 90.0
       }
     ],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.07,
+        "base": 100.0,
+        "hombro": 102.0,
+        "codo": 44.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 8.49,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 29.69,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.72,
+        "base": 100.0,
+        "hombro": 22.899999618530273,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.93,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.62,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.9,
+        "base": 100.0,
+        "hombro": 34.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.38,
+        "base": 100.0,
+        "hombro": 42.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.88,
+        "base": 100.0,
+        "hombro": 50.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 33.58,
+        "base": 100.0,
+        "hombro": 62.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.28,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.57,
+        "base": 100.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 35.03,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 37.52,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 8.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 37.79,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 12.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 39.23,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 39.79,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 24.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 40.18,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 32.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 41.24,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 48.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 44.84,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 52.0,
+        "pinza": 90.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "8 de 342 imagenes"
   },
   {
     "id": 3,
@@ -608,11 +1018,15 @@
       "y_m": 0.062,
       "z_m": 0.033,
       "confianza": 0.82,
+      "servo_camara": 94.0,
+      "camara_derecha": false,
       "hace_s": 18.7
     },
     "cubo_durante": null,
+    "cubo_despues": null,
     "resultado": "listo",
     "respondido_a_las": "14:12:42.551",
+    "robot_se_movio": false,
     "movimientos": [
       {
         "t_s": 4.33,
@@ -642,7 +1056,38 @@
         "codo": 4.0,
         "pinza": 40.0
       }
-    ]
+    ],
+    "brazo_real": [
+      {
+        "t_s": 0.16,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 52.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 14.64,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 52.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 18.51,
+        "base": 100.0,
+        "hombro": 85.0999984741211,
+        "codo": 51.099998474121094,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 21.53,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "cubo_visto": "0 de 176 imagenes"
   },
   {
     "id": 4,
@@ -669,11 +1114,15 @@
       "y_m": 0.062,
       "z_m": 0.033,
       "confianza": 0.82,
+      "servo_camara": 94.0,
+      "camara_derecha": false,
       "hace_s": 143.8
     },
     "cubo_durante": null,
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": true,
     "movimientos": [
       {
         "t_s": 30.36,
@@ -1047,7 +1496,255 @@
         "pinza": 40.0
       }
     ],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.17,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 30.61,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.04,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.42,
+        "base": 100.0,
+        "hombro": 38.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 31.64,
+        "base": 100.0,
+        "hombro": 42.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.05,
+        "base": 100.0,
+        "hombro": 50.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 32.43,
+        "base": 100.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 33.72,
+        "base": 96.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 33.92,
+        "base": 92.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.12,
+        "base": 88.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.46,
+        "base": 84.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.76,
+        "base": 80.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 34.96,
+        "base": 76.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 35.27,
+        "base": 72.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 35.61,
+        "base": 76.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 36.01,
+        "base": 84.9000015258789,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 36.21,
+        "base": 88.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 37.02,
+        "base": 104.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 37.66,
+        "base": 116.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 38.3,
+        "base": 128.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 38.61,
+        "base": 132.0,
+        "hombro": 58.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 43.83,
+        "base": 140.0,
+        "hombro": 62.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 44.64,
+        "base": 140.0,
+        "hombro": 70.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 45.05,
+        "base": 140.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 45.78,
+        "base": 136.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 45.99,
+        "base": 132.0,
+        "hombro": 78.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 47.68,
+        "base": 132.0,
+        "hombro": 82.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 48.07,
+        "base": 132.0,
+        "hombro": 86.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 48.95,
+        "base": 132.0,
+        "hombro": 90.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 50.26,
+        "base": 132.0,
+        "hombro": 98.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 52.16,
+        "base": 132.0,
+        "hombro": 102.0,
+        "codo": 8.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 52.36,
+        "base": 132.0,
+        "hombro": 102.0,
+        "codo": 12.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 53.09,
+        "base": 132.0,
+        "hombro": 102.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 54.78,
+        "base": 132.0,
+        "hombro": 106.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 55.51,
+        "base": 132.0,
+        "hombro": 110.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "0 de 241 imagenes"
   },
   {
     "id": 5,
@@ -1074,11 +1771,15 @@
       "y_m": 0.062,
       "z_m": 0.033,
       "confianza": 0.82,
+      "servo_camara": 94.0,
+      "camara_derecha": false,
       "hace_s": 203.8
     },
     "cubo_durante": null,
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": true,
     "movimientos": [
       {
         "t_s": 8.1,
@@ -1108,7 +1809,38 @@
         "codo": 4.0,
         "pinza": 40.0
       }
-    ]
+    ],
+    "brazo_real": [
+      {
+        "t_s": 0.01,
+        "base": 132.0,
+        "hombro": 110.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 10.57,
+        "base": 132.0,
+        "hombro": 114.0,
+        "codo": 16.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 12.63,
+        "base": 132.0,
+        "hombro": 114.0,
+        "codo": 16.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 19.59,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "cubo_visto": "0 de 218 imagenes"
   },
   {
     "id": 6,
@@ -1135,6 +1867,8 @@
       "y_m": -0.01,
       "z_m": 0.111,
       "confianza": 0.91,
+      "servo_camara": 95.0,
+      "camara_derecha": false,
       "hace_s": 0.2
     },
     "cubo_durante": {
@@ -1142,10 +1876,22 @@
       "x_m": 0.191,
       "y_m": -0.008,
       "z_m": 0.113,
-      "confianza": 0.93
+      "confianza": 0.93,
+      "servo_camara": 95.0,
+      "camara_derecha": false
+    },
+    "cubo_despues": {
+      "hora": "14:18:03.380",
+      "x_m": 0.198,
+      "y_m": -0.007,
+      "z_m": 0.111,
+      "confianza": 0.84,
+      "servo_camara": 90.0,
+      "camara_derecha": true
     },
     "resultado": "listo",
     "respondido_a_las": "14:18:03.258",
+    "robot_se_movio": false,
     "movimientos": [
       {
         "t_s": 14.04,
@@ -1357,6 +2103,107 @@
         "codo": 28.0,
         "pinza": 90.0
       }
-    ]
+    ],
+    "brazo_real": [
+      {
+        "t_s": 0.03,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 14.23,
+        "base": 100.0,
+        "hombro": 22.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 14.83,
+        "base": 100.0,
+        "hombro": 26.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 15.32,
+        "base": 100.0,
+        "hombro": 34.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 15.98,
+        "base": 100.0,
+        "hombro": 46.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 16.53,
+        "base": 100.0,
+        "hombro": 54.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 17.5,
+        "base": 100.0,
+        "hombro": 70.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 18.29,
+        "base": 100.0,
+        "hombro": 86.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 19.29,
+        "base": 100.0,
+        "hombro": 106.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      },
+      {
+        "t_s": 20.78,
+        "base": 100.0,
+        "hombro": 110.0,
+        "codo": 4.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 23.88,
+        "base": 100.0,
+        "hombro": 110.0,
+        "codo": 8.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 24.27,
+        "base": 100.0,
+        "hombro": 110.0,
+        "codo": 16.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 24.5,
+        "base": 100.0,
+        "hombro": 110.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 24.99,
+        "base": 100.0,
+        "hombro": 110.0,
+        "codo": 28.0,
+        "pinza": 90.0
+      }
+    ],
+    "cubo_visto": "115 de 116 imagenes"
   }
 ]

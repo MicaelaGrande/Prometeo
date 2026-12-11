@@ -24,12 +24,26 @@
       "x_m": 0.371,
       "y_m": 0.014,
       "z_m": 0.1,
-      "confianza": 0.92
+      "confianza": 0.92,
+      "servo_camara": null,
+      "camara_derecha": true
     },
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
+    "robot_se_movio": false,
     "movimientos": [],
-    "nota": "se corto sin respuesta: Decision volvio a pedir"
+    "brazo_real": [
+      {
+        "t_s": 0.1,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir",
+    "cubo_visto": "136 de 184 imagenes"
   },
   {
     "id": 6,
@@ -56,11 +70,25 @@
       "y_m": 0.027,
       "z_m": 0.095,
       "confianza": 0.9,
+      "servo_camara": null,
+      "camara_derecha": true,
       "hace_s": 8.8
     },
     "cubo_durante": null,
+    "cubo_despues": null,
     "resultado": "sin respuesta",
     "respondido_a_las": null,
-    "movimientos": []
+    "robot_se_movio": false,
+    "movimientos": [],
+    "brazo_real": [
+      {
+        "t_s": 0.09,
+        "base": 100.0,
+        "hombro": 18.0,
+        "codo": 4.0,
+        "pinza": 40.0
+      }
+    ],
+    "cubo_visto": "0 de 215 imagenes"
   }
 ]
