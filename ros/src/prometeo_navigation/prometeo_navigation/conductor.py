@@ -11,6 +11,9 @@
 #     VUELTA:                        Acomodar -> Giro de 180 hacia el costado con mas
 #                                    lugar -> TERMINADA -> AVANZANDO
 #     ACERCARSE:                     guarda el cardinal -> Acercar -> TERMINADA (quieto)
+#     ACERCARSE_BANDEJA (11/12):     guarda el cardinal -> AcercarBandeja (se pega al centro)
+#                                    -> TERMINADA (quieto). La VUELTA siguiente retrocede
+#                                    retroceso_bandeja_cm antes de enderezarse y girar.
 #   Un pedido nuevo mientras trabaja: cancela lo que hacia (CANCELADA) y atiende el
 #   nuevo (decidido 01/12: Decision tiene la ultima palabra).
 #
@@ -30,6 +33,7 @@ from prometeo_navigation.acercar import TERMINADO as ACERCO, Acercar, parada_del
 from prometeo_navigation.acomodar import (
     IZQUIERDA as PUERTA_IZQUIERDA, DERECHA as PUERTA_DERECHA, Acomodar,
     costado_necesario, objetivo_esquina, objetivo_puerta)
+from prometeo_navigation.bandeja import TERMINADO as EN_LA_BANDEJA, AcercarBandeja
 from prometeo_navigation.avanzar import CALLEJON, MIRAR_ALREDEDOR, AnchoAprendido, Avanzar
 from prometeo_navigation.giro import (
     FUENTE_ENCODERS, FUENTE_IMU, TERMINADO as GIRO, Giro, VigiaImu, elegir_fuente,
@@ -45,6 +49,7 @@ ESPERANDO = 'esperando'
 ACOMODANDO = 'acomodando'
 GIRANDO = 'girando'
 ACERCANDO = 'acercando'
+ACERCANDO_BANDEJA = 'acercando_bandeja'
 RETIRANDOSE = 'retirandose'    # despues del cubo: se aleja del cilindro antes de girar
 
 # Lo que deja en 'salidas' para que el nodo lo publique: (TIPO, dato)
@@ -84,12 +89,16 @@ class Conductor:
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
                  separacion_efectiva_cm, desvio_max_cardinal, reintentos_giro=2,
                  espera_imu_s=0.0, anticipo_inicial=0.0, imu_congelada_s=0.0,
-                 imu_congelada_ruedas=0.0, espera_mirar_s=0.0):
+                 imu_congelada_ruedas=0.0, espera_mirar_s=0.0, bandeja=None,
+                 retroceso_bandeja_cm=5.0):
         self.geo = geo
         self.pg = giro
         self.pa = acomodo
         self.pv = avance
         self.pc = acercar
+        self.pb = bandeja                          # ParametrosBandeja (None: no se usa)
+        self.retroceso_bandeja_cm = retroceso_bandeja_cm
+        self.desde_la_bandeja = False              # la proxima VUELTA retrocede eso primero
         self.garra = garra
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
@@ -185,6 +194,8 @@ class Conductor:
         """Empieza la maniobra del pedido desde donde esta el robot."""
         if accion == Mover.Goal.ACERCARSE:
             self._empezar_acercarse()
+        elif accion == Mover.Goal.ACERCARSE_BANDEJA and self.pb is not None:
+            self._empezar_bandeja()
         elif salida == Lugar.ADELANTE:
             self._girar(self._base(), Lugar.ADELANTE)
         elif salida in (Lugar.IZQUIERDA, Lugar.DERECHA, Mover.Goal.VUELTA):
@@ -464,7 +475,9 @@ class Conductor:
             # Viene del cubo: el frente puede estar viendo el cilindro (no una pared).
             # Primero se aleja del cilindro y despues solo se endereza y verifica.
             self._salida = salida
-            self._retirar_cm = self._retiro_del_cilindro()
+            self._retirar_cm = (self.retroceso_bandeja_cm if self.desde_la_bandeja
+                                else self._retiro_del_cilindro())
+            self.desde_la_bandeja = False
             self._pieza = 'retiro'
             self._pieza_inicio = None
             self.etapa = RETIRANDOSE
@@ -549,7 +562,24 @@ class Conductor:
         self._terminar(Mover.Result.TERMINADA)
         self._empezar_a_avanzar()
 
+    def _empezar_bandeja(self):
+        if self.cardinal_guardado is None:
+            self.cardinal_guardado = cardinal_mas_cercano(self.angulo)
+        self.desde_la_bandeja = True
+        self._pieza = AcercarBandeja(self.pb, 0.0)
+        self._pieza_inicio = None
+        self._despues = self._en_la_bandeja
+        self.etapa = ACERCANDO_BANDEJA
+
+    def _en_la_bandeja(self):
+        bandeja = self._pieza
+        if bandeja.etapa == EN_LA_BANDEJA:
+            self._terminar(Mover.Result.TERMINADA)
+        else:
+            self._terminar(Mover.Result.BLOQUEADA, 'no llegue a la bandeja: ' + bandeja.motivo)
+
     def _empezar_acercarse(self):
+        self.desde_la_bandeja = False
         if self.cardinal_guardado is None:
             self.cardinal_guardado = cardinal_mas_cercano(self.angulo)
         color = self.pedido[3]
@@ -580,6 +610,8 @@ class Conductor:
             return (-self.pc.velocidad_retroceso, 0.0)
         if self.etapa == ACERCANDO:
             orden = pieza.paso(self.angulo, e.detecciones, e.frente, e.izquierda, e.derecha, cm, t)
+        elif self.etapa == ACERCANDO_BANDEJA:
+            orden = pieza.paso(e.detecciones, e.frente, cm, t)
         elif self.etapa == ACOMODANDO:
             orden = pieza.paso(self.angulo, e.frente, e.izquierda, e.derecha, cm, t)
         else:

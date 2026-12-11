@@ -4,7 +4,7 @@
 #   python3 -m pytest test/test_modos.py -v
 
 from prometeo_navigation.modos import (
-    AUTO, COMPU, JOYSTICK, Llave, MANUAL, NADIE, NAVEGACION, PEDIR_AUTO, PEDIR_PARAR,
+    AUTO, COMPU, JOYSTICK, Llave, MANUAL, NADIE, NAVEGACION, PEDIR_AUTO, PEDIR_MANUAL, PEDIR_PARAR,
     TERMINADO)
 
 # Las ordenes reales son mensajes Twist de ROS. Aca alcanza con cualquier cosa
@@ -35,12 +35,31 @@ def test_de_manual_pasa_a_automatico():
     assert llave.modo == AUTO
 
 
-def test_de_automatico_no_se_puede_volver_a_manual():
+def test_plan_b_de_automatico_se_puede_volver_a_manual_y_otra_vez_a_auto():
     llave = nueva()
     llave.pedir(PEDIR_AUTO)
 
-    assert llave.pedir(MANUAL) is False
+    assert llave.pedir(PEDIR_MANUAL) is True
+    assert llave.modo == MANUAL
+    assert llave.pedir(PEDIR_AUTO) is True
     assert llave.modo == AUTO
+
+
+def test_al_volver_a_manual_no_repite_la_orden_de_la_navegacion():
+    llave = nueva()
+    llave.pedir(PEDIR_AUTO)
+    llave.guardar_orden(NAVEGACION, 'avanzar', 0.0)
+
+    llave.pedir(PEDIR_MANUAL)
+
+    assert llave.orden_a_publicar(0.1) is None
+
+
+def test_pedir_manual_estando_en_manual_no_cambia_nada():
+    llave = nueva()
+
+    assert llave.pedir(PEDIR_MANUAL) is False
+    assert llave.modo == MANUAL
 
 
 def test_pedir_automatico_dos_veces_no_cambia_nada():
@@ -71,7 +90,7 @@ def test_terminado_es_para_siempre():
     llave.pedir(PEDIR_PARAR)
 
     assert llave.pedir(PEDIR_AUTO) is False
-    assert llave.pedir(MANUAL) is False
+    assert llave.pedir(PEDIR_MANUAL) is False
     assert llave.pedir(PEDIR_PARAR) is False
     assert llave.modo == TERMINADO
 
