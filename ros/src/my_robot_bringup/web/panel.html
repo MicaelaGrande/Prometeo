@@ -114,6 +114,7 @@
   .titular { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
   .titular .que { font-size: 17px; font-weight: 800; }
   .titular .por { color: var(--muted); }
+  .titular-der { display: flex; gap: 6px; align-items: center; white-space: nowrap; margin-left: auto; }
   .pared { stroke: #9aa3b5; stroke-width: 6; stroke-linecap: round; }
   .pared.supuesta { stroke: #3a4458; stroke-dasharray: 8 8; }
   .rayo { stroke-width: 3; stroke-dasharray: 6 5; }
@@ -151,6 +152,7 @@
   .pad-tecla .pn { font-size: 15px; font-weight: bold; }
   .pad-tecla .pf { font-size: 17px; color: var(--accent); }
   .pad-tecla .pt { font-size: 10px; color: var(--muted); }
+  .pad-tecla.sin-pedido { opacity: .55; }
   .pad-tecla.listo .pf { color: var(--ok); } .pad-tecla.nopude .pf { color: var(--bad); }
   .pad-tecla.ancho { grid-column: span 2; } .pad-tecla.alto { grid-row: span 2; }
   .grande { font: 700 15px ui-monospace, monospace; text-align: right; white-space: nowrap; }
@@ -243,7 +245,12 @@
       <span class="que" id="que">—</span>
       <span class="por" id="por"></span>
       <span class="espacio"></span>
-      <button class="boton-chico" id="b-ayuda">❔ Explicar</button>
+      <span class="titular-der">
+        <span class="nota">IMU: <b id="imu-estado">sin datos</b> · <span id="imu-deriva">—</span></span>
+        <button id="b-imu-cero" class="boton-chico" title="Poner en 0: en la salida, mirando adelante">Poner en 0</button>
+        <button id="b-imu-calibrar" class="boton-chico" title="Calibrar: con el robot quieto (si se está moviendo, espera a que pare)">Calibrar</button>
+        <button class="boton-chico" id="b-ayuda">❔ Explicar</button>
+      </span>
     </div>
     <svg viewBox="0 0 900 560" id="esc">
       <defs>
@@ -344,15 +351,6 @@
         <button id="b-liberar" class="boton-chico">Liberar motores</button></div>
     </div>
 
-    <div class="card"><h2>IMU</h2>
-      <div class="renglon" id="imu-estado">sin datos</div>
-      <div class="nota" id="imu-deriva">—</div>
-      <div class="fila" style="margin-top:6px">
-        <button id="b-imu-cero" class="boton-chico">Poner en 0</button>
-        <button id="b-imu-calibrar" class="boton-chico">Calibrar</button></div>
-      <div class="nota" style="margin-top:4px">Poner en 0: en la salida, mirando adelante.
-        Calibrar: con el robot quieto (si se está moviendo, espera a que pare).</div>
-    </div>
   </div>
 
   <!-- ===================== Mapa ===================== -->
@@ -669,6 +667,22 @@ function mostrarPedidoGarra(texto) {
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
+  garraEtiquetas();
+}
+// Los botones Listo / No pude (y las teclas 1 / 3 del pad) dicen en que etapa esta
+const GARRA_ETIQUETAS = {
+  agarrar: ["Listo (agarré)", "No pude agarrar"],
+  soltar: ["Listo (deposité)", "No pude depositar"],
+};
+function garraEtiquetas() {
+  const [listo, noPude] = (pedidoGarra && GARRA_ETIQUETAS[pedidoGarra.accion]) || ["Listo", "No pude"];
+  $("garra-listo").textContent = listo; $("garra-nopude").textContent = noPude;
+  for (const [codigo, texto] of [["Numpad1", listo], ["Numpad3", noPude]]) {
+    const tecla = document.querySelector(`#br-pad [data-code="${codigo}"]`);
+    if (!tecla) continue;   // el pad todavia no se dibujo
+    tecla.querySelector(".pt").textContent = texto;
+    tecla.classList.toggle("sin-pedido", !pedidoGarra);
+  }
 }
 function responderGarra(resultado) {
   // Los botones estan siempre habilitados: sin pedido pendiente no se manda nada
@@ -679,8 +693,13 @@ function responderGarra(resultado) {
   }
   garraContestada = pedidoGarra.id;
   anotar(`Garra: ${resultado === "listo" ? "Listo" : "No pude"}`);
-  // No pude: el brazo vuelve a reposo SIN cubo (pinza abierta). Solo si habia pedido pendiente.
-  if (resultado === "no_pude") brMandar(BR_REPOSO, "reposo (no pude)");
+  // No pude (solo si habia pedido pendiente):
+  //  - al agarrar: reposo SIN cubo (pinza abierta)
+  //  - al depositar: reposo CON cubo (todavia lo tiene: no lo suelta afuera de la bandeja)
+  if (resultado === "no_pude") {
+    if (pedidoGarra.accion === "soltar") brReposoConCubo();
+    else brMandar(BR_REPOSO, "reposo (no pude agarrar)");
+  }
 }
 $("garra-listo").onclick = () => responderGarra("listo");
 $("garra-nopude").onclick = () => responderGarra("no_pude");
@@ -809,15 +828,17 @@ function luzImu() {
 function pintarImu() {
   const e = R.imuEstado;
   if (!vivo(T.imuEstado, VIVO_MS.imuEstado)) {
-    $("imu-estado").textContent = "sin datos (¿firmware sin imu/estado?)";
+    $("imu-estado").textContent = "sin datos";
     $("imu-deriva").textContent = "—";
+    $("imu-deriva").title = "¿firmware sin imu/estado?";
     return;
   }
+  // En la barra de arriba va corto; el detalle queda al pasar el mouse
   $("imu-estado").textContent = TEXTO_IMU[e.estado] || e.estado;
-  $("imu-deriva").textContent = e.deriva_dps === null
-    ? "deriva: todavía no midió (mide en cada parada)"
-    : `deriva ${e.deriva_dps.toFixed(3)} °/s · ~${e.error_estimado.toFixed(1)}° acumulados en ` +
-      `${Math.round(e.segundos / 60)} min (${e.mediciones} mediciones)`;
+  $("imu-deriva").textContent = e.deriva_dps === null ? "deriva: sin medir" : `deriva ${e.deriva_dps.toFixed(3)} °/s`;
+  $("imu-deriva").title = e.deriva_dps === null
+    ? "todavía no midió (mide en cada parada)"
+    : `~${e.error_estimado.toFixed(1)}° acumulados en ${Math.round(e.segundos / 60)} min (${e.mediciones} mediciones)`;
 }
 
 // ===================== La cabina =====================
@@ -1574,6 +1595,7 @@ const padUsable = p => p.brazo || p.camara || p.accion;
 $("br-pad").innerHTML = PAD.map(p => `<div class="pad-tecla ${p.clase || ""} ${padUsable(p) ? "" : "apagada"}" data-code="${p.code}"
   ${p.t ? `title="${p.n} · ${p.t}"` : ""}><span class="pn">${p.n}</span>${p.f ? `<span class="pf">${p.f}</span>` : ""}${p.t ? `<span class="pt">${p.t}</span>` : ""}</div>`).join("");
 const padTecla = p => document.querySelector(`#br-pad [data-code="${p.code}"]`);
+garraEtiquetas();
 function padApretar(p) {
   padTecla(p).classList.add("on");
   if (p.brazo) brApretadas.add(p.brazo);
