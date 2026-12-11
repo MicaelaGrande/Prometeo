@@ -160,6 +160,7 @@ class NodoDetectorLugares(Node):
         aviso = Lugar(tipo=tipo, salidas=salidas)
         aviso.frente_inicial = numero_o_menos_uno(self.detector.frente_inicial_cm)
         aviso.frente_final = numero_o_menos_uno(self.detector.frente_final_cm)
+        aviso.ancho_puerta = numero_o_menos_uno(self.detector.avance_puerta_cm)
         if self.odom is not None:
             aviso.x = self.odom.position.x
             aviso.y = self.odom.position.y

@@ -604,3 +604,18 @@ def test_el_servo_de_la_camara_vuelve_derecho_con_el_pedido_siguiente():
     c.salidas.clear()
     c._mandar_servo(90.4)                   # menos de un grado: no lo manda
     assert c.salidas == []
+
+
+def test_frente_que_no_coincide_con_las_ruedas_no_se_usa():
+    # 11/12, el 9: F0 89, F1 63 (26 cm) pero las ruedas midieron una puerta de 57
+    from prometeo_navigation.conductor import frente_no_coincide
+    lugar = Lugar()
+    lugar.tipo, lugar.frente_inicial, lugar.frente_final = Lugar.BIFURCACION, 89.6, 63.7
+    lugar.ancho_puerta = 57.0
+    assert frente_no_coincide(lugar)
+    lugar.ancho_puerta = 30.0               # coinciden (26 contra 30): usa el frente
+    assert not frente_no_coincide(lugar)
+    lugar.ancho_puerta = -1.0               # sin dato de las ruedas: como antes
+    assert not frente_no_coincide(lugar)
+    lugar.ancho_puerta, lugar.frente_final = 57.0, -1.0   # sin F1: como antes
+    assert not frente_no_coincide(lugar)
