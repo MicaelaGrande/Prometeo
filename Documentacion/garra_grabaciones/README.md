@@ -8,6 +8,7 @@ desde el panel y contestó Listo / No pude.
 |---|---|---|
 | `garra_171601.json` | 10/12 17:16-17:50 | varios pedidos de agarrar; casi todos se cortaron a los 60 s (los botones del panel no respondían) |
 | `garra_184230.json` | 10/12 18:42 | **la buena**: agarró el cubo rojo (pedido 3, Listo) y lo llevó a la largada |
+| `garra_191902.json` | 10/12 19:19 | un pedido de agarrar sin movimientos: el robot empujó el cubo al acercarse |
 | `garra_212427.json` | 10/12 21:24 | agarró el cubo rojo (pedido 3); al soltar el robot quedó de espaldas a la bandeja |
 
 ## Formato
@@ -29,5 +30,9 @@ Las grabaciones completas (`grabacion_HHMMSS.txt`, de 8 a 265 MB) quedan en la c
 Micaela: no entran en git. Con una grabación hecha con `grabar.sh`:
 
     python3 separar_garra.py grabacion_HHMMSS.txt     # escribe garra_HHMMSS.json
+
+Para sacar los datos y subirlos acá de una vez (desde la compu de Micaela):
+
+    bash subir_garra.sh grabacion_HHMMSS.txt      # separa, commitea solo el json y hace push
 
 `separar_garra.py` es provisorio: solo lee el texto de la grabación, no usa ROS.
