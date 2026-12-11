@@ -82,8 +82,8 @@ class ParametrosAcercar:
     tolerancia_testigo_cm: float    # el frente "ve el cilindro" si mide lo esperado +- esto
     giro_garra_grados: float = 7.0  # 11/12: el giro fijo al final, hacia el lado contrario a la garra
     frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
-    arrimar_cm: float = 0.0          # 11/12 19:15: despues de ese freno avanza esto despacio
     sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
+    arrimar_cm: float = 0.0          # 11/12 19:15: despues de ese freno avanza esto despacio
 
 
 @dataclass
