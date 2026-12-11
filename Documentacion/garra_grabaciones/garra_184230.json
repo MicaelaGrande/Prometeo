@@ -27,6 +27,8 @@
       "hace_s": 1.2
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 32.33,
@@ -276,6 +278,8 @@
       "hace_s": 61.2
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 1.08,
@@ -504,6 +508,8 @@
       "hace_s": 121.2
     },
     "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "18:45:50.820",
     "movimientos": [
       {
         "t_s": 5.33,
@@ -675,6 +681,8 @@
       "hace_s": 230.3
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": []
   }
 ]

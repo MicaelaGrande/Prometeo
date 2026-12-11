@@ -33,6 +33,8 @@
       "z_m": 0.104,
       "confianza": 0.92
     },
+    "resultado": "no_pude",
+    "respondido_a_las": "17:21:55.751",
     "movimientos": [
       {
         "t_s": 29.98,
@@ -140,6 +142,8 @@
       "z_m": 0.109,
       "confianza": 0.92
     },
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 30.66,
@@ -368,6 +372,8 @@
       "hace_s": 14.1
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 1.77,
@@ -664,5 +670,69 @@
         "pinza": 45.0
       }
     ]
+  },
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "18:16:45.711",
+    "fin": "18:17:10.386",
+    "duracion_s": 24.7,
+    "robot_x_y_rumbo": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      38.465518951416016,
+      391.2069091796875,
+      16.241378784179688
+    ],
+    "cubo_antes": {
+      "hora": "17:22:41.633",
+      "x_m": 0.223,
+      "y_m": 0.011,
+      "z_m": 0.106,
+      "confianza": 0.91,
+      "hace_s": 3244.1
+    },
+    "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "18:17:10.386",
+    "movimientos": []
+  },
+  {
+    "id": 2,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "18:17:48.714",
+    "fin": "18:18:06.574",
+    "duracion_s": 17.9,
+    "robot_x_y_rumbo": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      85.62068939208984,
+      57.5,
+      14.534482955932617
+    ],
+    "cubo_antes": {
+      "hora": "17:22:41.633",
+      "x_m": 0.223,
+      "y_m": 0.011,
+      "z_m": 0.106,
+      "confianza": 0.91,
+      "hace_s": 3307.1
+    },
+    "cubo_durante": null,
+    "resultado": "no_pude",
+    "respondido_a_las": "18:18:06.575",
+    "movimientos": []
   }
 ]

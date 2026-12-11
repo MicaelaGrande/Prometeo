@@ -11,6 +11,8 @@
 #     pedido y la primera durante el pedido
 #   - los movimientos del brazo (/prometeo/brazo/cmd: base, hombro, codo, pinza en
 #     grados) con el tiempo desde que empezo el pedido
+#   - 11/12: como termino (/garra/respuesta): 'listo', 'no_pude' o 'sin respuesta', y a
+#     que hora se apreto. accion 'agarrar' = agarrar el cubo, 'soltar' = depositarlo
 import json, math, os, re, sys
 
 
@@ -33,6 +35,7 @@ actual = None         # el pedido que esta abierto
 pos = None            # (x, y, rumbo en grados)
 distancias = None     # [izq, der, frente] en cm
 cubos = {}            # color -> (t, deteccion) la ultima vez que la vision lo vio
+por_id = {}           # id -> pedido (para anotar la respuesta)
 
 for linea in open(archivo, errors='ignore'):
     if len(linea) < 14 or linea[12:14] != '  ':
@@ -78,12 +81,21 @@ for linea in open(archivo, errors='ignore'):
                           'ultrasonidos_izq_der_frente_cm': distancias,
                           'cubo_antes': None if visto is None else
                           dict(visto[1], hace_s=round(t - visto[0], 1)),
-                          'cubo_durante': None, 'movimientos': []}
+                          'cubo_durante': None, 'resultado': 'sin respuesta',
+                          'respondido_a_las': None, 'movimientos': []}
                 pedidos.append(actual)
+                por_id[p['id']] = actual
         elif actual is not None:
             actual['fin'] = hora(t)
             actual['duracion_s'] = round(t - actual['_t0'], 1)
             actual = None
+    elif resto.startswith('/garra/respuesta {'):
+        r = re.search(r'"id":\s*(\d+).*?"resultado":\s*"(\w+)"', resto)
+        if r and int(r.group(1)) in por_id:
+            pedido = por_id[int(r.group(1))]
+            if pedido['respondido_a_las'] is None:
+                pedido['resultado'] = r.group(2)
+                pedido['respondido_a_las'] = hora(t)
     elif resto.startswith('/prometeo/brazo/cmd {') and actual is not None:
         a = numeros(re.search(r"'data': \[([^\]]*)\]", resto).group(1))
         actual['movimientos'].append({'t_s': round(t - actual['_t0'], 2),
@@ -98,7 +110,9 @@ json.dump(pedidos, open(salida, 'w'), indent=2, ensure_ascii=False)
 print(f'{len(pedidos)} pedidos de la garra -> {salida}')
 for p in pedidos:
     print(f"\n#{p['id']} {p['texto']}  ({p['inicio']} a {p['fin'] or 'sin terminar'}, "
-          f"{p['duracion_s']} s) {p.get('nota', '')}")
+          f"{p['duracion_s']} s) -> {p['resultado'].upper()}"
+          + (f" a las {p['respondido_a_las']}" if p['respondido_a_las'] else '')
+          + f" {p.get('nota', '')}")
     print(f"  robot en {p['robot_x_y_rumbo']}, ultrasonidos izq/der/frente "
           f"{p['ultrasonidos_izq_der_frente_cm']}")
     for cual in ('cubo_antes', 'cubo_durante'):

@@ -33,6 +33,8 @@
       "z_m": 0.113,
       "confianza": 0.94
     },
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [],
     "nota": "se corto sin respuesta: Decision volvio a pedir"
   },
@@ -70,6 +72,8 @@
       "z_m": 0.113,
       "confianza": 0.94
     },
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 7.01,
@@ -423,6 +427,8 @@
       "z_m": 0.113,
       "confianza": 0.94
     },
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [
       {
         "t_s": 1.79,
@@ -629,6 +635,8 @@
       "hace_s": 1.3
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": []
   }
 ]

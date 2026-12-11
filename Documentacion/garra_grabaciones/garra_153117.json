@@ -26,6 +26,8 @@
       "z_m": 0.1,
       "confianza": 0.92
     },
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": [],
     "nota": "se corto sin respuesta: Decision volvio a pedir"
   },
@@ -57,6 +59,8 @@
       "hace_s": 8.8
     },
     "cubo_durante": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
     "movimientos": []
   }
 ]

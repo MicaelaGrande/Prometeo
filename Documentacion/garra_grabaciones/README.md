@@ -21,6 +21,8 @@ Cada archivo es una lista de pedidos. Cada pedido tiene:
 - `ultrasonidos_izq_der_frente_cm`: los tres ultrasonidos al empezar el pedido
 - `cubo_antes`: la última vez que la cámara vio el cubo de ese color antes del pedido. `x` adelante, `y` a la izquierda, `z` altura, en metros, **desde el centro del robot** (marco `base_footprint`), con la confianza y cuántos segundos antes
 - `cubo_durante`: la detección más confiable del cubo mientras se movía la garra (de cerca la cámara a veces no lo ve)
+- `accion`: `agarrar` (agarrar el cubo) o `soltar` (depositarlo en la bandeja, en la parte `lado`).
+- `resultado`: cómo terminó: `listo`, `no_pude` (lo apretaron en el panel) o `sin respuesta`; `respondido_a_las`: a qué hora se apretó (11/12).
 - `movimientos`: cada orden que mandó el panel al brazo: `t_s` (segundos desde el inicio del pedido) y los cuatro ángulos `[base, hombro, codo, pinza]` en grados, tal como van por `/prometeo/brazo/cmd` (Float32MultiArray). Reposo: `[100, 30, 20, 90]`; pinza 90 = abierta
 - `nota`: por ejemplo "se cortó sin respuesta"
 

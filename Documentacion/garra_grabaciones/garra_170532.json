@@ -1,0 +1,320 @@
+[
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "17:08:49.935",
+    "fin": "17:09:23.518",
+    "duracion_s": 33.6,
+    "robot_x_y_rumbo": [
+      0.358,
+      -0.517,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      25.672412872314453,
+      21.620689392089844,
+      14.879310607910156
+    ],
+    "cubo_antes": {
+      "hora": "17:08:49.479",
+      "x_m": 0.22,
+      "y_m": 0.021,
+      "z_m": 0.107,
+      "confianza": 0.93,
+      "hace_s": 0.5
+    },
+    "cubo_durante": {
+      "hora": "17:08:50.350",
+      "x_m": 0.177,
+      "y_m": 0.037,
+      "z_m": 0.108,
+      "confianza": 0.93
+    },
+    "resultado": "listo",
+    "respondido_a_las": "17:09:23.504",
+    "movimientos": []
+  },
+  {
+    "id": 2,
+    "accion": "soltar",
+    "color": "green",
+    "lado": "medio",
+    "texto": "Soltá el cubo VERDE en la parte MEDIO de la bandeja",
+    "inicio": "17:10:10.785",
+    "fin": "17:10:16.774",
+    "duracion_s": 6.0,
+    "robot_x_y_rumbo": [
+      -0.057,
+      0.135,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      61.2068977355957,
+      36.36206817626953,
+      400.0
+    ],
+    "cubo_antes": {
+      "hora": "17:09:27.157",
+      "x_m": 0.273,
+      "y_m": -0.07,
+      "z_m": 0.106,
+      "confianza": 0.46,
+      "hace_s": 43.6
+    },
+    "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "17:10:16.765",
+    "movimientos": []
+  },
+  {
+    "id": 3,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "17:11:15.910",
+    "fin": "17:12:15.247",
+    "duracion_s": 59.3,
+    "robot_x_y_rumbo": [
+      1.688,
+      -0.51,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      25.086206436157227,
+      23.172412872314453,
+      2.3275861740112305
+    ],
+    "cubo_antes": {
+      "hora": "17:11:15.833",
+      "x_m": 0.174,
+      "y_m": 0.024,
+      "z_m": 0.109,
+      "confianza": 0.92,
+      "hace_s": 0.1
+    },
+    "cubo_durante": {
+      "hora": "17:11:16.054",
+      "x_m": 0.171,
+      "y_m": 0.03,
+      "z_m": 0.109,
+      "confianza": 0.94
+    },
+    "resultado": "listo",
+    "respondido_a_las": "17:12:15.234",
+    "movimientos": []
+  },
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "17:14:39.099",
+    "fin": "17:16:18.513",
+    "duracion_s": 99.4,
+    "robot_x_y_rumbo": [
+      1.641,
+      -0.48,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      26.258621215820312,
+      21.29310417175293,
+      15.896552085876465
+    ],
+    "cubo_antes": {
+      "hora": "17:14:38.091",
+      "x_m": 0.167,
+      "y_m": 0.004,
+      "z_m": 0.11,
+      "confianza": 0.93,
+      "hace_s": 1.0
+    },
+    "cubo_durante": {
+      "hora": "17:14:39.371",
+      "x_m": 0.164,
+      "y_m": 0.025,
+      "z_m": 0.11,
+      "confianza": 0.94
+    },
+    "resultado": "listo",
+    "respondido_a_las": "17:16:18.513",
+    "movimientos": []
+  },
+  {
+    "id": 2,
+    "accion": "soltar",
+    "color": "red",
+    "lado": "derecha",
+    "texto": "Soltá el cubo ROJO en la parte DERECHA de la bandeja",
+    "inicio": "17:17:29.819",
+    "fin": "17:17:37.406",
+    "duracion_s": 7.6,
+    "robot_x_y_rumbo": [
+      -0.299,
+      -0.435,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      71.4137954711914,
+      54.75862121582031,
+      2.3275861740112305
+    ],
+    "cubo_antes": {
+      "hora": "17:16:20.281",
+      "x_m": 0.236,
+      "y_m": 0.021,
+      "z_m": 0.108,
+      "confianza": 0.92,
+      "hace_s": 69.5
+    },
+    "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "17:17:37.407",
+    "movimientos": []
+  },
+  {
+    "id": 3,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "17:18:11.799",
+    "fin": "17:19:01.639",
+    "duracion_s": 49.8,
+    "robot_x_y_rumbo": [
+      0.607,
+      -0.438,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      28.60344886779785,
+      19.689655303955078,
+      15.551724433898926
+    ],
+    "cubo_antes": {
+      "hora": "17:18:11.785",
+      "x_m": 0.349,
+      "y_m": 0.152,
+      "z_m": 0.088,
+      "confianza": 0.65,
+      "hace_s": 0.0
+    },
+    "cubo_durante": {
+      "hora": "17:18:27.253",
+      "x_m": 0.338,
+      "y_m": 0.147,
+      "z_m": 0.081,
+      "confianza": 0.7
+    },
+    "resultado": "listo",
+    "respondido_a_las": "17:19:01.639",
+    "movimientos": []
+  },
+  {
+    "id": 4,
+    "accion": "soltar",
+    "color": "green",
+    "lado": "medio",
+    "texto": "Soltá el cubo VERDE en la parte MEDIO de la bandeja",
+    "inicio": "17:19:46.691",
+    "fin": "17:19:50.045",
+    "duracion_s": 3.4,
+    "robot_x_y_rumbo": [
+      0.355,
+      0.093,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      63.22413635253906,
+      31.13793182373047,
+      2.0172414779663086
+    ],
+    "cubo_antes": {
+      "hora": "17:19:04.191",
+      "x_m": 0.288,
+      "y_m": 0.063,
+      "z_m": 0.104,
+      "confianza": 0.92,
+      "hace_s": 42.5
+    },
+    "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "17:19:50.040",
+    "movimientos": []
+  },
+  {
+    "id": 5,
+    "accion": "agarrar",
+    "color": "blue",
+    "lado": "",
+    "texto": "Agarrá el cubo AZUL",
+    "inicio": "17:22:06.024",
+    "fin": "17:22:57.763",
+    "duracion_s": 51.7,
+    "robot_x_y_rumbo": [
+      2.701,
+      2.079,
+      0.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      30.810344696044922,
+      17.431034088134766,
+      17.86206817626953
+    ],
+    "cubo_antes": {
+      "hora": "17:22:05.959",
+      "x_m": 0.216,
+      "y_m": 0.052,
+      "z_m": 0.104,
+      "confianza": 0.92,
+      "hace_s": 0.1
+    },
+    "cubo_durante": {
+      "hora": "17:22:16.004",
+      "x_m": 0.3,
+      "y_m": 0.125,
+      "z_m": 0.082,
+      "confianza": 0.89
+    },
+    "resultado": "listo",
+    "respondido_a_las": "17:22:57.751",
+    "movimientos": []
+  },
+  {
+    "id": 6,
+    "accion": "soltar",
+    "color": "blue",
+    "lado": "izquierda",
+    "texto": "Soltá el cubo AZUL en la parte IZQUIERDA de la bandeja",
+    "inicio": "17:25:25.216",
+    "fin": "17:25:36.704",
+    "duracion_s": 11.5,
+    "robot_x_y_rumbo": [
+      0.353,
+      -0.334,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      62.931034088134766,
+      58.36206817626953,
+      3.310344934463501
+    ],
+    "cubo_antes": {
+      "hora": "17:23:00.925",
+      "x_m": 0.424,
+      "y_m": 0.036,
+      "z_m": 0.09,
+      "confianza": 0.73,
+      "hace_s": 144.3
+    },
+    "cubo_durante": null,
+    "resultado": "listo",
+    "respondido_a_las": "17:25:36.692",
+    "movimientos": []
+  }
+]
