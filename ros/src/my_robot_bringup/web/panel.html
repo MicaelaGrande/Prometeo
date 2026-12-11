@@ -662,7 +662,7 @@ function mostrarPedidoGarra(texto) {
   let p; try { p = JSON.parse(texto); } catch (e) { return; }
   const hay = !!p.accion;
   const nuevo = hay && (!pedidoGarra || pedidoGarra.id !== p.id);
-  if (!hay && pedidoGarra && garraContestada !== pedidoGarra.id) anotar("Garra: nadie contestó a tiempo, cuenta como No pude", "freno");
+  if (!hay && pedidoGarra && garraContestada !== pedidoGarra.id) anotar("Garra: el pedido se cerró sin respuesta (PARAR o Reiniciar)", "freno");
   pedidoGarra = hay ? p : null;
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
@@ -1508,8 +1508,9 @@ $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrad
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
 $("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
-// Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40)
-const brReposoConCubo = () => brMandar(BR_REPOSO_CON_CUBO, "reposo con cubo");
+// Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
+// y la camara vuelve al frente (90°, igual que el boton centrar)
+const brReposoConCubo = () => { brMandar(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();

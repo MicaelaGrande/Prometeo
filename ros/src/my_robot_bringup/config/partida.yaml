@@ -8,13 +8,6 @@
 /**:
   ros__parameters:
 
-    # --- Garra a mano --------------------------------------------------------
-    # Cuanto espera Decision (y garra_manual) a que el operador apriete Listo o No
-    # pude en el panel, al agarrar el cubo y al soltarlo en la bandeja. Si no aprieta
-    # nada en este tiempo, cuenta como No pude. 04/12: 20 -> 60 s, la garra la mueven
-    # a mano (ajustar con las pruebas).
-    tiempo_max_brazo_s: 60.0
-
     # Cuanto espera Decision a que /mover conteste un ACERCARSE. Si no contesta en
     # este tiempo, cuenta como falsa alarma y sigue por el pasillo.
     # Lo usa: nodo_decision.py. (Idea a hablar con Natasha: reemplazarlo por un

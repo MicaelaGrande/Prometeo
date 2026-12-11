@@ -23,7 +23,8 @@
 #   /volver              accion: volver al inicio (con o sin cubo)
 #                        con cubo, al terminar -> logica.llegue_al_deposito() -> soltar
 #   /brazo               accion: agarrar o soltar el cubo (Brazo.action). Contesta
-#                        listo o fallo. Si no contesta en tiempo_max_brazo_s, es fallo.
+#                        listo o fallo. Espera sin limite de tiempo (11/12): solo
+#                        termina con la respuesta, o con PARAR / Reiniciar.
 #                        La atiende garra_manual: la garra la mueven los operadores
 #                        y avisan con los botones Listo / No pude del panel.
 #                        Con sin_brazo:=true no se usa: hace de cuenta que agarra y
@@ -106,17 +107,8 @@ class NodoDecision(Node):
         # (de un acercarse anterior) no se confunde con la del actual.
         self.numero_acercarse = 0
 
-        # Reloj de seguridad del brazo: si no contesta en este tiempo, cuenta como
-        # que fallo (asi Decision nunca queda esperando para siempre).
-        # El valor esta en my_robot_bringup/config/partida.yaml (sin valor por defecto
-        # aca, para que el numero este escrito en un solo lugar).
-        self.tiempo_max_brazo = self.declare_parameter(
-            'tiempo_max_brazo_s', Parameter.Type.DOUBLE).value
-        if self.tiempo_max_brazo is None:
-            raise RuntimeError(
-                'Falta tiempo_max_brazo_s: lanzar con autonomia.launch.py, o agregar '
-                '--ros-args --params-file .../my_robot_bringup/config/partida.yaml')
-        self.reloj_brazo = None
+        # El brazo no tiene reloj de seguridad (11/12): la garra la mueven los
+        # operadores y Decision espera Listo / No pude el tiempo que haga falta.
         self.numero_brazo = 0   # igual que numero_acercarse, para el brazo
 
         # Hasta que la llave avise, supone lo seguro: manual (no decide nada).
@@ -287,28 +279,16 @@ class NodoDecision(Node):
         self.hacer(self.logica.no_llegue_al_cubo())
 
     def pedir_brazo(self, accion):
-        """Pide /brazo agarrar o soltar, y arranca el reloj de seguridad del brazo."""
+        """Pide /brazo agarrar o soltar y espera la respuesta (sin limite de tiempo)."""
         self.numero_brazo += 1
         numero = self.numero_brazo
         pedido = Brazo.Goal()
         pedido.accion = accion
         pedido.color = self.logica.color_actual or ''
-        self.parar_reloj_brazo()
-        self.reloj_brazo = self.create_timer(
-            self.tiempo_max_brazo, lambda: self.se_acabo_el_tiempo_brazo(numero, accion))
         self.enviar(self.brazo, pedido,
                     lambda resultado: self.al_responder_el_brazo(numero, accion, resultado),
                     al_rechazar=lambda: self.al_responder_el_brazo(
                         numero, accion, Brazo.Result.FALLO))
-
-    def parar_reloj_brazo(self):
-        if self.reloj_brazo is not None:
-            self.destroy_timer(self.reloj_brazo)
-            self.reloj_brazo = None
-
-    def se_acabo_el_tiempo_brazo(self, numero, accion):
-        self.get_logger().warn(f'/brazo no contesto en {self.tiempo_max_brazo} s ({accion})')
-        self.al_responder_el_brazo(numero, accion, Brazo.Result.FALLO)
 
     def pedir_volver(self):
         pedido = Volver.Goal()
@@ -367,8 +347,7 @@ class NodoDecision(Node):
     def al_responder_el_brazo(self, numero, accion, resultado):
         self.get_logger().info(f'/brazo ({accion}) contesto: {resultado}')
         if numero != self.numero_brazo:
-            return  # respuesta de un pedido viejo (o ya se acabo su tiempo)
-        self.parar_reloj_brazo()
+            return  # respuesta de un pedido viejo
         self.numero_brazo += 1  # este pedido ya tuvo respuesta: las siguientes no cuentan
         listo = resultado == Brazo.Result.LISTO
         if accion == Brazo.Goal.AGARRAR:
