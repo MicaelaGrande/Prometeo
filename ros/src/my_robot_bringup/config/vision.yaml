@@ -21,7 +21,7 @@
       # Std_msgs/Float32 with the servo angle in degrees, as sent to the ESP32
       pan_topic: camara/cmd
       # Mount of the camera relative to the output frame (meters / degrees)
-      x: 0.10  # 11/12 (Micaela): la camara esta a 10 cm del centro (antes 0.09)
+      x: 0.09
       y: 0.0
       height: 0.125  # above the floor, measured on the robot (lens). PRUEBA camara boca abajo (antes 0.14)
       pitch_deg: 0.0  # tilted down
