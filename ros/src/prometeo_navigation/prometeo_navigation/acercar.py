@@ -79,6 +79,8 @@ class ParametrosAcercar:
     margen_cilindro_cm: float
     tolerancia_testigo_cm: float    # el frente "ve el cilindro" si mide lo esperado +- esto
     giro_garra_grados: float = 7.0  # 11/12: el giro fijo al final, hacia el lado contrario a la garra
+    frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
+    sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
 
 
 @dataclass
@@ -151,7 +153,7 @@ class Acercar:
             return 0.0, 0.0
         visto = self._ver(detecciones, angulo, avanzado_cm, ahora)
         if self.etapa == SIGUIENDO:
-            return self._siguiendo(visto, angulo, avanzado_cm, ahora)
+            return self._siguiendo(visto, angulo, avanzado_cm, ahora, frente)
         if self.etapa == ALINEANDO:
             return self._alineando(angulo, avanzado_cm, ahora)
         return self._buscando(visto, angulo, izquierda, derecha, avanzado_cm, ahora)
@@ -189,7 +191,22 @@ class Acercar:
 
     # --- etapas ---------------------------------------------------------------------
 
-    def _siguiendo(self, visto, angulo, avanzado_cm, ahora):
+    def _siguiendo(self, visto, angulo, avanzado_cm, ahora, frente=None):
+        # 11/12 15:26: la camara lo perdio a 24 cm y siguio 1 s empujandolo (frente 7 -> 4).
+        # El ultrasonido de adelante si lo ve de cerca: con el frente a frente_parar_cubo_cm
+        # frena y gira
+        if (self._cubo is not None and frente is not None and not math.isinf(frente)
+                and frente <= self.p.frente_parar_cubo_cm):
+            self.avisos.append('el frente marca %.0f cm: freno y giro para la garra' % frente)
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        if self._cubo is not None and self._visto_t is not None and not visto:
+            cubo = self.cubo_ahora(angulo, avanzado_cm)
+            if (cubo is not None and ahora - self._visto_t > self.p.sin_ver_cerca_s
+                    and math.hypot(*cubo) <= self.p.distancia_para_alinear_cm
+                    + self.p.max_a_ciegas_cm):
+                self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro para la '
+                                   'garra' % math.hypot(*cubo))
+                return self._empezar_alinear(angulo, avanzado_cm, ahora)
         if self._lo_perdio(ahora) or self._cubo is None:
             if self._lo_perdio(ahora):
                 cubo = self.cubo_ahora(angulo, avanzado_cm)

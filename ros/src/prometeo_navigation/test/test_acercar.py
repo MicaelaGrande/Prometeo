@@ -26,7 +26,7 @@ def parametros(**cambios):
         tiempo_sin_ver_s=1.0, espera_quieto_s=0.3, max_alineaciones=3, max_a_ciegas_cm=8.0,
         giro_busqueda=G(15), retroceso_busqueda_cm=10.0, velocidad_retroceso=0.04,
         costado_minimo_cm=4.0, max_busquedas=2, radio_cilindro_cm=2.0, margen_cilindro_cm=1.0,
-        tolerancia_testigo_cm=3.0)
+        tolerancia_testigo_cm=3.0, frente_parar_cubo_cm=1.0)   # el freno por el frente se prueba aparte
     valores.update(cambios)
     return ParametrosAcercar(**valores)
 
@@ -254,3 +254,24 @@ def test_al_girar_la_camara_gira_para_el_otro_lado_y_sigue_viendo_el_cubo():
     assert a.etapa == TERMINADO
     assert abs(a.servo_camara - (90.0 - giro)) <= 1.0
     assert 95.0 <= a.servo_camara <= 99.0
+
+
+def test_si_la_camara_lo_ve_mal_de_cerca_frena_con_el_frente_y_no_lo_empuja():
+    # 11/12 15:26: la camara lo perdio a 24 cm y siguio empujandolo. Con el frente a 5 cm
+    # (el cubo a ~21 del centro) frena y gira
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=25.0)
+    a = acercar(frente_parar_cubo_cm=5.0)
+    giro = correr_midiendo_el_giro(a, mundo)
+    x, y = cubo_en_la_garra(mundo)
+    assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
+    assert math.hypot(x, y) >= 18.0                  # no se le vino encima
+    assert mundo.frente() > 2.0 or math.isinf(mundo.frente())
+
+
+def test_perdido_de_cerca_frena_enseguida():
+    # sin verlo 0,3 s de cerca ya frena (antes seguia 1 s)
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=24.0)
+    a = acercar()
+    correr(a, mundo)
+    x, y = cubo_en_la_garra(mundo)
+    assert a.etapa == TERMINADO and math.hypot(x, y) >= 20.0
