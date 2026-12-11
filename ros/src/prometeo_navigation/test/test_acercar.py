@@ -203,8 +203,10 @@ def test_si_lo_pierde_de_cerca_no_avanza_a_ciegas_frena_y_gira():
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    assert math.hypot(x, y) >= 17.0         # no se le vino encima
-    assert any('de cerca' in t for t in a.avisos)
+    # 11/12: sigue con lo que dijo la camara hasta dejar la cara a 0,5 cm del frente
+    # (centro del cubo a 13,5 + 0,5 + 2,5 = 16,5 cm), sin pasarse
+    assert 15.5 <= math.hypot(x, y) <= 18.0
+    assert any('lo que dijo la camara' in t or 'el frente marca' in t for t in a.avisos)
 
 
 # ===== Buscar =====
@@ -264,10 +266,9 @@ def test_si_la_camara_lo_ve_mal_de_cerca_frena_con_el_frente_y_no_lo_empuja():
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    # Quieto, se arrimo hasta que el frente marque ~1,5 (0,5 reales + 1 que marca de mas),
-    # sin pasarse (el frente nunca en 0)
-    assert 15.0 <= math.hypot(x, y) <= 19.0
-    assert any('me arrimo' in t for t in a.avisos)
+    # El ultrasonido frena como siempre: con el frente en 5 no sigue aunque la camara diga
+    assert math.hypot(x, y) >= 19.0
+    assert any('el frente marca' in t for t in a.avisos)
 
 
 def test_perdido_de_cerca_frena_enseguida():
@@ -279,31 +280,11 @@ def test_perdido_de_cerca_frena_enseguida():
     assert a.etapa == TERMINADO and math.hypot(x, y) >= 15.0       # se arrima, sin chocar
 
 
-def test_frena_mide_quieto_y_se_arrima_hasta_medio_cm():
-    # El frente marca 6 quieto: se arrima 6 - 1 (de mas) - 0,5 = 4,5 cm con las ruedas
-    a = acercar(frente_parar_cubo_cm=5.0)
-    a._cubo = (25.0, 0.0, 0.0, 0.0)
+def test_el_servo_apunta_a_donde_deberia_estar_el_cubo():
+    # Lo vio 20 grados a la izquierda y lo perdio: la camara gira para ese lado
+    a = acercar()
+    a._cubo = (60.0 * math.cos(G(20)), 60.0 * math.sin(G(20)), 0.0, 0.0)
     a._posiciones.append(a._cubo)
-    t, cm = 0.0, 0.0
-    a.paso(0.0, [], 4.0, INF, INF, cm, t)              # el frente marca 4: frena
-    while a.etapa != ALINEANDO and t < 10:
-        t += DT
-        avance, _ = a.paso(0.0, [], 6.0, INF, INF, cm, t)
-        cm += avance * DT * 100
-    assert abs(cm - 4.5) <= 0.5
+    a.paso(0.0, [], INF, INF, INF, 0.0, 0.5)
+    assert abs(a.servo_camara - 110.0) <= 1.0
 
-
-def test_si_el_frente_mide_la_pared_no_se_arrima_de_mas():
-    # La camara lo dejo a ~22 cm del centro (cara a ~6 del frente) pero el ultrasonido
-    # marca 30: es la pared. No se arrima 8 cm (lo chocaria): usa lo de la camara
-    a = acercar(frente_parar_cubo_cm=5.0)
-    a._cubo = (22.0, 0.0, 0.0, 0.0)
-    a._posiciones.append(a._cubo)
-    t, cm = 0.0, 0.0
-    a._empezar_frenar(t)
-    while a.etapa not in (ALINEANDO, TERMINADO) and t < 10:
-        t += DT
-        avance, _ = a.paso(0.0, [], 30.0, INF, INF, cm, t)
-        cm += avance * DT * 100
-    assert cm <= 6.0 - 0.5 + 0.5
-    assert any('mide la pared' in x for x in a.avisos)

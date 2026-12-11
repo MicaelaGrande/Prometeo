@@ -184,9 +184,9 @@
     # 11/12: se acerca con el cubo centrado hasta distancia_para_alinear_cm (lo dice la
     # camara, desde el centro del robot), frena y gira giro_garra_grados para la garra.
     # SIN tramo a ciegas. Sin tiempo total: cada etapa tiene su limite.
-    velocidad_acercarse: 0.08        # m/s siguiendo el cubo
+    velocidad_acercarse: 0.12        # m/s siguiendo el cubo (11/12: 0.08 -> 0.12)
     velocidad_acercarse_min: 0.03    # m/s
-    velocidad_a_ciegas: 0.04         # 11/12: al arrimarse al cubo los ultimos cm (despacio)
+    velocidad_a_ciegas: 0.08         # 11/12: los ultimos cerca_cubo_cm hasta el cubo (0.04 no se movia)
     ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
     giro_max_acercarse: 0.6          # rad/s
     angulo_max_avanzando_grados: 30.0  # cubo mas de costado que esto: gira sin avanzar
@@ -194,12 +194,14 @@
     distancia_para_alinear_cm: 18.0  # frena con el cubo a esto del centro (lo mide la camara) y gira.
                                      #  10/12 21:25: la camara lo vio a 15-16 cm, asi que lo ve. Ajustar
     giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
-    frente_parar_cubo_cm: 5.0        # 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
+    frente_parar_cubo_cm: 2.0        # 11/12 (5 -> 2): con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
     sin_ver_cerca_s: 0.3             # 11/12: de cerca, sin verlo esto, frena (antes esperaba 1 s)
-    objetivo_cubo_cm: 0.5            # 11/12: quieto, se arrima hasta dejar el cubo a esto del frente
-    ajuste_frente_cubo_cm: 1.0       # 11/12: el ultrasonido marca esto de mas (marco 3 con 2 reales)
-    espera_medir_s: 0.5              # 11/12: quieto esto antes de medir el frente para arrimarse
+    objetivo_cubo_cm: 0.5            # 11/12: se acerca lo que dice la camara hasta dejar la cara del
+                                     #  cubo a esto del frente
+    cerca_cubo_cm: 15.0              # 11/12: los ultimos cm hasta ahi van a velocidad_a_ciegas (despacio)
+    ajuste_frente_cubo_cm: 1.0       # 11/12: ya no se usa
+    espera_medir_s: 0.5              # 11/12: ya no se usa
     confianza_cubo: 0.6
     lecturas_cubo: 3                 # mediana de las ultimas posiciones del cubo (ruido de vision)
     tiempo_sin_ver_s: 1.0            # sin ver el cubo esto: lo perdio
@@ -217,9 +219,9 @@
     # --- Acercarse a la bandeja (11/12; lo usa: mover.py, con bandeja.py) ---------
     # Solo al final de la vuelta CON cubo, si la camara ve la bandeja (Mapeo lo pide).
     # Se centra en el medio de la bandeja y se PEGA: la garra se mueve despues al color.
-    bandeja_velocidad: 0.10          # m/s mientras la ve lejos (11/12: 0.06 era muy lento)
+    bandeja_velocidad: 0.12          # m/s lejos (11/12: la normal de los pasillos)
     bandeja_velocidad_cerca: 0.04    # m/s cerca y a ciegas (menos que el centrado del firmware)
-    bandeja_cerca_cm: 20.0           # con el frente a menos de esto, va a velocidad_cerca (11/12: 25 -> 20)
+    bandeja_cerca_cm: 15.0           # con el frente a menos de esto, va a velocidad_cerca (11/12: 15)
     bandeja_confianza: 0.5
     bandeja_tiempo_sin_ver_s: 1.0    # sin verla esto: sigue derecho con el frente
     bandeja_frente_pegado_cm: 3.0    # el ultrasonido no baja de ~3 cm (cubo empujado, 10/12)
