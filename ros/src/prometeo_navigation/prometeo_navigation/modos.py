@@ -1,10 +1,12 @@
 # La logica de la LLAVE de modo: decide que orden de movimiento le llega a la ESP32.
 #
-# Es de UNA SOLA VIA, como la llave de arranque de un auto:
+# Era de UNA SOLA VIA, como la llave de arranque de un auto. Desde el 11/12 (plan B) se
+# puede volver de automatico a manual, para acomodar el robot unos cm (por ejemplo frente
+# al cubo) y pasar otra vez a automatico. De TERMINADO no se vuelve nunca:
 #
 #   MANUAL ──[ "auto" ]──► AUTOMATICO ──[ "parar" o termino el algoritmo ]──► TERMINADO
 #     ▲                        │
-#     └──── no se puede volver ┘
+#     └─────[ "manual" ]───────┘   (plan B: mapeo sigue la ronda al volver a AUTO)
 #
 #   - MANUAL: arranca asi. Lo manejan a mano (panel o joystick), por ejemplo para
 #     llevarlo a la entrada. Si nunca pasan a automatico, es manual todo el recorrido.
@@ -32,7 +34,8 @@ TERMINADO = Modo.TERMINADO
 # Lo que se puede pedir por el topic "modo"
 PEDIR_AUTO = Modo.PEDIR_AUTO      # pasar de manual a automatico (una sola vez)
 PEDIR_PARAR = Modo.PEDIR_PARAR    # terminar la corrida (desde manual o desde automatico)
-PEDIDOS = (PEDIR_AUTO, PEDIR_PARAR)
+PEDIR_MANUAL = Modo.PEDIR_MANUAL  # plan B (11/12): volver de automatico a manual
+PEDIDOS = (PEDIR_AUTO, PEDIR_PARAR, PEDIR_MANUAL)
 
 # De donde puede venir una orden de movimiento
 NAVEGACION = 'navegacion'   # el automatico (mover)
@@ -63,7 +66,7 @@ class Llave:
         self.ultima = {origen: (None, None) for origen in ORIGENES}
 
     def pedir(self, pedido):
-        """Atiende un pedido: PEDIR_AUTO o PEDIR_PARAR. Devuelve True si cambio el modo.
+        """Atiende un pedido: PEDIR_AUTO, PEDIR_PARAR o PEDIR_MANUAL. True si cambio el modo.
 
         Todo lo demas se ignora (por ejemplo, pedir automatico estando en
         automatico, o un texto desconocido que llego del panel), para que un boton
@@ -73,6 +76,8 @@ class Llave:
         """
         if pedido == PEDIR_AUTO and self.modo == MANUAL:
             self.modo = AUTO
+        elif pedido == PEDIR_MANUAL and self.modo == AUTO:
+            self.modo = MANUAL
         elif pedido == PEDIR_PARAR and self.modo != TERMINADO:
             self.modo = TERMINADO
         else:

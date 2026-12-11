@@ -9,8 +9,9 @@
 # El panel (my_robot_bringup/web/panel.html) es JavaScript y no puede leer esto:
 # ahi estan copiados una vez, arriba de todo. Si se cambia algo aca, cambiarlo alla.
 
-# Estados de la llave (lo que avisa "modo_actual"). Una sola via:
-#   MANUAL ──► AUTO ──► TERMINADO   (no se puede volver)
+# Estados de la llave (lo que avisa "modo_actual"):
+#   MANUAL ──► AUTO ──► TERMINADO   (de TERMINADO no se vuelve)
+#      ◄──────┘  11/12, plan B: de AUTO se puede volver a MANUAL para acomodarlo un poco
 string MANUAL="manual"        # lo manejan a mano (panel o joystick)
 string AUTO="auto"            # maneja la navegacion; el manejo a mano queda bloqueado
 string TERMINADO="terminado"  # quieto para siempre: para volver a empezar, relanzar
@@ -18,6 +19,7 @@ string TERMINADO="terminado"  # quieto para siempre: para volver a empezar, rela
 # Pedidos (lo que se manda por "modo")
 string PEDIR_AUTO="auto"      # pasar de manual a automatico (una sola vez)
 string PEDIR_PARAR="parar"    # terminar la corrida (PARAR, o termino el algoritmo)
+string PEDIR_MANUAL="manual"  # plan B: volver de automatico a manual (y despues otra vez a auto)
 
 # No se usa por ahora (los topics son String). Esta porque un mensaje necesita un campo.
 string valor

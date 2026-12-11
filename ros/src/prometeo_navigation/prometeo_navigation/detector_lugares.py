@@ -11,10 +11,10 @@
 #   /navegacion/mirar_alrededor (Empty): el mover freno contra una pared sin que se
 #       avisara un lugar: mira los tres lados con el robot quieto y avisa donde esta.
 #   modo_actual (String, de la llave de modo, ver prometeo_interfaces/msg/Modo.msg):
-#       la llave es de una sola via (MANUAL -> AUTO -> TERMINADO), asi que el detector:
+#       MANUAL -> AUTO -> TERMINADO (y, plan B del 11/12, de AUTO otra vez a MANUAL):
 #         - en MANUAL no avisa nada (lo manejan a mano: los giros darian saltos falsos);
-#         - al pasar a AUTO mira alrededor (puede haber quedado en el medio de un lugar)
-#           y desde ahi avisa;
+#         - la primera vez que pasa a AUTO mira alrededor (puede haber quedado en el
+#           medio de un lugar) y desde ahi avisa; las siguientes empieza como en el pasillo;
 #         - en TERMINADO no avisa nada nunca mas.
 #       Sin la llave corriendo no avisa nada: hay que lanzarla tambien en Gazebo.
 #
@@ -84,6 +84,7 @@ class NodoDetectorLugares(Node):
             p['ancho_puerta_min_cm'])
         # Solo avisa en automatico. Arranca apagado: la llave arranca en MANUAL.
         self.activo = False
+        self.ya_estuvo_en_auto = False   # 11/12 plan B: la segunda vez en AUTO no mira alrededor
         self.odom = None   # la ultima posicion (None = todavia no llego /odom)
         self.etapa_avisada = None
 
@@ -110,13 +111,19 @@ class NodoDetectorLugares(Node):
         if activo == self.activo:
             return   # la llave repite el modo una vez por segundo
         self.activo = activo
-        if activo:
+        if activo and not self.ya_estuvo_en_auto:
             # Recien pasa a automatico: no hay historia (lo trajeron a mano) y puede
             # estar parado en el medio de un lugar.
+            self.ya_estuvo_en_auto = True
             self.detector.mirar_alrededor()
             self.get_logger().info('Automatico: busco lugares')
+        elif activo:
+            # 11/12, plan B: volvio de MANUAL (lo acomodaron unos cm, por ejemplo frente
+            # al cubo). No mira alrededor: con el cubo adelante podria avisar un callejon
+            # falso. Empieza como en el pasillo y busca el lugar siguiente.
+            self.detector.reiniciar()
+            self.get_logger().info('Automatico otra vez: busco el lugar siguiente')
         else:
-            # La llave es de una sola via: si deja de estar en AUTO, es que termino.
             self.get_logger().info(f'Modo {mensaje.data}: no aviso mas lugares')
 
     def al_reiniciar(self, _mensaje):
