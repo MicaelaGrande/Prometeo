@@ -114,6 +114,10 @@ class Conductor:
         self.retroceso_bandeja_cm = retroceso_bandeja_cm
         self.desde_la_bandeja = False              # la proxima VUELTA retrocede eso primero
         self.servo_camara = 90.0                   # lo ultimo que se mando al servo de la camara
+        # 11/12: volviendo (mapeo lo avisa por /navegacion/rapido) los pasillos van a esta
+        # velocidad, si esta puesta. Cambia desde el pasillo siguiente
+        self.rapido = False
+        self.velocidad_vuelta = None
         self.garra = garra
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
@@ -441,7 +445,10 @@ class Conductor:
         objetivo = costado_necesario(self.pa, self.geo)
         if self.ancho.valor is not None:
             objetivo = max(objetivo, self.ancho.valor / 2 - self.geo.costado_al_costado)
-        self._pieza = Avanzar(self.pv, self.geo, self.pa, self.pg, self.ancho, self._base(),
+        pv = self.pv
+        if self.rapido and self.velocidad_vuelta and self.velocidad_vuelta > self.pv.velocidad:
+            pv = replace(self.pv, velocidad=self.velocidad_vuelta)
+        self._pieza = Avanzar(pv, self.geo, self.pa, self.pg, self.ancho, self._base(),
                               objetivo, 0.0, self._ve_si_se_mueve())
         self.etapa = AVANZANDO
 

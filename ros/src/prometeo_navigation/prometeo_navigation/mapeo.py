@@ -162,6 +162,8 @@ class NodoMapeo(Node):
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(String, '/decision/estado', self.al_estado_decision, 10)
         self.pub_seguridad = self.create_publisher(Bool, '/prometeo/seguridad_habilitada', 10)
+        # 11/12: volviendo, el mover va mas rapido por los pasillos (velocidad_vuelta)
+        self.pub_rapido = self.create_publisher(Bool, '/navegacion/rapido', 10)
         self.pub_brazo = self.create_publisher(Float32MultiArray, '/prometeo/brazo/cmd', 10)
         ActionServer(self, Volver, '/volver', self.ejecutar_volver,
                      cancel_callback=self.al_cancelar_volver)
@@ -259,6 +261,7 @@ class NodoMapeo(Node):
 
     async def ejecutar_volver(self, pedido):
         self.volviendo = pedido
+        self.publicar()
         self.fin_volver = Future()
         self.get_logger().info(f'Volver a la largada (cubo: "{pedido.request.color}")')
         self.arrancar_volver()
@@ -331,6 +334,7 @@ class NodoMapeo(Node):
             return
         self.avisar('Volver (prueba): vuelvo a la largada por el camino de la libreta')
         self.volviendo = 'prueba'
+        self.publicar()
         self.fin_volver = Future()
         self.fin_volver.add_done_callback(self.al_terminar_prueba_volver)
         self.arrancar_volver()
@@ -569,6 +573,7 @@ class NodoMapeo(Node):
 
     def publicar(self):
         self.pub_libreta.publish(String(data=libreta_a_json(self.libreta, self.camino)))
+        self.pub_rapido.publish(Bool(data=self.volviendo is not None))
 
 
 def main():

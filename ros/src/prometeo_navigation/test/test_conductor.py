@@ -619,3 +619,17 @@ def test_frente_que_no_coincide_con_las_ruedas_no_se_usa():
     assert not frente_no_coincide(lugar)
     lugar.ancho_puerta, lugar.frente_final = 57.0, -1.0   # sin F1: como antes
     assert not frente_no_coincide(lugar)
+
+
+def test_volviendo_los_pasillos_van_a_velocidad_vuelta():
+    c = conductor()
+    c.velocidad_vuelta = c.pv.velocidad + 0.03
+    c.cambio_de_modo(auto=True, terminado=False)
+    c.paso(Mundo().entrada())
+    assert c._pieza.p.velocidad == c.pv.velocidad          # explorando: la normal
+    c.rapido = True
+    c._empezar_a_avanzar()                                 # el pasillo siguiente
+    assert c._pieza.p.velocidad == c.velocidad_vuelta
+    c.rapido = False
+    c._empezar_a_avanzar()
+    assert c._pieza.p.velocidad == c.pv.velocidad

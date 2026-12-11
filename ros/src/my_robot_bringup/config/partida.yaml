@@ -101,6 +101,8 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
+    velocidad_vuelta: 0.15           # 11/12: volviendo a la largada (0.28 m/s reales; sigue de largo
+                                     #  ~14 cm al frenar). Igual a velocidad_avance = sin cambio
     velocidad_avance: 0.12           # m/s por el pasillo (antes 0.15). Firmware con LAZO_KFF 50 va ~1.8x lo
                                      #  pedido. Medido 09/12 con medir_avance (cinta), pedida -> real / error
                                      #  de encoders / sigue de largo al frenar:

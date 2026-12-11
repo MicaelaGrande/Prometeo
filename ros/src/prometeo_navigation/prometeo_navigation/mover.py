@@ -46,7 +46,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from std_msgs.msg import Empty, Float32, Float32MultiArray, String
+from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
 from prometeo_interfaces.action import Mover
 from prometeo_interfaces.msg import Lugar
@@ -108,6 +108,7 @@ DECIMALES = (
     'giro_busqueda_grados', 'retroceso_busqueda_cm', 'velocidad_retroceso',
     'radio_cilindro_cm', 'margen_cilindro_cm', 'tolerancia_testigo_cm', 'giro_garra_grados',
     'frente_parar_cubo_cm', 'sin_ver_cerca_s',
+    'velocidad_vuelta',
     # partida.yaml: acercarse a la bandeja (11/12, bandeja.py)
     'bandeja_velocidad', 'bandeja_velocidad_cerca', 'bandeja_cerca_cm', 'bandeja_confianza',
     'bandeja_tiempo_sin_ver_s', 'bandeja_frente_pegado_cm', 'bandeja_extra_cm',
@@ -121,6 +122,7 @@ class NodoMover(Node):
         v = self.leer_valores()
         self.v = v
         self.conductor = self.armar_conductor(v)
+        self.conductor.velocidad_vuelta = v['velocidad_vuelta']
         self.lock = threading.Lock()
         self.resultados = {}           # id del pedido -> resultado (lo deja el conductor)
 
@@ -145,6 +147,8 @@ class NodoMover(Node):
         self.create_subscription(String, 'estado_motores', self.al_estado_motores, 10)
         self.create_subscription(DetectionArray, '/vision/detections', self.al_ver, 10)
         self.create_subscription(Lugar, '/navegacion/lugar', self.al_llegar_a_lugar, 10)
+        # 11/12: mapeo avisa si esta volviendo (los pasillos van a velocidad_vuelta)
+        self.create_subscription(Bool, '/navegacion/rapido', self.al_cambiar_rapido, 10)
         guardado = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, 'modo_actual', self.al_cambiar_modo, guardado)
         self.create_subscription(Odometry, '/navegacion/poner_posicion', self.al_poner, 10)
@@ -294,6 +298,13 @@ class NodoMover(Node):
 
     def al_ver(self, mensaje):
         self.detecciones = list(mensaje.detections)
+
+    def al_cambiar_rapido(self, mensaje):
+        with self.lock:
+            if self.conductor.rapido != mensaje.data:
+                self.get_logger().info('Volviendo: pasillos a %.2f' % self.conductor.velocidad_vuelta
+                                       if mensaje.data else 'Ya no vuelvo: velocidad normal')
+            self.conductor.rapido = mensaje.data
 
     def al_llegar_a_lugar(self, lugar):
         with self.lock:
