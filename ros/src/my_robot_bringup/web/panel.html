@@ -126,6 +126,10 @@
   .tecla.on { border-color: var(--accent); background: #1c2a45; }
   input[type=range] { width: 100%; min-width: 70px; }
   .bloqueado { opacity: .4; pointer-events: none; }
+  .cam-servo { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .cam-servo input[type=range] { flex: 1; min-width: 60px; }
+  .cam-servo b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .cam-servo.error b { color: #e5534b; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 2px 4px; font-size: 13px; vertical-align: middle; }
   .br-fila td:nth-child(2) { display: flex; gap: 4px; align-items: center; }
@@ -194,6 +198,14 @@
   <div class="card z-camara"><h2>Cámara <span class="espacio"></span>
       <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>E</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
     <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
+    <div class="cam-servo" id="cam-servo" title="Servo de la ESP32-CAM (GPIO 14): gira la cámara a izquierda y derecha">
+      <span class="nota">Servo</span>
+      <button data-sv="-10">−</button>
+      <input type="range" id="sv-r" min="0" max="180" step="1" value="90">
+      <button data-sv="10">+</button>
+      <button id="sv-c" title="Centrar (90°)">⌖</button>
+      <b id="sv-v">90°</b>
+    </div>
     <div class="renglon" id="vision">Visión: —</div>
     <div class="renglon" id="hotspot">Hotspot: —</div>
     <div class="fila" style="margin-top:6px"><span class="nota">IP de la cámara</span>
@@ -1357,9 +1369,24 @@ for (const id of ["vel", "giro"]) {
   $(id).oninput = mostrar; mostrar();
 }
 
-// Servo de la camara con E / R: mientras se mantiene, cada CAM_TICK_MS corre CAM_PASO grados
-// y lo manda a camara/cmd (Float32, grados). El firmware lo limita a 0-180 y arranca en 90.
+// Servo de la camara con E / R: mientras se mantiene, cada CAM_TICK_MS corre CAM_PASO grados.
+// 10/12: el servo esta en la ESP32-CAM (GPIO 14, commit 5c1e46c): la orden va por camara_panel
+// (http://<compu>:8083/servo?angulo=N), igual que el control del panel v2. Tambien se sigue
+// publicando en camara/cmd: la vision lo lee para saber hacia donde mira la camara.
 const CAM_TICK_MS = 100, CAM_PASO = 6, CAM_MIN = 0, CAM_MAX = 180;
+const CAM_SERVO = CAM_URL.replace(/\/stream$/, "/servo");
+let camEnviando = false, camPendiente = null;
+async function camServo(grados) {
+  if (camEnviando) { camPendiente = grados; return; }   // de a una orden: la ultima gana
+  camEnviando = true;
+  try {
+    const r = await fetch(`${CAM_SERVO}?angulo=${Math.round(grados)}`, { cache: "no-store", signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error(r.status);
+    $("cam-servo").classList.remove("error");
+  } catch (e) { $("cam-servo").classList.add("error"); anotar("Servo de la ESP32-CAM: sin respuesta", "freno"); }
+  camEnviando = false;
+  if (camPendiente !== null) { const g = camPendiente; camPendiente = null; camServo(g); }
+}
 const CAM_TECLAS = { e: +1, r: -1 };
 let camAngulo = 90;
 const camApretadas = new Set();
@@ -1373,10 +1400,25 @@ setInterval(() => {
   if (!camApretadas.size) return;
   let sentido = 0; for (const k of camApretadas) sentido += CAM_TECLAS[k];
   if (!sentido) return;
-  camAngulo = Math.min(CAM_MAX, Math.max(CAM_MIN, camAngulo + sentido * CAM_PASO));
-  $("cam-ang").textContent = camAngulo.toFixed(0) + "°";
-  publicar(T.camara, { data: camAngulo });
+  camPoner(camAngulo + sentido * CAM_PASO);
 }, CAM_TICK_MS);
+// Pone el angulo de la camara: lo muestra, lo manda a la ESP32-CAM y a camara/cmd (para la vision)
+function camMostrar(g) { $("cam-ang").textContent = $("sv-v").textContent = g.toFixed(0) + "°"; $("sv-r").value = g; }
+function camPoner(g, sinEnviar) {
+  camAngulo = Math.min(CAM_MAX, Math.max(CAM_MIN, Math.round(g)));
+  camMostrar(camAngulo);
+  if (sinEnviar) return;
+  publicar(T.camara, { data: camAngulo });
+  camServo(camAngulo);
+}
+$("sv-r").oninput = () => camPoner(+$("sv-r").value);
+document.querySelectorAll("[data-sv]").forEach(b => b.onclick = () => camPoner(camAngulo + +b.dataset.sv));
+$("sv-c").onclick = () => camPoner(90);
+// Al abrir la pagina, mostrar donde esta el servo de verdad (no suponer 90)
+fetch(CAM_SERVO, { cache: "no-store", signal: AbortSignal.timeout(3000) })
+  .then(r => r.json()).then(j => {
+    if (Number.isFinite(j.angulo)) camPoner(j.angulo, true);
+  }).catch(() => {});
 
 // ===================== Brazo (control a mano) =====================
 // /brazo/cmd = [base, hombro, codo, pinza] en grados. Se mandan SIEMPRE los 4 valores.

@@ -29,8 +29,9 @@
 # probar, o retroceder al lugar con opciones mas cercano).
 #
 # modo_actual (de la llave, ver prometeo_interfaces/msg/Modo.msg): solo trabaja en AUTO.
-# Al pasar a AUTO arranca la ronda: la libreta sale de la largada (lugar 0) hacia el
-# norte, y se anota la hora para medir el primer tramo.
+# La PRIMERA vez que pasa a AUTO arranca la ronda: la libreta sale de la largada (lugar 0)
+# hacia el norte, y se anota la hora para medir el primer tramo. Si despues pasan a MANUAL
+# (plan B: acomodarlo un poco) y vuelven a AUTO, sigue con la libreta como estaba.
 # En TERMINADO no hace nada mas.
 #
 #   /navegacion/lugar (detector)        ──► Libreta.anotar()        ──┐
@@ -184,15 +185,21 @@ class NodoMapeo(Node):
         if activo == self.activo:
             return   # la llave repite el modo una vez por segundo
         self.activo = activo
-        if activo:
+        if activo and self.hora_inicio is None:
             # Arranca la ronda: sale de la largada (lugar 0) y desde aca se mide el
             # primer tramo, hasta el primer lugar
             self.hora_inicio = self.ahora()
             self.libreta.arrancar(self.hora_inicio)
             self.publicar()
             self.get_logger().info('Automatico: arranca la ronda, anoto lugares')
+        elif activo:
+            # 10/12, plan B: pasaron a MANUAL para acomodarlo un poco (por ejemplo frente
+            # al cubo) y volvieron a AUTO. La ronda sigue con la libreta como estaba: no
+            # vuelve a la largada. La posicion la siguen contando las ruedas. Si lo sacaron
+            # a otro pasillo, la libreta no lo sabe. Ronda nueva: reiniciar el stack.
+            self.get_logger().info('Automatico otra vez: sigo la ronda con la libreta como estaba')
         else:
-            # La llave es de una sola via: si deja de estar en AUTO, es que termino.
+            # En MANUAL no anota nada: lo que mueva la persona no son lugares de la ronda.
             self.get_logger().info(f'Modo {mensaje.data}: no anoto mas')
 
     def al_pedir_explorar(self, _mensaje):
