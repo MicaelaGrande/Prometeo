@@ -1,0 +1,668 @@
+[
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "17:21:12.018",
+    "fin": "17:21:55.762",
+    "duracion_s": 43.7,
+    "robot_x_y_rumbo": [
+      1.785,
+      -0.251,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      29.741378784179688,
+      18.068965911865234,
+      20.775861740112305
+    ],
+    "cubo_antes": {
+      "hora": "17:21:11.499",
+      "x_m": 0.252,
+      "y_m": 0.043,
+      "z_m": 0.107,
+      "confianza": 0.88,
+      "hace_s": 0.5
+    },
+    "cubo_durante": {
+      "hora": "17:21:28.620",
+      "x_m": 0.237,
+      "y_m": 0.05,
+      "z_m": 0.104,
+      "confianza": 0.92
+    },
+    "movimientos": [
+      {
+        "t_s": 29.98,
+        "base": 100.0,
+        "hombro": 59.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 31.87,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 32.44,
+        "base": 100.0,
+        "hombro": 69.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 32.87,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.21,
+        "base": 100.0,
+        "hombro": 79.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 33.42,
+        "base": 100.0,
+        "hombro": 84.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 34.32,
+        "base": 100.0,
+        "hombro": 89.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 35.82,
+        "base": 100.0,
+        "hombro": 84.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 36.08,
+        "base": 100.0,
+        "hombro": 79.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 36.27,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "17:21:55.770",
+    "fin": "17:22:55.780",
+    "duracion_s": 60.0,
+    "robot_x_y_rumbo": [
+      1.785,
+      -0.251,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      29.741378784179688,
+      19.05172348022461,
+      4.568965435028076
+    ],
+    "cubo_antes": {
+      "hora": "17:21:55.438",
+      "x_m": 0.215,
+      "y_m": 0.009,
+      "z_m": 0.109,
+      "confianza": 0.92,
+      "hace_s": 0.3
+    },
+    "cubo_durante": {
+      "hora": "17:21:56.741",
+      "x_m": 0.214,
+      "y_m": 0.009,
+      "z_m": 0.109,
+      "confianza": 0.92
+    },
+    "movimientos": [
+      {
+        "t_s": 30.66,
+        "base": 100.0,
+        "hombro": 69.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 31.7,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 34.37,
+        "base": 100.0,
+        "hombro": 69.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 36.59,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 37.12,
+        "base": 100.0,
+        "hombro": 59.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 37.73,
+        "base": 100.0,
+        "hombro": 54.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 38.15,
+        "base": 100.0,
+        "hombro": 49.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 38.79,
+        "base": 100.0,
+        "hombro": 44.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 39.2,
+        "base": 100.0,
+        "hombro": 39.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 41.61,
+        "base": 100.0,
+        "hombro": 44.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 41.81,
+        "base": 100.0,
+        "hombro": 49.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 41.94,
+        "base": 100.0,
+        "hombro": 54.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 42.1,
+        "base": 100.0,
+        "hombro": 59.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 42.32,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 42.57,
+        "base": 100.0,
+        "hombro": 69.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 42.84,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.04,
+        "base": 100.0,
+        "hombro": 79.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.15,
+        "base": 100.0,
+        "hombro": 84.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.32,
+        "base": 100.0,
+        "hombro": 89.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.48,
+        "base": 100.0,
+        "hombro": 94.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.64,
+        "base": 100.0,
+        "hombro": 99.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 43.81,
+        "base": 100.0,
+        "hombro": 104.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 44.02,
+        "base": 100.0,
+        "hombro": 109.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 44.19,
+        "base": 100.0,
+        "hombro": 114.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 44.54,
+        "base": 100.0,
+        "hombro": 119.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 51.28,
+        "base": 100.0,
+        "hombro": 119.0,
+        "codo": 25.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 52.03,
+        "base": 100.0,
+        "hombro": 119.0,
+        "codo": 30.0,
+        "pinza": 90.0
+      },
+      {
+        "t_s": 56.59,
+        "base": 100.0,
+        "hombro": 119.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      }
+    ],
+    "nota": "se corto sin respuesta: Decision volvio a pedir"
+  },
+  {
+    "id": 3,
+    "accion": "agarrar",
+    "color": "red",
+    "lado": "",
+    "texto": "Agarrá el cubo ROJO",
+    "inicio": "17:22:55.780",
+    "fin": "17:23:55.819",
+    "duracion_s": 60.0,
+    "robot_x_y_rumbo": [
+      1.785,
+      -0.251,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      29.741378784179688,
+      19.034482955932617,
+      2.965517282485962
+    ],
+    "cubo_antes": {
+      "hora": "17:22:41.633",
+      "x_m": 0.223,
+      "y_m": 0.011,
+      "z_m": 0.106,
+      "confianza": 0.91,
+      "hace_s": 14.1
+    },
+    "cubo_durante": null,
+    "movimientos": [
+      {
+        "t_s": 1.77,
+        "base": 100.0,
+        "hombro": 124.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 3.04,
+        "base": 100.0,
+        "hombro": 119.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 3.39,
+        "base": 100.0,
+        "hombro": 114.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 3.56,
+        "base": 100.0,
+        "hombro": 109.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 3.85,
+        "base": 100.0,
+        "hombro": 104.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 4.07,
+        "base": 100.0,
+        "hombro": 99.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 4.33,
+        "base": 100.0,
+        "hombro": 94.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 4.71,
+        "base": 100.0,
+        "hombro": 89.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 5.27,
+        "base": 100.0,
+        "hombro": 84.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 6.24,
+        "base": 100.0,
+        "hombro": 79.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 6.46,
+        "base": 100.0,
+        "hombro": 74.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 6.62,
+        "base": 100.0,
+        "hombro": 69.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 6.76,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 11.29,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 25.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 15.02,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 17.83,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 25.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 18.26,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 18.97,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 15.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 24.48,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 24.96,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 25.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 25.78,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 30.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 27.97,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 25.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 30.41,
+        "base": 100.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 39.67,
+        "base": 105.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 40.13,
+        "base": 110.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 40.29,
+        "base": 115.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 40.5,
+        "base": 120.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 40.66,
+        "base": 125.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 40.84,
+        "base": 130.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 41.03,
+        "base": 135.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 41.36,
+        "base": 140.0,
+        "hombro": 64.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 55.72,
+        "base": 140.0,
+        "hombro": 59.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 57.41,
+        "base": 140.0,
+        "hombro": 54.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 58.36,
+        "base": 140.0,
+        "hombro": 49.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 58.85,
+        "base": 140.0,
+        "hombro": 44.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.02,
+        "base": 140.0,
+        "hombro": 39.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.17,
+        "base": 140.0,
+        "hombro": 34.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.33,
+        "base": 140.0,
+        "hombro": 29.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.48,
+        "base": 140.0,
+        "hombro": 24.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.64,
+        "base": 140.0,
+        "hombro": 19.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.77,
+        "base": 140.0,
+        "hombro": 14.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      },
+      {
+        "t_s": 59.96,
+        "base": 140.0,
+        "hombro": 9.0,
+        "codo": 20.0,
+        "pinza": 45.0
+      }
+    ]
+  }
+]
