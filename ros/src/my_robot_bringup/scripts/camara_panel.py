@@ -34,7 +34,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
-from std_msgs.msg import String
+from std_msgs.msg import Float32, String
 
 
 class CamaraPanel(Node):
@@ -43,7 +43,8 @@ class CamaraPanel(Node):
         super().__init__('camara_panel')
         p = {nombre: self.declare_parameter(nombre, valor).value for nombre, valor in [
             ('topic_vision', '/vision/annotated'), ('topic_camara', '/camera/image_raw'),
-            ('puerto', 8083), ('camara_ip', '192.168.4.1'), ('ancho', 480), ('fps', 15.0), ('calidad_jpeg', 70)]}
+            ('puerto', 8083), ('camara_ip', '192.168.4.1'), ('ancho', 480), ('fps', 15.0), ('calidad_jpeg', 70),
+            ('topic_servo', '/prometeo/camara/cmd')]}
         self.p = p
         self.bridge = CvBridge()
         self.candado = threading.Lock()   # la imagen la escribe ROS y la lee el servidor web
@@ -62,6 +63,13 @@ class CamaraPanel(Node):
 
         self.ip_camara = p['camara_ip']
         self.create_subscription(String, '/camara/ip_actual', self.al_cambiar_ip, 10)
+        # 11/12: el mover (acercarse al cubo) tambien mueve el servo, por camara/cmd. Se lo
+        # pasa a la ESP32-CAM en otro hilo (el pedido http puede tardar) y gana el ultimo.
+        self.servo_pedido = None
+        self.servo_enviado = None
+        self.servo_hay = threading.Event()
+        self.create_subscription(Float32, p['topic_servo'], self.al_pedir_servo, 10)
+        threading.Thread(target=self.mandar_servo_siempre, daemon=True).start()
 
         servidor = ThreadingHTTPServer(('0.0.0.0', p['puerto']), self.manejador())
         servidor.daemon_threads = True
@@ -75,6 +83,22 @@ class CamaraPanel(Node):
             return
         if datos.get('ip') and datos.get('conectada'):
             self.ip_camara = datos['ip']
+
+    def al_pedir_servo(self, mensaje):
+        angulo = max(0, min(180, int(round(mensaje.data))))
+        if angulo != self.servo_enviado:
+            self.servo_pedido = angulo
+            self.servo_hay.set()
+
+    def mandar_servo_siempre(self):
+        while True:
+            self.servo_hay.wait()
+            self.servo_hay.clear()
+            angulo = self.servo_pedido
+            if angulo is not None and angulo != self.servo_enviado:
+                codigo, _ = self.mover_servo(angulo)
+                if codigo == 200:
+                    self.servo_enviado = angulo
 
     def mover_servo(self, angulo):
         """Manda el angulo (0-180) al servo de la ESP32-CAM. Devuelve (codigo http, dict)."""

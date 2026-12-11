@@ -59,6 +59,7 @@ PEDIR_MIRAR = 'mirar_alrededor'
 SALIDA_TOMADA = 'salida_tomada'          # dato: la salida
 AVISAR_CALLEJON = 'callejon'             # dato: (x, y, orientacion) de la libreta
 AVISO = 'aviso'                          # dato: texto para el panel
+SERVO_CAMARA = 'servo_camara'            # dato: grados del servo de la camara (90 = derecho)
 
 # Por que esta pausado el conductor
 PAUSA_CONEXION = 'conexion'
@@ -99,6 +100,7 @@ class Conductor:
         self.pb = bandeja                          # ParametrosBandeja (None: no se usa)
         self.retroceso_bandeja_cm = retroceso_bandeja_cm
         self.desde_la_bandeja = False              # la proxima VUELTA retrocede eso primero
+        self.servo_camara = 90.0                   # lo ultimo que se mando al servo de la camara
         self.garra = garra
         self.separacion = separacion_efectiva_cm
         self.desvio_max = desvio_max_cardinal
@@ -183,6 +185,7 @@ class Conductor:
             return False
         self._cancelar_pedido()                     # lo que hacia queda CANCELADO
         self._mirando_desde = None
+        self._mandar_servo(90.0)                    # la camara vuelve a mirar derecho
         self.pedido = (id_pedido, accion, salida, color)
         self._reintentos = 0
         self._base_pedido = None
@@ -618,6 +621,8 @@ class Conductor:
             orden = pieza.paso(self.angulo, cm, t)
         if hasattr(pieza, 'avisos'):
             self._pasar_avisos(pieza.avisos)
+        if hasattr(pieza, 'servo_camara'):
+            self._mandar_servo(pieza.servo_camara)
         if self.etapa == ACOMODANDO and pieza.termino() and pieza.aviso:
             self.salidas.append((AVISO, pieza.aviso))
         if pieza.termino():
@@ -636,6 +641,12 @@ class Conductor:
         self._base_pedido = None
         self.etapa = ESPERANDO
         self._pieza = None
+
+    def _mandar_servo(self, grados):
+        """Pide mover el servo de la camara si cambio al menos un grado."""
+        if abs(grados - self.servo_camara) >= 1.0:
+            self.servo_camara = grados
+            self.salidas.append((SERVO_CAMARA, round(grados)))
 
     def _cancelar_pedido(self):
         if self.pedido is not None:

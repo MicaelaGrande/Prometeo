@@ -11,6 +11,9 @@
 #      lado contrario a la garra, para que la garra lo agarre de costado. Si la camara
 #      lo pierde ya cerca (a menos de distancia_para_alinear + max_a_ciegas_cm), frena
 #      ahi y gira igual.
+#      Mientras gira, el servo de la camara gira lo mismo para el otro lado: la camara
+#      sigue mirando al cubo (servo_camara, en grados; 90 = derecho). Queda asi mientras
+#      la garra lo agarra; el conductor la vuelve a 90 con el pedido siguiente.
 #   3. TERMINADO: sigue la garra (Decision).
 #   11/12, pedido de Micaela: SIN tramo a ciegas (avanzaba de mas con las ruedas y
 #   chocaba el cubo) y sin calcular el giro: centra y gira 7 grados, ni mas ni menos.
@@ -38,6 +41,9 @@ BLOQUEADO = 'bloqueado'
 
 # El giro fijo para la garra (11/12) tiene que quedar dentro de +-esto (grados)
 TOLERANCIA_GIRO_GARRA_GRADOS = 1.5
+# Servo de la camara (ESP32-CAM): 90 = mirando derecho; mas grados = mas a la izquierda
+# (vision.yaml: pan_center_deg 90, pan_sign +1)
+SERVO_DERECHO = 90.0
 
 # Pasos de la busqueda, de menos riesgo a mas
 ESPERAR = 'esperar'
@@ -125,6 +131,8 @@ class Acercar:
         self.avisos = []
         self.alineaciones = 0
         self.busquedas = 0
+        self.servo_camara = SERVO_DERECHO  # 11/12: hacia donde tiene que mirar la camara
+        self._angulo_al_frenar = None
         self._posiciones = deque(maxlen=p.lecturas_cubo)
         self._cubo = None                  # (x, y) cm, con lo avanzado y el rumbo de ese momento
         self._visto_t = ahora
@@ -215,6 +223,7 @@ class Acercar:
         if self.garra.al_costado_cm > 0:
             giro = -giro
         self.alineaciones += 1
+        self._angulo_al_frenar = angulo
         # Con la tolerancia comun (5 grados) un giro de 7 frenaria a los 2: este es chico
         # y tiene que ser justo
         pg = replace(self.pg, tolerancia=math.radians(TOLERANCIA_GIRO_GARRA_GRADOS),
@@ -225,6 +234,9 @@ class Acercar:
         return 0.0, 0.0
 
     def _alineando(self, angulo, avanzado_cm, ahora):
+        # La camara gira lo mismo que el chasis, para el otro lado: sigue viendo el cubo
+        girado = math.degrees(normalizar_angulo(angulo - self._angulo_al_frenar))
+        self.servo_camara = max(0.0, min(180.0, SERVO_DERECHO - girado))
         orden = self._giro.paso(angulo, avanzado_cm, ahora)
         if not self._giro.termino():
             return orden

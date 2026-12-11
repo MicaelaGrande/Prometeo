@@ -57,7 +57,7 @@ from prometeo_navigation.acomodar import ParametrosAcomodo
 from prometeo_navigation.avanzar import ParametrosAvance
 from prometeo_navigation.conductor import (
     AVISAR_CALLEJON, AVISO, PEDIR_MIRAR, REINICIAR_DETECTOR, RESULTADO, SALIDA_TOMADA,
-    Conductor, Entrada)
+    SERVO_CAMARA, Conductor, Entrada)
 from prometeo_navigation.conexion import AnguloTrasReinicio, VigiaConexion
 from prometeo_navigation.detector_lugares import orientacion_de
 from prometeo_navigation.giro import ParametrosGiro
@@ -155,6 +155,8 @@ class NodoMover(Node):
         self.pub_salida = self.create_publisher(String, '/navegacion/salida_tomada', 10)
         self.pub_lugar = self.create_publisher(Lugar, '/navegacion/lugar', 10)
         self.pub_aviso = self.create_publisher(String, 'navegacion/aviso', 10)
+        # 11/12: el servo de la camara (lo lee la vision; camara_panel se lo pasa a la ESP32-CAM)
+        self.pub_servo = self.create_publisher(Float32, 'camara/cmd', 10)
         self.pub_estado = self.create_publisher(String, 'navegacion/estado_mover', 10)
 
         grupo = ReentrantCallbackGroup()
@@ -375,6 +377,8 @@ class NodoMover(Node):
                 lugar.x, lugar.y, lugar.orientacion = dato
                 lugar.frente_inicial = lugar.frente_final = -1.0
                 self.pub_lugar.publish(lugar)
+            elif tipo == SERVO_CAMARA:
+                self.pub_servo.publish(Float32(data=float(dato)))
             elif tipo == AVISO:
                 self.get_logger().warning(dato)
                 self.pub_aviso.publish(String(data=dato))

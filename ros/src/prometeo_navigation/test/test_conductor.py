@@ -593,3 +593,14 @@ def test_freno_por_cerca_y_llega_un_lugar_no_sigue_solo():
     correr(c, mundo, segundos=mundo.t + 4.0)
     assert c.etapa == ESPERANDO and mundo.x == frenado_en
     assert not avisos(c, 'nadie aviso un lugar')
+
+
+def test_el_servo_de_la_camara_vuelve_derecho_con_el_pedido_siguiente():
+    from prometeo_navigation.conductor import SERVO_CAMARA
+    c = conductor()
+    c.servo_camara = 97.0
+    c._mandar_servo(90.0)
+    assert (SERVO_CAMARA, 90) in c.salidas and c.servo_camara == 90.0
+    c.salidas.clear()
+    c._mandar_servo(90.4)                   # menos de un grado: no lo manda
+    assert c.salidas == []

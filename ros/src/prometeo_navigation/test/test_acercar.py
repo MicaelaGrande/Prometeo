@@ -244,3 +244,13 @@ def test_al_buscar_no_retrocede_contra_una_pared():
         mundo.mover(avance, giro)
         t += DT
     assert retroceso > -1.0      # pegado a la pared: no retrocedio
+
+
+def test_al_girar_la_camara_gira_para_el_otro_lado_y_sigue_viendo_el_cubo():
+    # 11/12: el chasis gira 7 a la derecha y el servo 7 a la izquierda (90 + 7)
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=10.0)
+    a = acercar()
+    giro = correr_midiendo_el_giro(a, mundo)
+    assert a.etapa == TERMINADO
+    assert abs(a.servo_camara - (90.0 - giro)) <= 1.0
+    assert 95.0 <= a.servo_camara <= 99.0
