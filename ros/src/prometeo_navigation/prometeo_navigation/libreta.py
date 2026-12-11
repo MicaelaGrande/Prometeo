@@ -35,8 +35,6 @@ LARGADA = 0
 # Al volver por un camino conocido: antes de esta fraccion de lo que tardo ese tramo
 # (y sin alejarse del lugar) todavia no pudo llegar al otro lado (ver anotar).
 FRACCION_TRAMO_MINIMA = 0.5
-PASADO_DEL_TRAMO_M = 0.5        # 11/12: anduvo mas que el tramo + esto y no encaja: se paso
-TRAMO_CONFIABLE_M = 0.5         # 11/12: tramos mas cortos no se usan para eso
 TIPO_LARGADA = 'largada'
 
 
@@ -471,20 +469,6 @@ class Libreta:
                           f'salidas {sorted(suyas)}), pero el {otro.numero} tiene la forma '
                           f'exacta y esta mas cerca: elijo el {otro.numero}')
             return otro
-        # 11/12 19:40: volviendo del 4 al 3 (tramo de 0,92 m) el detector junto el 3 con la
-        # curva siguiente y aviso a 2,33 m. Si no encaja y anduvo mucho mas que el tramo,
-        # paso de largo: no confia en el camino (busca otro lugar o lo anota nuevo).
-        # Solo con tramos de al menos TRAMO_CONFIABLE_M (los cortos se miden mal)
-        desde = self._desde()
-        if (not encaja and camino.metros is not None and camino.metros >= TRAMO_CONFIABLE_M
-                and desde is not None):
-            anduvo = math.hypot(x - desde[0], y - desde[1])
-            if anduvo > camino.metros + PASADO_DEL_TRAMO_M:
-                self.aviso = (f'por el camino tocaba el {destino.numero}, pero anduve '
-                              f'{anduvo:.2f} m de un tramo de {camino.metros:.2f} y no encaja: '
-                              f'me pase, no confio en el camino')
-                self._camino_encaja = False
-                return None
         if not encaja:
             self.aviso = (f'por el camino llegue al {destino.numero}, aunque lo que veo no '
                           f'encaja (salidas {sorted(direcciones)} contra {sorted(suyas)}, a '
