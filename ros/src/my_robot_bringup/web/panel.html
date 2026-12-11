@@ -337,6 +337,9 @@
         <div class="fila"><span class="nota">Velocidad</span><input type="range" id="br-vel" min="5" max="45" step="1" style="width:110px"><b id="br-vel-v" class="nota"></b></div>
         <div class="fila" style="margin-top:4px"><span class="nota">Pinza abierta</span><input type="number" id="br-abierta">
           <span class="nota">cerrada</span><input type="number" id="br-cerrada"></div>
+        <div class="fila" style="margin-top:4px" title="+ Estirar / − Recoger: el codo se mueve esta cantidad de grados por cada grado del hombro">
+          <span class="nota">Estirar/Recoger: codo por cada grado de hombro</span>
+          <input type="number" id="br-combo" step="0.1" min="0" max="5" style="width:60px"></div>
         <div class="fila" style="margin-top:6px"><input type="text" id="br-nombre" placeholder="nombre"><button id="br-guardar">Guardar postura</button>
           <button id="br-exportar" class="boton-chico">Copiar lista</button></div>
         <table id="br-posturas" style="margin-top:4px"></table>
@@ -1515,6 +1518,12 @@ const BR_PASO = 5, BR_TICK_MS = 100;
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
   padBaseIzq: [0, +1], padBaseDer: [0, -1], padHombroAdel: [1, +1], padHombroAtras: [1, -1],
   padCodoArriba: [2, -1], padCodoAbajo: [2, +1] };
+// Teclas que mueven DOS servos a la vez (11/12): [articulacion, signo, usa la proporcion]
+// Estirar = hombro adelante + codo abajo; Recoger = hombro atras + codo arriba.
+const BR_COMBOS = {
+  padEstirar: [[1, +1, false], [2, +1, true]],
+  padRecoger: [[1, -1, false], [2, -1, true]],
+};
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
 function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
 function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
@@ -1548,6 +1557,8 @@ function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no
 // sigue el firmware: si el objetivo se adelantara, el brazo seguiria moviendose al soltar.
 const brApretadas = new Set();
 $("br-vel").value = brLeer("br-vel", 30);
+$("br-combo").value = brLeer("br-combo", 1.0);
+$("br-combo").onchange = () => brEscribir("br-combo", Math.min(5, Math.max(0, +$("br-combo").value || 0)));
 const brVelMostrar = () => { $("br-vel-v").textContent = $("br-vel").value + "°/s"; };
 $("br-vel").oninput = brVelMostrar; brVelMostrar();
 $("br-vel").onchange = () => brEscribir("br-vel", +$("br-vel").value);
@@ -1565,7 +1576,20 @@ window.addEventListener("blur", () => brApretadas.clear());
 setInterval(() => {
   if (!brApretadas.size) return;
   const paso = +$("br-vel").value * BR_TICK_MS / 1000, a = brPedido.slice();
-  for (const k of brApretadas) { const [i, signo] = BR_TECLAS[k]; a[i] += signo * paso; }
+  for (const k of brApretadas) {
+    if (BR_COMBOS[k]) continue;   // las combinadas van aparte, abajo
+    const [i, signo] = BR_TECLAS[k]; a[i] += signo * paso;
+  }
+  // + Estirar / − Recoger: hombro y codo juntos (codo = proporcion x hombro). Si alguno de
+  // los dos llegaria a su limite, no se mueve ninguno: asi el brazo no pierde la forma.
+  const proporcion = +$("br-combo").value || 0;
+  for (const k of brApretadas) {
+    const combo = BR_COMBOS[k];
+    if (!combo) continue;
+    const prueba = a.slice();
+    for (const [i, signo, usaProporcion] of combo) prueba[i] += signo * paso * (usaProporcion ? proporcion : 1);
+    if (combo.every(([i]) => brLim(i, prueba[i]) === Math.round(prueba[i] * 10) / 10)) a.splice(0, 4, ...prueba);
+  }
   const lim = a.map((v, i) => brLim(i, v));
   if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, "teclado", true);
 }, BR_TICK_MS);
@@ -1606,11 +1630,11 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "NumLock", n: "Bloq<br>Num" },
   { code: "NumpadDivide", n: "/", f: "◀", t: "Cám. izq.", camara: "padCamIzq" },
   { code: "NumpadMultiply", n: "*", f: "▶", t: "Cám. der.", camara: "padCamDer" },
-  { code: "NumpadSubtract", n: "−" },
+  { code: "NumpadSubtract", n: "−", f: "⇙", t: "Recoger", brazo: "padRecoger" },
   { code: "Numpad7", n: "7", f: "⤴", t: "Hombro adel.", brazo: "padHombroAdel" },
   { code: "Numpad8", n: "8", f: "↑", t: "Codo arriba", brazo: "padCodoArriba" },
   { code: "Numpad9", n: "9", f: "✓", t: "Listo", clase: "listo", accion: () => responderGarra("listo") },
-  { code: "NumpadAdd", n: "+", clase: "alto" },
+  { code: "NumpadAdd", n: "+", f: "⇗", t: "Estirar", clase: "alto", brazo: "padEstirar" },
   { code: "Numpad4", n: "4", f: "←", t: "Base izq.", brazo: "padBaseIzq" },
   { code: "Numpad5", n: "5", f: "✊", t: "Pinza abre/cierra", accion: () => brAlternarPinza() },
   { code: "Numpad6", n: "6", f: "→", t: "Base der.", brazo: "padBaseDer" },
