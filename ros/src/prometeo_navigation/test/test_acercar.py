@@ -203,10 +203,8 @@ def test_si_lo_pierde_de_cerca_no_avanza_a_ciegas_frena_y_gira():
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    # 11/12: sigue con lo que dijo la camara hasta dejar la cara a 0,5 cm del frente
-    # (centro del cubo a 13,5 + 0,5 + 2,5 = 16,5 cm), sin pasarse
-    assert 15.5 <= math.hypot(x, y) <= 18.0
-    assert any('lo que dijo la camara' in t or 'el frente marca' in t for t in a.avisos)
+    assert math.hypot(x, y) >= 17.0         # no se le vino encima
+    assert any('de cerca' in t for t in a.avisos)
 
 
 # ===== Buscar =====
@@ -266,9 +264,8 @@ def test_si_la_camara_lo_ve_mal_de_cerca_frena_con_el_frente_y_no_lo_empuja():
     giro = correr_midiendo_el_giro(a, mundo)
     x, y = cubo_en_la_garra(mundo)
     assert a.etapa == TERMINADO and abs(giro + 7.0) <= 1.5
-    # El ultrasonido frena como siempre: con el frente en 5 no sigue aunque la camara diga
-    assert math.hypot(x, y) >= 19.0
-    assert any('el frente marca' in t for t in a.avisos)
+    assert math.hypot(x, y) >= 18.0                  # no se le vino encima
+    assert mundo.frente() > 2.0 or math.isinf(mundo.frente())
 
 
 def test_perdido_de_cerca_frena_enseguida():
@@ -277,33 +274,4 @@ def test_perdido_de_cerca_frena_enseguida():
     a = acercar()
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert a.etapa == TERMINADO and math.hypot(x, y) >= 15.0       # se arrima, sin chocar
-
-
-def test_el_servo_apunta_a_donde_deberia_estar_el_cubo():
-    # Lo vio 20 grados a la izquierda y lo perdio: la camara gira para ese lado
-    a = acercar()
-    a._cubo = (60.0 * math.cos(G(20)), 60.0 * math.sin(G(20)), 0.0, 0.0)
-    a._posiciones.append(a._cubo)
-    a.paso(0.0, [], INF, INF, INF, 0.0, 0.5)
-    assert abs(a.servo_camara - 110.0) <= 1.0
-
-
-def test_con_el_frente_cerca_va_despacio_aunque_la_camara_lo_de_lejos():
-    a = acercar()
-    a._cubo = (60.0, 0.0, 0.0, 0.0)
-    a._posiciones.append(a._cubo)
-    avance, _ = a.paso(0.0, [], 12.0, INF, INF, 0.0, 0.1)
-    assert avance == a.p.velocidad_a_ciegas
-
-
-def test_al_reencontrarlo_olvida_las_vistas_de_antes():
-    a = acercar()
-    for x in (90.0, 85.0, 80.0):
-        a._posiciones.append((x, 0.0, 0.0, 0.0))
-    a._cubo = a._posiciones[-1]
-    a.etapa = BUSCANDO
-    mundo = Mundo([(35.0, 0.0, 'red')])
-    a.paso(0.0, mundo.camara(), INF, INF, INF, 0.0, 0.1)
-    assert a.etapa == SIGUIENDO and len(a._posiciones) == 1
-
+    assert a.etapa == TERMINADO and math.hypot(x, y) >= 20.0
