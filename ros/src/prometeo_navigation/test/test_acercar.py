@@ -288,3 +288,22 @@ def test_el_servo_apunta_a_donde_deberia_estar_el_cubo():
     a.paso(0.0, [], INF, INF, INF, 0.0, 0.5)
     assert abs(a.servo_camara - 110.0) <= 1.0
 
+
+def test_con_el_frente_cerca_va_despacio_aunque_la_camara_lo_de_lejos():
+    a = acercar()
+    a._cubo = (60.0, 0.0, 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    avance, _ = a.paso(0.0, [], 12.0, INF, INF, 0.0, 0.1)
+    assert avance == a.p.velocidad_a_ciegas
+
+
+def test_al_reencontrarlo_olvida_las_vistas_de_antes():
+    a = acercar()
+    for x in (90.0, 85.0, 80.0):
+        a._posiciones.append((x, 0.0, 0.0, 0.0))
+    a._cubo = a._posiciones[-1]
+    a.etapa = BUSCANDO
+    mundo = Mundo([(35.0, 0.0, 'red')])
+    a.paso(0.0, mundo.camara(), INF, INF, INF, 0.0, 0.1)
+    assert a.etapa == SIGUIENDO and len(a._posiciones) == 1
+

@@ -234,7 +234,12 @@ class Acercar:
             giro = max(-self.p.giro_max, min(self.p.giro_max, self.p.ganancia_centrar * desvio))
             if abs(desvio) > self.p.angulo_max_avanzando:
                 return 0.0, giro
-        avance = self.p.velocidad_a_ciegas if falta <= self.p.cerca_cubo_cm else self.p.velocidad
+        # Despacio si esta cerca segun la camara O segun el ultrasonido (11/12 18:45: la
+        # camara se atraso y fue a 0.12 hasta chocarlo)
+        cerca_frente = frente is not None and not math.isinf(frente) and \
+            frente <= self.p.cerca_cubo_cm
+        avance = self.p.velocidad_a_ciegas if (falta <= self.p.cerca_cubo_cm or cerca_frente) \
+            else self.p.velocidad
         return avance, giro
 
     def _parada_cm(self):
@@ -310,6 +315,10 @@ class Acercar:
         if visto:
             self.etapa = SIGUIENDO          # lo encontro
             self._giro = None
+            # 11/12 18:45: las vistas de antes de buscar lo daban mas lejos de lo que estaba.
+            # Desde aca, solo lo que ve ahora
+            self._posiciones.clear()
+            self._posiciones.append(self._cubo)
             return 0.0, 0.0
         if self._giro is not None:          # girando para mirar o enderezarse
             orden = self._giro.paso(angulo, avanzado_cm, ahora)
