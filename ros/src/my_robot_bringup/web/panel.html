@@ -139,8 +139,20 @@
   .cam-servo.error b { color: #e5534b; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 2px 4px; font-size: 13px; vertical-align: middle; }
-  .br-fila td:nth-child(2) { display: flex; gap: 4px; align-items: center; }
-  .br-fila button { padding: 2px 7px; font-size: 12px; }
+  /* Brazo: teclado numerico dibujado igual al de la compu (0 ancho doble; + y Enter alto doble) */
+  .pad { display: grid; grid-template-columns: repeat(4, minmax(0, 64px)); grid-auto-rows: 58px; gap: 5px; margin-top: 4px; }
+  .pad-tecla { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 7px; background: #232a37;
+    cursor: pointer; user-select: none; touch-action: none; line-height: 1.05; text-align: center; padding: 2px; }
+  .pad-tecla:hover { border-color: var(--accent); }
+  .pad-tecla.on { border-color: var(--accent); background: #1c2a45; }
+  .pad-tecla.apagada { opacity: .35; cursor: default; background: transparent; }
+  .pad-tecla.apagada:hover { border-color: var(--line); }
+  .pad-tecla .pn { font-size: 15px; font-weight: bold; }
+  .pad-tecla .pf { font-size: 17px; color: var(--accent); }
+  .pad-tecla .pt { font-size: 10px; color: var(--muted); }
+  .pad-tecla.listo .pf { color: var(--ok); } .pad-tecla.nopude .pf { color: var(--bad); }
+  .pad-tecla.ancho { grid-column: span 2; } .pad-tecla.alto { grid-row: span 2; }
   .grande { font: 700 15px ui-monospace, monospace; text-align: right; white-space: nowrap; }
   details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 6px; }
   input[type=number], input[type=text] { width: 64px; background: #0c0f14; border: 1px solid var(--line); color: var(--text);
@@ -204,7 +216,7 @@
 <main>
   <!-- ===================== Camara ===================== -->
   <div class="card z-camara"><h2>Cámara <span class="espacio"></span>
-      <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>E</kbd><kbd>R</kbd> · <kbd>F</kbd> grande</span></h2>
+      <span class="nota" style="text-transform:none;letter-spacing:0"><b id="cam-fps">— fps</b> · servo <b id="cam-ang">90°</b> · <kbd>/</kbd><kbd>*</kbd> · <kbd>F</kbd> grande</span></h2>
     <div class="cam" id="cam-caja"><img id="cam" alt=""><div class="sin" id="cam-sin">sin imagen de la cámara</div></div>
     <div class="cam-servo" id="cam-servo" title="Servo de la ESP32-CAM (GPIO 14): gira la cámara a izquierda y derecha">
       <span class="nota">Servo</span>
@@ -300,14 +312,16 @@
     </div>
 
     <div class="card"><h2>Brazo</h2>
-      <table id="br-juntas"></table>
+      <div class="pad" id="br-pad"></div>
+      <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo-cubo" title="Base, hombro y codo a reposo; la pinza queda como está">Reposo con cubo</button><button id="br-reposo">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
-        <div class="nota" style="margin:6px 0">Base <kbd>J</kbd><kbd>L</kbd> · Hombro <kbd>I</kbd><kbd>K</kbd> · Codo <kbd>U</kbd><kbd>O</kbd> (mantener)</div>
+        <div class="nota" style="margin:6px 0">Pad numérico (con Bloq Num prendido o apagado; mantener = sigue moviendo).
+          También: Base <kbd>J</kbd><kbd>L</kbd> · Hombro <kbd>I</kbd><kbd>K</kbd> · Codo <kbd>U</kbd><kbd>O</kbd> · pinza <kbd>P</kbd> · cámara <kbd>E</kbd><kbd>R</kbd></div>
         <div class="fila"><span class="nota">Velocidad</span><input type="range" id="br-vel" min="5" max="45" step="1" style="width:110px"><b id="br-vel-v" class="nota"></b></div>
         <div class="fila" style="margin-top:4px"><span class="nota">Pinza abierta</span><input type="number" id="br-abierta">
           <span class="nota">cerrada</span><input type="number" id="br-cerrada"></div>
@@ -665,6 +679,8 @@ function responderGarra(resultado) {
   }
   garraContestada = pedidoGarra.id;
   anotar(`Garra: ${resultado === "listo" ? "Listo" : "No pude"}`);
+  // No pude: el brazo vuelve a reposo SIN cubo (pinza abierta). Solo si habia pedido pendiente.
+  if (resultado === "no_pude") brMandar(BR_REPOSO, "reposo (no pude)");
 }
 $("garra-listo").onclick = () => responderGarra("listo");
 $("garra-nopude").onclick = () => responderGarra("no_pude");
@@ -1362,10 +1378,11 @@ document.addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === "f") { camaraGrande(!$("cam-caja").classList.contains("grande")); return; }
   if (k === "Escape") { camaraGrande(false); return; }
+  if (e.code.startsWith("Numpad")) return;   // el pad numerico es del brazo, no maneja el robot
   const t = MAPA_TECLAS[k];
   if (t) { e.preventDefault(); teclas.add(t); }
 });
-document.addEventListener("keyup", e => { const t = MAPA_TECLAS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (t) teclas.delete(t); });
+document.addEventListener("keyup", e => { if (e.code.startsWith("Numpad")) return; const t = MAPA_TECLAS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (t) teclas.delete(t); });
 window.addEventListener("blur", () => teclas.clear());   // si se cambia de ventana, soltar todo
 
 let estabaManejando = false;
@@ -1401,7 +1418,7 @@ async function camServo(grados) {
   camEnviando = false;
   if (camPendiente !== null) { const g = camPendiente; camPendiente = null; camServo(g); }
 }
-const CAM_TECLAS = { e: +1, r: -1 };
+const CAM_TECLAS = { e: +1, r: -1, padCamIzq: +1, padCamDer: -1 };   // padCam*: teclas / y * del pad
 let camAngulo = 90;
 const camApretadas = new Set();
 document.addEventListener("keydown", e => { const k = e.key.toLowerCase(); if (!escribiendo(e) && CAM_TECLAS[k]) { e.preventDefault(); camApretadas.add(k); } });
@@ -1443,20 +1460,17 @@ const BR = [
 ];
 const BR_REPOSO = [100, 30, 20, 90];   // reposo elevado probado; pinza 90 = abierta
 const BR_PASO = 5, BR_TICK_MS = 100;
-const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1] };
+// [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
+const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
+  padBaseIzq: [0, +1], padBaseDer: [0, -1], padHombroAdel: [1, +1], padHombroAtras: [1, -1],
+  padCodoArriba: [2, +1], padCodoAbajo: [2, -1] };
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
 function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
 function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
 const brLim = (i, v) => Math.min(BR[i].max, Math.max(BR[i].min, Math.round(v * 10) / 10));
 
-$("br-juntas").innerHTML = BR.slice(0, 3).map((j, i) => `<tr class="br-fila">
-  <td>${j.nombre}</td>
-  <td><button data-br="${i}" data-d="-${BR_PASO}">−</button><input type="range" id="br-r${i}" min="${j.min}" max="${j.max}" step="1">
-      <button data-br="${i}" data-d="${BR_PASO}">+</button></td>
-  <td class="grande" id="br-p${i}">—</td></tr>`).join("") +
-  `<tr><td>Pinza</td><td class="nota">${BR[3].min}–${BR[3].max}°</td><td class="grande" id="br-p3">—</td></tr>`;
 function brMostrar() {
-  brPedido.forEach((v, i) => { if (i < 3) $("br-r" + i).value = v; $("br-p" + i).textContent = v.toFixed(0) + "°"; });
+  $("br-angulos").innerHTML = brPedido.map((v, i) => `${BR[i].nombre} <b>${v.toFixed(0)}°</b>`).join(" · ");
 }
 function brMandar(angulos, motivo, silencioso) {
   const a = angulos.map((v, i) => brLim(i, v));
@@ -1465,14 +1479,6 @@ function brMandar(angulos, motivo, silencioso) {
   if (!silencioso) anotar(`Brazo${motivo ? " (" + motivo + ")" : ""}: [${a.map(v => v.toFixed(0)).join(", ")}]`);
   return true;
 }
-document.querySelectorAll("#br-juntas button").forEach(b => b.onclick = () => {
-  const i = +b.dataset.br, a = brPedido.slice(); a[i] += +b.dataset.d; brMandar(a, BR[i].nombre);
-});
-BR.slice(0, 3).forEach((j, i) => {
-  const r = $("br-r" + i);
-  r.oninput = () => { $("br-p" + i).textContent = r.value + "°"; };
-  r.onchange = () => { const a = brPedido.slice(); a[i] = +r.value; brMandar(a, j.nombre); };
-});
 $("br-abierta").value = brLeer("br-abierta", 90);
 $("br-cerrada").value = brLeer("br-cerrada", 50);
 $("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abierta").value));
@@ -1481,7 +1487,7 @@ $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abiert
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
 $("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
 // Reposo con cubo: base, hombro y codo a reposo, la pinza queda como esta (no suelta el cubo)
-$("br-reposo-cubo").onclick = () => brMandar([...BR_REPOSO.slice(0, 3), brPedido[3]], "reposo con cubo");
+const brReposoConCubo = () => brMandar([...BR_REPOSO.slice(0, 3), brPedido[3]], "reposo con cubo");
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
@@ -1539,6 +1545,61 @@ $("br-exportar").onclick = () => {
   if (texto) navigator.clipboard?.writeText(texto).then(() => anotar("Brazo: lista de posturas copiada"), () => prompt("Copiá la lista:", texto));
 };
 brDibujarPosturas(); brMostrar();
+
+// ===================== Pad numerico (brazo, garra y camara) =====================
+// Por e.code: anda igual con Bloq Num prendido o apagado. Las teclas de "mantener" se suman a
+// brApretadas / camApretadas (el mismo movimiento continuo que J L I K U O y E R); las otras
+// hacen una accion al apretar. Si algun sentido sale al reves, cambiar el signo en BR_TECLAS / CAM_TECLAS.
+const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (se dibuja apagada)
+  { code: "NumLock", n: "Bloq<br>Num" },
+  { code: "NumpadDivide", n: "/", f: "◀", t: "Cám. izq.", camara: "padCamIzq" },
+  { code: "NumpadMultiply", n: "*", f: "▶", t: "Cám. der.", camara: "padCamDer" },
+  { code: "NumpadSubtract", n: "−" },
+  { code: "Numpad7", n: "7", f: "⤴", t: "Hombro adel.", brazo: "padHombroAdel" },
+  { code: "Numpad8", n: "8", f: "↑", t: "Codo arriba", brazo: "padCodoArriba" },
+  { code: "Numpad9", n: "9", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
+  { code: "NumpadAdd", n: "+", clase: "alto" },
+  { code: "Numpad4", n: "4", f: "←", t: "Base izq.", brazo: "padBaseIzq" },
+  { code: "Numpad5", n: "5", f: "✊", t: "Pinza abre/cierra", accion: () => brAlternarPinza() },
+  { code: "Numpad6", n: "6", f: "→", t: "Base der.", brazo: "padBaseDer" },
+  { code: "Numpad1", n: "1", f: "✓", t: "Listo", clase: "listo", accion: () => responderGarra("listo") },
+  { code: "Numpad2", n: "2", f: "↓", t: "Codo abajo", brazo: "padCodoAbajo" },
+  { code: "Numpad3", n: "3", f: "✗", t: "No pude", clase: "nopude", accion: () => responderGarra("no_pude") },
+  { code: "NumpadEnter", n: "Enter", clase: "alto" },
+  { code: "Numpad0", n: "0", f: "⌂", t: "Reposo con cubo", clase: "ancho", accion: () => brReposoConCubo() },
+  { code: "NumpadDecimal", n: "." },
+];
+const PAD_POR_CODIGO = Object.fromEntries(PAD.map(p => [p.code, p]));
+const padUsable = p => p.brazo || p.camara || p.accion;
+$("br-pad").innerHTML = PAD.map(p => `<div class="pad-tecla ${p.clase || ""} ${padUsable(p) ? "" : "apagada"}" data-code="${p.code}"
+  ${p.t ? `title="${p.n} · ${p.t}"` : ""}><span class="pn">${p.n}</span>${p.f ? `<span class="pf">${p.f}</span>` : ""}${p.t ? `<span class="pt">${p.t}</span>` : ""}</div>`).join("");
+const padTecla = p => document.querySelector(`#br-pad [data-code="${p.code}"]`);
+function padApretar(p) {
+  padTecla(p).classList.add("on");
+  if (p.brazo) brApretadas.add(p.brazo);
+  else if (p.camara) camApretadas.add(p.camara);
+  else p.accion();
+}
+function padSoltar(p) {
+  padTecla(p).classList.remove("on");
+  if (p.brazo && brApretadas.delete(p.brazo) && !brApretadas.size) anotar(`Brazo (pad): [${brPedido.map(v => v.toFixed(0)).join(", ")}]`);
+  if (p.camara && camApretadas.delete(p.camara) && !camApretadas.size) anotar(`Cámara: ${camAngulo.toFixed(0)}°`);
+}
+document.addEventListener("keydown", e => {
+  const p = PAD_POR_CODIGO[e.code];
+  if (!p || !padUsable(p) || escribiendo(e)) return;
+  e.preventDefault();
+  if (!e.repeat) padApretar(p);
+});
+document.addEventListener("keyup", e => { const p = PAD_POR_CODIGO[e.code]; if (p && padUsable(p)) padSoltar(p); });
+window.addEventListener("blur", () => PAD.forEach(p => padUsable(p) && padSoltar(p)));
+// Con el mouse (o el dedo): mantener apretada la tecla dibujada = lo mismo que el teclado
+document.querySelectorAll("#br-pad .pad-tecla").forEach(el => {
+  const p = PAD_POR_CODIGO[el.dataset.code];
+  if (!padUsable(p)) return;
+  el.onpointerdown = ev => { ev.preventDefault(); el.setPointerCapture(ev.pointerId); padApretar(p); };
+  el.onpointerup = el.onpointercancel = () => padSoltar(p);
+});
 
 // ===================== Reloj =====================
 setInterval(pintarCabina, 100);
