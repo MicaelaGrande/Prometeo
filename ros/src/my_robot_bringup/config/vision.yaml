@@ -23,7 +23,7 @@
       # Mount of the camera relative to the output frame (meters / degrees)
       x: 0.09
       y: 0.0
-      height: 0.14  # above the floor, measured on the robot (lens)
+      height: 0.125  # above the floor, measured on the robot (lens). PRUEBA camara boca abajo (antes 0.14)
       pitch_deg: 0.0  # tilted down
       pan_center_deg: 90.0  # servo angle that looks straight ahead
       pan_sign: 1.0  # +1 if a higher servo angle turns the camera left
