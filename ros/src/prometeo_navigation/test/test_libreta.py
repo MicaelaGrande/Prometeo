@@ -360,7 +360,9 @@ def test_por_el_camino_confia_aunque_no_encaje_y_avisa():
     tres, _ = libreta.anotar('bifurcacion', -1.0, 1.0, math.pi / 2,
                              [AvisoLugar.IZQUIERDA, AvisoLugar.DERECHA])
     libreta.tomar_salida(math.pi / 2, Mover.Goal.VUELTA)
-    otro, es_nuevo = libreta.anotar('curva', 3.0, 1.0, -math.pi / 2, [AvisoLugar.DERECHA])
+    # 11/12: anduvo lo del tramo (1,34 m de 1,0 + 0,5), pero la posicion quedo corrida 1,26 m
+    # (antes la llevaba a 3 m: andar 4 m en un tramo de 1 ahora es pasarse, ver abajo)
+    otro, es_nuevo = libreta.anotar('curva', -0.4, 2.2, -math.pi / 2, [AvisoLugar.DERECHA])
     assert otro is dos and not es_nuevo
     assert not libreta.reconocido_sin_dudas                  # no ancla la posicion
     este = [s for s in tres.salidas if s.direccion == ESTE][0]
@@ -637,3 +639,18 @@ def test_tramo_corto_no_se_sabe_y_llega():
     libreta.tomar_salida(0.0, Mover.Goal.VUELTA)                                    # al sur
     hoja, _ = libreta.anotar('curva', 0.33 - 0.11, 2.99, math.pi, [AvisoLugar.IZQUIERDA])
     assert hoja is once
+
+
+def test_si_se_paso_mucho_del_tramo_y_no_encaja_no_confia_en_el_camino():
+    # 11/12 19:40: el detector junto el lugar con la curva siguiente y aviso mucho despues.
+    # Una curva a ~1,2 m pasado el 6 (tramo de 1,08 m), con otra forma: no es el 6
+    libreta, seis, siete = _seis_siete_ocho()
+    hoja, nuevo = libreta.anotar('curva', 3.39, 2.11, math.pi / 2, [AvisoLugar.IZQUIERDA])
+    assert hoja is not seis
+    assert 'me pase' in libreta.aviso
+
+
+def test_si_se_paso_poco_sigue_confiando_en_el_camino():
+    libreta, seis, siete = _seis_siete_ocho()
+    hoja, nuevo = libreta.anotar('curva', 3.39, 1.21, math.pi / 2, [AvisoLugar.IZQUIERDA])
+    assert hoja is seis and not nuevo
