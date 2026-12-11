@@ -41,7 +41,7 @@ def test_vuelve_por_los_lugares_que_paso():
     assert camino_a_la_largada(libreta, c) == [(2, 'este'), (1, 'sur')]
 
 
-def test_elige_el_camino_mas_rapido_y_no_el_de_menos_lugares():
+def _cuadrado_con_un_tramo_lento():
     # Desde A hay dos caminos a D: directo pero lento (20 s), o por B y C (3 + 3 + 3 s).
     #        B ─── C
     #        │     │
@@ -61,9 +61,26 @@ def test_elige_el_camino_mas_rapido_y_no_el_de_menos_lugares():
         'bifurcacion', 0.0, 0.05, SUR,
         [AvisoLugar.ADELANTE, AvisoLugar.IZQUIERDA], ahora_s=29.0)       # A otra vez
     assert not es_nuevo and otra_vez is a
+    return libreta, d
+
+
+def test_elige_el_camino_mas_rapido_y_no_el_de_menos_lugares():
+    libreta, d = _cuadrado_con_un_tramo_lento()
+    for hoja in libreta.todas_las_hojas():
+        for camino in hoja.salidas:
+            camino.metros = None             # sin metros: decide por el tiempo, como antes
     pasos = camino_a_la_largada(libreta, d)
     # D -> C -> B -> A -> largada: 3 + 3 + 3 = 9 s, mejor que D -> A directo (20 s)
     assert [n for n, _ in pasos] == [2, 3, 4, 1]
+    assert pasos[-1] == (1, 'sur')
+
+
+def test_con_metros_una_pausa_no_alarga_el_tramo():
+    # El mismo cuadrado: A -> D tardo 20 s (por ejemplo, la ESP32 se corto), pero
+    # mide 2 m. Por B y C son 1 + 2 + 1 = 4 m. Con los metros elige el directo.
+    libreta, d = _cuadrado_con_un_tramo_lento()
+    pasos = camino_a_la_largada(libreta, d)
+    assert [n for n, _ in pasos] == [2, 1]
     assert pasos[-1] == (1, 'sur')
 
 
