@@ -80,8 +80,8 @@ static esp_err_t camera_iniciar(void)
     }
 
     // Mantener la orientacion ya validada
-    int resultado_vflip = sensor->set_vflip(sensor, 1);
-    int resultado_hmirror = sensor->set_hmirror(sensor, 0);
+    int resultado_vflip = sensor->set_vflip(sensor, 0);  // PRUEBA camara boca abajo (antes 1)
+    int resultado_hmirror = sensor->set_hmirror(sensor, 1);  // PRUEBA camara boca abajo (antes 0)
 
     if (resultado_vflip != 0 || resultado_hmirror != 0) {
         ESP_LOGW(TAG, "No se pudo aplicar completamente la orientacion");
