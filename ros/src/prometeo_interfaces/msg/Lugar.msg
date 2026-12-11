@@ -26,6 +26,3 @@ string[] salidas       # IZQUIERDA, ADELANTE o DERECHA, sin contar por donde vin
 # retrocede hasta el medio, donde el frente mide (frente_inicial + frente_final) / 2.
 float64 frente_inicial   # F0: cuando se abrio el costado
 float64 frente_final     # F1: cuando se volvio a cerrar (solo en una puerta)
-# 11/12: el ancho de la puerta medido con las ruedas (cm). -1 o 0 = no hay.
-# Si F0 - F1 no coincide con esto, el frente vio otra cosa: /mover no lo usa.
-float64 ancho_puerta
