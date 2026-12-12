@@ -2,6 +2,7 @@
   "_nota": "Configuracion del brazo para todos los paneles (11/12). Para cambiarla para todos: editar este archivo, subirlo a git y en la Jetson git pull + build. Angulos [base, hombro, codo, pinza] en grados. El boton 'Copiar configuracion' del panel copia los valores actuales en este formato.",
   "reposo": [100, 30, 10, 90],
   "reposo_con_cubo": [100, 18, 4, 40],
+  "pre_agarre": [112, 69, 4, 40],
   "agarre": [100, 92, 35, 90],
   "pinza_abierta": 90,
   "pinza_cerrada": 40,
