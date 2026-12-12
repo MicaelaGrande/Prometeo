@@ -700,6 +700,9 @@ function mostrarPedidoGarra(texto) {
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
   if (nuevo && p.accion === "soltar" && p.lado) brBaseALaBandeja(p.lado);
+  // 12/12 (Micaela): el robot ya se acerco y quedo de frente al cubo: agarra solo (un toque
+  // de Agarrar). El Listo / No pude lo siguen apretando ustedes
+  if (nuevo && p.accion === "agarrar") { anotar("Garra: el robot llego al cubo, agarro solo"); brAgarrarTodo(); }
   garraEtiquetas();
 }
 // Los botones Listo / No pude (y las teclas 9 / 3 del pad) dicen en que etapa esta

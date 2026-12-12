@@ -306,6 +306,15 @@ class Acercar:
     def _midiendo(self, frente, avanzado_cm, ahora):
         if ahora - self._desde < ESPERA_ANTES_DE_MEDIR_S:
             return 0.0, 0.0
+        if self._frente_al_frenar is not None:
+            # 12/12 (Micaela): solo las ruedas. Punto de partida: el ultrasonido al mandar
+            # frenar (lejos, mide bien); despues se resta lo que rodo. No se vuelve a medir de
+            # cerca (02:10: ruedas 7,2 acerto, ultrasonido quieto 9,8 no)
+            ruedas = self._frente_al_frenar - (avanzado_cm - self._avanzado_al_frenar)
+            return self._avanzar_hasta_el_final(ruedas, 'ruedas: frente %.1f al frenar - %.1f rodado'
+                                                % (self._frente_al_frenar,
+                                                   avanzado_cm - self._avanzado_al_frenar),
+                                                avanzado_cm, ahora)
         if frente is not None and not math.isinf(frente):
             self._medidas.append(frente)
         if len(self._medidas) < LECTURAS_MEDIR:
@@ -327,11 +336,13 @@ class Acercar:
                                % sensor)
             self.etapa = TERMINADO
             return 0.0, 0.0
-        medido = min(cuentas)
+        return self._avanzar_hasta_el_final(min(cuentas), 'ultrasonido quieto %.1f' % sensor,
+                                            avanzado_cm, ahora)
+
+    def _avanzar_hasta_el_final(self, medido, como, avanzado_cm, ahora):
         avanzar = min(medido - self.p.distancia_final_cubo_cm, AVANCE_FINAL_MAX_CM)
-        self.avisos.append('cubo a %.1f cm (ultrasonido %.1f, ruedas %s): avanzo %.1f cm despacio'
-                           % (medido, sensor, '-' if ruedas is None else '%.1f' % ruedas,
-                              max(avanzar, 0.0)))
+        self.avisos.append('cubo a %.1f cm (%s): avanzo %.1f cm despacio'
+                           % (medido, como, max(avanzar, 0.0)))
         if avanzar < 0.3:
             self.etapa = TERMINADO
             return 0.0, 0.0
