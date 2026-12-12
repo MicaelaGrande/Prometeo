@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarre" title="Baja a agarrar: primero el hombro con el codo arriba, despues el codo (no choca la camara). Tecla Enter del pad">Bajar al cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1512,7 +1512,8 @@ const BR = [
   { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
 ];
 let BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
-let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
+let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];
+let BR_AGARRE = [100, 92, 35, 90];   // 11/12 22:20: donde agarraron el cubo sin chocar la camara (pinza abierta)   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
@@ -1570,6 +1571,19 @@ function brIrSubiendoCodo(destino, motivo) {
   setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
 }
 $("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
+// 11/12: a la postura de agarre en dos pasos, como lo hicieron a mano (22:20): primero el
+// hombro adelante con el codo arriba (pasa por arriba de la camara) y despues baja el codo.
+function brIrBajando(destino, motivo) {
+  const id = ++brSecuencia, primero = destino.slice();
+  primero[2] = Math.min(brPedido[2], destino[2]);   // el codo se queda arriba
+  const espera = Math.max(Math.abs(brPedido[1] - destino[1]), Math.abs(brPedido[0] - destino[0]))
+    / BR_GRADOS_POR_S * 1000 + 300;
+  if (primero[2] === destino[2]) return brMandar(destino, motivo, false, true);
+  brMandar(primero, motivo + ": primero el hombro, con el codo arriba", false, true);
+  setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
+}
+const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").value; brIrBajando(d, "bajar al cubo"); };
+$("br-agarre").onclick = brAgarre;
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
 const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
@@ -1635,7 +1649,7 @@ $("br-guardar").onclick = () => {
   anotar(`Brazo: postura "${n}" guardada [${brPosturas[n].join(", ")}]`);
 };
 function brConfigActual() {
-  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO,
+  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO, agarre: BR_AGARRE,
     pinza_abierta: +$("br-abierta").value, pinza_cerrada: +$("br-cerrada").value,
     velocidad: +$("br-vel").value, codo_por_hombro: +$("br-combo").value, posturas: brPosturas };
 }
@@ -1650,6 +1664,7 @@ function brCargarConfig() {
     const ang = v => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite);
     if (ang(c.reposo)) BR_REPOSO = c.reposo;
     if (ang(c.reposo_con_cubo)) BR_REPOSO_CON_CUBO = c.reposo_con_cubo;
+    if (ang(c.agarre)) BR_AGARRE = c.agarre;
     if (Number.isFinite(c.pinza_abierta)) $("br-abierta").value = c.pinza_abierta;
     if (Number.isFinite(c.pinza_cerrada)) $("br-cerrada").value = c.pinza_cerrada;
     if (Number.isFinite(c.velocidad)) { $("br-vel").value = c.velocidad; brVelMostrar(); }
@@ -1680,7 +1695,7 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "Numpad1", n: "1", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
   { code: "Numpad2", n: "2", f: "↓", t: "Codo abajo", brazo: "padCodoAbajo" },
   { code: "Numpad3", n: "3", f: "✗", t: "No pude", clase: "nopude", accion: () => responderGarra("no_pude") },
-  { code: "NumpadEnter", n: "Enter", clase: "alto" },
+  { code: "NumpadEnter", n: "Enter", f: "⤓", t: "Bajar al cubo", clase: "alto", accion: () => brAgarre() },
   { code: "Numpad0", n: "0", f: "⌂", t: "Reposo con cubo", clase: "ancho", accion: () => brReposoConCubo() },
   { code: "NumpadDecimal", n: "." },
 ];
