@@ -85,6 +85,19 @@ class Entrada:
     desconectada: bool = False  # no llega nada de la ESP32 (conexion.py): pausa la maniobra
 
 
+# 11/12: si F0 - F1 (lo que cambio el frente mientras pasaba la puerta) difiere del ancho
+# medido con las ruedas en mas que esto, el frente vio otra cosa y no se usa (cm)
+DIFERENCIA_FRENTE_RUEDAS_CM = 15.0
+
+
+def frente_no_coincide(lugar):
+    """True si F0/F1 y el ancho de la puerta medido con las ruedas no coinciden."""
+    ancho = getattr(lugar, 'ancho_puerta', -1.0)
+    if ancho <= 0 or lugar.frente_inicial < 0 or lugar.frente_final < 0:
+        return False
+    return abs((lugar.frente_inicial - lugar.frente_final) - ancho) > DIFERENCIA_FRENTE_RUEDAS_CM
+
+
 class Conductor:
 
     def __init__(self, geo, giro, acomodo, avance, acercar, garra,
@@ -510,12 +523,21 @@ class Conductor:
         else:
             objetivo = objetivo_puerta(self.lugar.frente_inicial, self.lugar.frente_final,
                                        self.geo)
+            ancho_ruedas = getattr(self.lugar, 'ancho_puerta', -1.0)
+            if objetivo is not None and frente_no_coincide(self.lugar):
+                # 11/12 (el 9, dos veces): el frente vio la esquina de la isla y doblo 40 cm
+                # pasado. Si F0 - F1 no da el ancho que midieron las ruedas, no usa el frente
+                self._pasar_avisos([
+                    'el frente no coincide con las ruedas (F0-F1 %.0f, puerta %.0f cm): busco '
+                    'el medio con el costado' % (self.lugar.frente_inicial
+                                                 - self.lugar.frente_final, ancho_ruedas)])
+                objetivo = None
             if objetivo is not None:
                 kw['objetivo_frente'] = objetivo
             else:
                 kw['lado_puerta'] = (PUERTA_IZQUIERDA if salida == Lugar.IZQUIERDA
                                      else PUERTA_DERECHA)
-                kw['ancho'] = self.ancho.valor
+                kw['ancho'] = ancho_ruedas if ancho_ruedas > 0 else self.ancho.valor
         self._acomodar(salida, **kw)
 
     def _acomodar(self, salida, **kw):
