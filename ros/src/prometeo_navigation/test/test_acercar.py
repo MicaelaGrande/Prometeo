@@ -353,3 +353,15 @@ def test_el_retroceso_del_giro_se_mide_desde_el_punto_mas_adelantado():
     a._avanzado_antes_del_giro = max(a._avanzado_antes_del_giro, 15.0)
     a._empezar_arrimado_final(13.0, 0.0)
     assert a.etapa == ARRIMANDO_FINAL and abs(a._arrimar_hasta - 15.0) < 1e-6
+
+
+def test_frena_a_8_mide_quieto_y_deja_el_cubo_a_1_cm():
+    # 12/12: frena con el frente a 8, se pone de frente, mide quieto y avanza (medida - 1)
+    from prometeo_navigation.acercar import MIDIENDO, QUIETO_ANTES
+    mundo = Mundo([(60.0, 3.0, 'red')])
+    a = acercar(giro_garra_grados=0.0, frente_medir_cubo_cm=8.0, distancia_final_cubo_cm=1.0)
+    etapas = correr(a, mundo)
+    assert QUIETO_ANTES in etapas and MIDIENDO in etapas
+    assert a.etapa == TERMINADO
+    assert abs(mundo.frente() - 1.0) <= 1.0
+    assert any('quieto mido' in t for t in a.avisos)

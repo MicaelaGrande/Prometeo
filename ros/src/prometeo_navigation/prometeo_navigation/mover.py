@@ -109,6 +109,7 @@ DECIMALES = (
     'giro_busqueda_grados', 'retroceso_busqueda_cm', 'velocidad_retroceso',
     'radio_cilindro_cm', 'margen_cilindro_cm', 'tolerancia_testigo_cm', 'giro_garra_grados',
     'frente_parar_cubo_cm', 'sin_ver_cerca_s', 'arrimar_cm', 'arrimar_final_cm', 'hasta_el_frente_max_cm', 'giro_max_cerca_acercarse',
+    'frente_medir_cubo_cm', 'distancia_final_cubo_cm',
     'velocidad_vuelta',
     # partida.yaml: acercarse a la bandeja (11/12, bandeja.py)
     'bandeja_velocidad', 'bandeja_velocidad_cerca', 'bandeja_cerca_cm', 'bandeja_confianza',
@@ -242,7 +243,8 @@ class NodoMover(Node):
             v['retroceso_busqueda_cm'], v['velocidad_retroceso'], v['costado_minimo_cm'],
             v['max_busquedas'], v['radio_cilindro_cm'], v['margen_cilindro_cm'],
             v['tolerancia_testigo_cm'], v['giro_garra_grados'], v['frente_parar_cubo_cm'],
-            v['sin_ver_cerca_s'], v['arrimar_cm'], v['giro_max_cerca_acercarse'], v['hasta_el_frente_max_cm'],
+            v['sin_ver_cerca_s'], v['arrimar_cm'], v['frente_medir_cubo_cm'], v['distancia_final_cubo_cm'],
+            v['giro_max_cerca_acercarse'], v['hasta_el_frente_max_cm'],
             v['arrimar_final_cm'])
         bandeja = ParametrosBandeja(
             v['bandeja_velocidad'], v['bandeja_velocidad_cerca'], v['bandeja_cerca_cm'],
