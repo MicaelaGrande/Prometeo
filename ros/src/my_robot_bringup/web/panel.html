@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarre" title="Baja a agarrar: primero el hombro con el codo arriba, despues el codo (no choca la camara). Tecla Enter del pad">Bajar al cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarre" title="Pre agarrar [100, 92, 35], pinza abierta: primero el hombro con el codo arriba, despues el codo (no choca la camara). Tecla Enter del pad">Pre agarrar</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1582,7 +1582,7 @@ function brIrBajando(destino, motivo) {
   brMandar(primero, motivo + ": primero el hombro, con el codo arriba", false, true);
   setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
 }
-const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").value; brIrBajando(d, "bajar al cubo"); };
+const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").value; brIrBajando(d, "pre agarrar"); };
 $("br-agarre").onclick = brAgarre;
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
@@ -1695,7 +1695,7 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "Numpad1", n: "1", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
   { code: "Numpad2", n: "2", f: "↓", t: "Codo abajo", brazo: "padCodoAbajo" },
   { code: "Numpad3", n: "3", f: "✗", t: "No pude", clase: "nopude", accion: () => responderGarra("no_pude") },
-  { code: "NumpadEnter", n: "Enter", f: "⤓", t: "Bajar al cubo", clase: "alto", accion: () => brAgarre() },
+  { code: "NumpadEnter", n: "Enter", f: "⤓", t: "Pre agarrar", clase: "alto", accion: () => brAgarre() },
   { code: "Numpad0", n: "0", f: "⌂", t: "Reposo con cubo", clase: "ancho", accion: () => brReposoConCubo() },
   { code: "NumpadDecimal", n: "." },
 ];
