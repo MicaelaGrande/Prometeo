@@ -304,17 +304,12 @@ class Acercar:
         return 0.0, 0.0
 
     def _midiendo(self, frente, avanzado_cm, ahora):
+        # 12/12 (Micaela): dos cuentas y la MAS CHICA: nunca avanza si algo dice que esta cerca.
+        #  - ruedas: lo que marcaba el frente al frenar menos lo que siguio rodando (02:10 acerto)
+        #  - ultrasonido quieto, ya de frente al cubo (02:25: antes de girar veia otra cosa,
+        #    11,5; de frente marco 2,3 y estaba pegado). Si marca poco, no avanza
         if ahora - self._desde < ESPERA_ANTES_DE_MEDIR_S:
             return 0.0, 0.0
-        if self._frente_al_frenar is not None:
-            # 12/12 (Micaela): solo las ruedas. Punto de partida: el ultrasonido al mandar
-            # frenar (lejos, mide bien); despues se resta lo que rodo. No se vuelve a medir de
-            # cerca (02:10: ruedas 7,2 acerto, ultrasonido quieto 9,8 no)
-            ruedas = self._frente_al_frenar - (avanzado_cm - self._avanzado_al_frenar)
-            return self._avanzar_hasta_el_final(ruedas, 'ruedas: frente %.1f al frenar - %.1f rodado'
-                                                % (self._frente_al_frenar,
-                                                   avanzado_cm - self._avanzado_al_frenar),
-                                                avanzado_cm, ahora)
         if frente is not None and not math.isinf(frente):
             self._medidas.append(frente)
         if len(self._medidas) < LECTURAS_MEDIR:
@@ -323,21 +318,12 @@ class Acercar:
                 self.etapa = TERMINADO
             return 0.0, 0.0
         sensor = mediana(self._medidas)
-        # Dos cuentas y la mas chica (nunca cree que esta mas lejos de lo que esta):
-        # el ultrasonido quieto (solo si marca 5 cm o mas) y, con las ruedas, lo que marcaba
-        # el frente al frenar menos lo que siguio rodando
         ruedas = None
         if self._frente_al_frenar is not None:
             ruedas = self._frente_al_frenar - (avanzado_cm - self._avanzado_al_frenar)
-        cuentas = [c for c in (sensor if sensor >= FRENTE_CONFIABLE_MIN_CM else None, ruedas)
-                   if c is not None]
-        if not cuentas:
-            self.avisos.append('el frente marca %.1f (no confiable) y no se cuanto rode: me quedo aca'
-                               % sensor)
-            self.etapa = TERMINADO
-            return 0.0, 0.0
-        return self._avanzar_hasta_el_final(min(cuentas), 'ultrasonido quieto %.1f' % sensor,
-                                            avanzado_cm, ahora)
+        medido = sensor if ruedas is None else min(sensor, ruedas)
+        como = 'ultrasonido %.1f, ruedas %s' % (sensor, '-' if ruedas is None else '%.1f' % ruedas)
+        return self._avanzar_hasta_el_final(medido, como, avanzado_cm, ahora)
 
     def _avanzar_hasta_el_final(self, medido, como, avanzado_cm, ahora):
         avanzar = min(medido - self.p.distancia_final_cubo_cm, AVANCE_FINAL_MAX_CM)

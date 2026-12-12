@@ -379,3 +379,16 @@ def test_usa_la_cuenta_mas_chica_entre_ultrasonido_y_ruedas():
         a._midiendo(4.3, 106.4, 1.4 + 0.05 * k)
     assert a.etapa == ARRIMANDO_FINAL
     assert abs(a._arrimar_hasta - (106.4 + 0.4)) < 0.01
+
+
+def test_si_el_ultrasonido_lo_ve_cerca_no_avanza():
+    # 12/12 02:25: ruedas decian 8,5 (el punto de partida no era el cubo); de frente el
+    # ultrasonido marco 2,3: no avanza
+    from prometeo_navigation.acercar import ARRIMANDO_FINAL
+    a = acercar(giro_garra_grados=0.0, frente_medir_cubo_cm=12.0, distancia_final_cubo_cm=6.0)
+    a._ultimo_frente = 11.5
+    a._empezar_quieto(100.0, 0.0)
+    a._empezar_medir(1.0)
+    for k in range(10):
+        a._midiendo(2.3, 103.0, 1.4 + 0.05 * k)
+    assert a.etapa == TERMINADO
