@@ -202,7 +202,7 @@
     frente_medir_cubo_cm: 12.0       # 12/12 (8 -> 12: con 8 la inercia lo dejo a 4 y choco el rojo). Con el frente a esto (o si la camara lo pierde de cerca) frena, espera
                                      #  quieto, gira de frente, mide quieto y avanza (medida - distancia_final_cubo_cm)
                                      #  despacio con las ruedas. Reemplaza freno a 3 + arrimados. 0 = como antes
-    distancia_final_cubo_cm: 6.0     # 12/12 (1 -> 7 -> 6): cuenta de las ruedas (frente al frenar - lo rodado). Micaela: 1 cm mas cerca
+    distancia_final_cubo_cm: 5.0     # 12/12 (1 -> 7 -> 6 -> 5): la mas chica entre ruedas y ultrasonido quieto. Micaela: 1 cm mas cerca
     giro_max_cerca_acercarse: 0.15   # 12/12 (Micaela): en los ultimos frenar_desde_cm gira como mucho esto (rad/s), asi sigue
                                      #  avanzando como con el verde (girando a 0.3-0.4 se trababa). 0 = como antes
     hasta_el_frente_max_cm: 8.0      # 12/12 (4 -> 8: al verde le faltaron 5): si la camara pierde el cubo de cerca, sigue despacio hasta el freno del
