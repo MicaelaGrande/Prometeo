@@ -343,3 +343,13 @@ def test_perdido_de_cerca_no_pasa_del_tope():
     correr(a, mundo)
     assert any('llegue al tope' in t for t in a.avisos)
     assert a.etapa == TERMINADO
+
+
+def test_el_retroceso_del_giro_se_mide_desde_el_punto_mas_adelantado():
+    # 12/12 rojo: empezo el giro en 10, la inercia lo llevo a 15 y retrocedio a 13: devuelve 2
+    from prometeo_navigation.acercar import ARRIMANDO_FINAL
+    a = acercar(giro_garra_grados=0.0, arrimar_final_cm=3.0)
+    a._avanzado_antes_del_giro = 10.0
+    a._avanzado_antes_del_giro = max(a._avanzado_antes_del_giro, 15.0)
+    a._empezar_arrimado_final(13.0, 0.0)
+    assert a.etapa == ARRIMANDO_FINAL and abs(a._arrimar_hasta - 15.0) < 1e-6

@@ -39,6 +39,7 @@ ARRIMANDO_FINAL = 'arrimando_final'  # 12/12: ya de frente al cubo, arrimar_fina
 HASTA_EL_FRENTE = 'hasta_el_frente'  # 12/12: perdio el cubo de cerca: despacio hasta el freno del frente
 ARRIMANDO = 'arrimando'             # 11/12: despues del freno del frente, arrimar_cm mas
 TIEMPO_MAX_ARRIMAR_S = 3.0
+GIRO_DE_FRENTE_MAX_GRADOS = 15.0   # 12/12: el giro para quedar de frente al cubo, como mucho
 SERVO_MAX_GRADOS = 40.0             # 11/12: el servo apunta al cubo hasta +-esto
 BUSCANDO = 'buscando'
 TERMINADO = 'terminado'
@@ -321,6 +322,9 @@ class Acercar:
             # DE FRENTE al cubo (el servo lo seguia, pero el chasis quedaba torcido)
             cubo = self.cubo_ahora(angulo, avanzado_cm)
             giro = math.atan2(cubo[1], cubo[0]) if cubo is not None else 0.0
+            # 12/12: de cerca la camara mide mal (verde: pidio 37 y dejo la garra de costado)
+            tope = math.radians(GIRO_DE_FRENTE_MAX_GRADOS)
+            giro = max(-tope, min(tope, giro))
             if abs(giro) < math.radians(TOLERANCIA_GIRO_GARRA_GRADOS):
                 self.alineaciones += 1
                 self.servo_camara = SERVO_DERECHO
@@ -337,7 +341,7 @@ class Acercar:
                 giro = -giro
         self.alineaciones += 1
         self._angulo_al_frenar = angulo
-        self._avanzado_antes_del_giro = avanzado_cm
+        self._avanzado_antes_del_giro = avanzado_cm   # despues: el punto mas adelantado del giro
         # Con la tolerancia comun (5 grados) un giro de 7 frenaria a los 2: este es chico
         # y tiene que ser justo
         pg = replace(self.pg, tolerancia=math.radians(TOLERANCIA_GIRO_GARRA_GRADOS),
@@ -348,6 +352,9 @@ class Acercar:
         return 0.0, 0.0
 
     def _alineando(self, angulo, avanzado_cm, ahora):
+        # 12/12: rojo: al empezar a girar siguio 5 cm de inercia y despues retrocedio 2; contra
+        # el comienzo daba "avanzo". Se compara contra el punto mas adelantado
+        self._avanzado_antes_del_giro = max(self._avanzado_antes_del_giro, avanzado_cm)
         # La camara gira lo mismo que el chasis, para el otro lado: sigue viendo el cubo
         girado = math.degrees(normalizar_angulo(angulo - self._angulo_al_frenar))
         if getattr(self, '_de_frente', None) is not None:

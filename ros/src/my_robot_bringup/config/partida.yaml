@@ -201,7 +201,7 @@
     arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
     giro_max_cerca_acercarse: 0.15   # 12/12 (Micaela): en los ultimos frenar_desde_cm gira como mucho esto (rad/s), asi sigue
                                      #  avanzando como con el verde (girando a 0.3-0.4 se trababa). 0 = como antes
-    hasta_el_frente_max_cm: 4.0      # 12/12 (Micaela): si la camara pierde el cubo de cerca, sigue despacio hasta el freno del
+    hasta_el_frente_max_cm: 8.0      # 12/12 (4 -> 8: al verde le faltaron 5): si la camara pierde el cubo de cerca, sigue despacio hasta el freno del
                                      #  frente (como el verde); tope de seguridad, contado con las ruedas (0 = frena ahi)
     arrimar_final_cm: 3.0            # 12/12 (Micaela): de frente al cubo avanza (despacio) lo que el giro lo corrio para atras; esto es solo el tope (0 = nunca)
     frente_parar_cubo_cm: 3.0        # 11/12 23:00 (5 -> 3). 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
