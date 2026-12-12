@@ -290,3 +290,11 @@ def test_despues_del_freno_del_frente_se_arrima_3_cm_despacio():
         cm += avance * DT * 100
     assert 3.0 <= cm <= 3.5
 
+
+def test_el_servo_apunta_a_donde_esta_el_cubo():
+    a = acercar()
+    a._cubo = (60.0 * math.cos(G(20)), 60.0 * math.sin(G(20)), 0.0, 0.0)
+    a._posiciones.append(a._cubo)
+    a.paso(0.0, [], INF, INF, INF, 0.0, 0.1)
+    assert abs(a.servo_camara - 110.0) <= 1.0
+

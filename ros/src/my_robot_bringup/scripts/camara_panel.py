@@ -99,6 +99,7 @@ class CamaraPanel(Node):
                 codigo, _ = self.mover_servo(angulo)
                 if codigo == 200:
                     self.servo_enviado = angulo
+                    self.get_logger().info(f'Servo de la camara a {angulo} grados')
 
     def mover_servo(self, angulo):
         """Manda el angulo (0-180) al servo de la ESP32-CAM. Devuelve (codigo http, dict)."""

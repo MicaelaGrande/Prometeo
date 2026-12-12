@@ -21,6 +21,14 @@ Cada archivo es una lista de pedidos. Cada pedido tiene:
 - `ultrasonidos_izq_der_frente_cm`: los tres ultrasonidos al empezar el pedido
 - `cubo_antes`: la última vez que la cámara vio el cubo de ese color antes del pedido. `x` adelante, `y` a la izquierda, `z` altura, en metros, **desde el centro del robot** (marco `base_footprint`), con la confianza y cuántos segundos antes
 - `cubo_durante`: la detección más confiable del cubo mientras se movía la garra (de cerca la cámara a veces no lo ve)
+- `accion`: `agarrar` (agarrar el cubo) o `soltar` (depositarlo en la bandeja, en la parte `lado`).
+- `resultado`: cómo terminó: `listo`, `no_pude` (lo apretaron en el panel) o `sin respuesta`; `respondido_a_las`: a qué hora se apretó (11/12).
+- `brazo_real`: dónde estaban DE VERDAD los servos (`/prometeo/servos/estado`), con `t_s`, cada vez que cambian. Los servos van a ~45°/s, así que no coinciden con lo que se mandó (11/12).
+- `cubo_despues`: la primera detección del cubo de ese color en los 3 s después de terminar (para saber si lo agarró: si sigue en el soporte).
+- `servo_camara` / `camara_derecha` en cada detección: ángulo del servo de la cámara (`/prometeo/camara/cmd`, 90 = derecha). Si se giró desde la página de la ESP32-CAM la visión no se entera y la `y` sale corrida; `null` = no se mandó nunca (derecha).
+- `robot_se_movio`: `true` si hubo `cmd_vel` distinto de cero durante el pedido (ese agarre no sirve de ejemplo).
+- `cubo_visto`: en cuántas imágenes de la visión se vio el cubo del color pedido durante el pedido (ej. "12 de 40 imagenes"). `cubo_durante` es la más segura, solo de ese color.
+- La grabación completa (`grabacion_HHMMSS.txt`) no se borra: el json es un resumen.
 - `movimientos`: cada orden que mandó el panel al brazo: `t_s` (segundos desde el inicio del pedido) y los cuatro ángulos `[base, hombro, codo, pinza]` en grados, tal como van por `/prometeo/brazo/cmd` (Float32MultiArray). Reposo: `[100, 30, 20, 90]`; pinza 90 = abierta
 - `nota`: por ejemplo "se cortó sin respuesta"
 

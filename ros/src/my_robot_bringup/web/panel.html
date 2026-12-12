@@ -337,8 +337,11 @@
         <div class="fila"><span class="nota">Velocidad</span><input type="range" id="br-vel" min="5" max="45" step="1" style="width:110px"><b id="br-vel-v" class="nota"></b></div>
         <div class="fila" style="margin-top:4px"><span class="nota">Pinza abierta</span><input type="number" id="br-abierta">
           <span class="nota">cerrada</span><input type="number" id="br-cerrada"></div>
+        <div class="fila" style="margin-top:4px" title="+ Estirar / − Recoger: el codo se mueve esta cantidad de grados por cada grado del hombro">
+          <span class="nota">Estirar/Recoger: codo por cada grado de hombro</span>
+          <input type="number" id="br-combo" step="0.1" min="0" max="5" style="width:60px"></div>
         <div class="fila" style="margin-top:6px"><input type="text" id="br-nombre" placeholder="nombre"><button id="br-guardar">Guardar postura</button>
-          <button id="br-exportar" class="boton-chico">Copiar lista</button></div>
+          <button id="br-exportar" class="boton-chico" title="Copia la configuración del brazo para pegarla en web/brazo.json (vale para todos)">Copiar configuración</button></div>
         <table id="br-posturas" style="margin-top:4px"></table>
       </details>
     </div>
@@ -727,7 +730,7 @@ function responderGarra(resultado) {
   //  - al depositar: reposo CON cubo (todavia lo tiene: no lo suelta afuera de la bandeja)
   if (resultado === "no_pude") {
     if (pedidoGarra.accion === "soltar") brReposoConCubo();
-    else brMandar(BR_REPOSO, "reposo (no pude agarrar)");
+    else brIrSubiendoCodo(BR_REPOSO, "reposo (no pude agarrar)");
   }
 }
 $("garra-listo").onclick = () => responderGarra("listo");
@@ -1508,22 +1511,40 @@ const BR = [
   { nombre: "Base", min: 40, max: 140 }, { nombre: "Hombro", min: 0, max: 150 },
   { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
 ];
-const BR_REPOSO = [100, 30, 20, 90];   // reposo elevado probado; pinza 90 = abierta
-const BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
+let BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
+let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
   padBaseIzq: [0, +1], padBaseDer: [0, -1], padHombroAdel: [1, +1], padHombroAtras: [1, -1],
   padCodoArriba: [2, -1], padCodoAbajo: [2, +1] };
+// Teclas que mueven DOS servos a la vez (11/12): [articulacion, signo, usa la proporcion]
+// Estirar = hombro adelante + codo abajo; Recoger = hombro atras + codo arriba.
+const BR_COMBOS = {
+  padEstirar: [[1, +1, false], [2, +1, true]],
+  padRecoger: [[1, -1, false], [2, -1, true]],
+};
+// Suma a "a" un paso de la tecla combinada k (hombro "grados", codo grados x proporcion).
+// Si alguno de los dos se pasaria de su limite, no suma nada.
+function brComboSumar(a, k, grados) {
+  const combo = BR_COMBOS[k], proporcion = +$("br-combo").value || 0, prueba = a.slice();
+  for (const [i, signo, usaProporcion] of combo) prueba[i] += signo * grados * (usaProporcion ? proporcion : 1);
+  if (combo.every(([i]) => brLim(i, prueba[i]) === Math.round(prueba[i] * 10) / 10)) a.splice(0, 4, ...prueba);
+}
+let brSecuencia = 0;   // 11/12: para cancelar el segundo paso de un reposo
 let brPedido = BR_REPOSO.slice();   // no hay telemetria de los servos: es lo ultimo pedido
-function brLeer(clave, def) { try { const v = JSON.parse(localStorage.getItem(clave)); return v ?? def; } catch (e) { return def; } }
-function brEscribir(clave, v) { try { localStorage.setItem(clave, JSON.stringify(v)); } catch (e) {} }
+// 11/12: la configuracion del brazo NO se guarda en cada navegador: viene de web/brazo.json
+// (la misma para todos; ver brCargarConfig mas abajo). Lo que se cambie en el panel dura
+// mientras la pagina este abierta; para que quede, "Copiar configuracion" y pegarlo en el archivo.
+function brLeer(clave, def) { return def; }
+function brEscribir(clave, v) {}
 const brLim = (i, v) => Math.min(BR[i].max, Math.max(BR[i].min, Math.round(v * 10) / 10));
 
 function brMostrar() {
   $("br-angulos").innerHTML = brPedido.map((v, i) => `${BR[i].nombre} <b>${v.toFixed(0)}°</b>`).join(" · ");
 }
-function brMandar(angulos, motivo, silencioso) {
+function brMandar(angulos, motivo, silencioso, deSecuencia) {
+  if (!deSecuencia) brSecuencia++;   // otra orden cancela el segundo paso de un reposo
   const a = angulos.map((v, i) => brLim(i, v));
   if (!publicar(T.brazo, { layout: { dim: [], data_offset: 0 }, data: a })) { if (!silencioso) anotar("Brazo: sin conexión"); return false; }
   brPedido = a; brMostrar();
@@ -1536,10 +1557,22 @@ $("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abiert
 $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrada").value));
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
-$("br-reposo").onclick = () => brMandar(BR_REPOSO, "reposo");
+// 11/12: a reposo en dos pasos para no chocar la camara: primero sube el codo (sin mover el
+// hombro) y, cuando llego, lleva el hombro para atras. Si mientras tanto se manda otra orden,
+// el segundo paso no se manda.
+const BR_GRADOS_POR_S = 45;   // lo que se mueve el servo (firmware)
+function brIrSubiendoCodo(destino, motivo) {
+  const id = ++brSecuencia, primero = brPedido.slice();
+  primero[2] = Math.min(brPedido[2], destino[2]);   // codo arriba = menos grados
+  const espera = Math.abs(brPedido[2] - primero[2]) / BR_GRADOS_POR_S * 1000 + 300;
+  if (primero[2] === brPedido[2]) return brMandar(destino, motivo, false, true);
+  brMandar(primero, motivo + ": primero sube el codo", false, true);
+  setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
+}
+$("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
-const brReposoConCubo = () => { brMandar(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
+const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
@@ -1548,6 +1581,9 @@ function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no
 // sigue el firmware: si el objetivo se adelantara, el brazo seguiria moviendose al soltar.
 const brApretadas = new Set();
 $("br-vel").value = brLeer("br-vel", 30);
+// 11/12: 0,55 = de reposo [30, 10] a donde agarraron el cubo [~85, ~45]: los dos servos
+// reparten el esfuerzo. Clave nueva: no se usa lo que haya guardado cada navegador antes.
+$("br-combo").value = 0.55;   // lo pisa brazo.json
 const brVelMostrar = () => { $("br-vel-v").textContent = $("br-vel").value + "°/s"; };
 $("br-vel").oninput = brVelMostrar; brVelMostrar();
 $("br-vel").onchange = () => brEscribir("br-vel", +$("br-vel").value);
@@ -1565,7 +1601,13 @@ window.addEventListener("blur", () => brApretadas.clear());
 setInterval(() => {
   if (!brApretadas.size) return;
   const paso = +$("br-vel").value * BR_TICK_MS / 1000, a = brPedido.slice();
-  for (const k of brApretadas) { const [i, signo] = BR_TECLAS[k]; a[i] += signo * paso; }
+  for (const k of brApretadas) {
+    if (BR_COMBOS[k]) continue;   // las combinadas van aparte, abajo
+    const [i, signo] = BR_TECLAS[k]; a[i] += signo * paso;
+  }
+  // + Estirar / − Recoger: hombro y codo juntos (codo = proporcion x hombro). Si alguno de
+  // los dos llegaria a su limite, no se mueve ninguno: asi el brazo no pierde la forma.
+  for (const k of brApretadas) if (BR_COMBOS[k]) brComboSumar(a, k, paso);
   const lim = a.map((v, i) => brLim(i, v));
   if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, "teclado", true);
 }, BR_TICK_MS);
@@ -1592,10 +1634,31 @@ $("br-guardar").onclick = () => {
   $("br-nombre").value = ""; brDibujarPosturas();
   anotar(`Brazo: postura "${n}" guardada [${brPosturas[n].join(", ")}]`);
 };
+function brConfigActual() {
+  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO,
+    pinza_abierta: +$("br-abierta").value, pinza_cerrada: +$("br-cerrada").value,
+    velocidad: +$("br-vel").value, codo_por_hombro: +$("br-combo").value, posturas: brPosturas };
+}
 $("br-exportar").onclick = () => {
-  const texto = Object.entries(brPosturas).map(([n, a]) => `${n}: [${a.join(", ")}]`).join("\n");
-  if (texto) navigator.clipboard?.writeText(texto).then(() => anotar("Brazo: lista de posturas copiada"), () => prompt("Copiá la lista:", texto));
+  const texto = JSON.stringify(brConfigActual(), null, 2);
+  navigator.clipboard?.writeText(texto).then(() => anotar("Brazo: configuración copiada (pegala en web/brazo.json)"),
+    () => prompt("Copiá esto en web/brazo.json:", texto));
 };
+// Lee web/brazo.json al abrir el panel (sin cache: siempre la version del robot)
+function brCargarConfig() {
+  fetch("brazo.json", { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(c => {
+    const ang = v => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite);
+    if (ang(c.reposo)) BR_REPOSO = c.reposo;
+    if (ang(c.reposo_con_cubo)) BR_REPOSO_CON_CUBO = c.reposo_con_cubo;
+    if (Number.isFinite(c.pinza_abierta)) $("br-abierta").value = c.pinza_abierta;
+    if (Number.isFinite(c.pinza_cerrada)) $("br-cerrada").value = c.pinza_cerrada;
+    if (Number.isFinite(c.velocidad)) { $("br-vel").value = c.velocidad; brVelMostrar(); }
+    if (Number.isFinite(c.codo_por_hombro)) $("br-combo").value = c.codo_por_hombro;
+    if (c.posturas && typeof c.posturas === "object") { brPosturas = c.posturas; brDibujarPosturas(); }
+    anotar("Brazo: configuración de brazo.json cargada");
+  }).catch(e => anotar(`Brazo: no pude leer brazo.json (${e}); uso los valores del panel`));
+}
+brCargarConfig();
 brDibujarPosturas(); brMostrar();
 
 // ===================== Pad numerico (brazo, garra y camara) =====================
@@ -1606,11 +1669,11 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "NumLock", n: "Bloq<br>Num" },
   { code: "NumpadDivide", n: "/", f: "◀", t: "Cám. izq.", camara: "padCamIzq" },
   { code: "NumpadMultiply", n: "*", f: "▶", t: "Cám. der.", camara: "padCamDer" },
-  { code: "NumpadSubtract", n: "−" },
+  { code: "NumpadSubtract", n: "−", f: "⇙", t: "Recoger", brazo: "padRecoger" },
   { code: "Numpad7", n: "7", f: "⤴", t: "Hombro adel.", brazo: "padHombroAdel" },
   { code: "Numpad8", n: "8", f: "↑", t: "Codo arriba", brazo: "padCodoArriba" },
   { code: "Numpad9", n: "9", f: "✓", t: "Listo", clase: "listo", accion: () => responderGarra("listo") },
-  { code: "NumpadAdd", n: "+", clase: "alto" },
+  { code: "NumpadAdd", n: "+", f: "⇗", t: "Estirar", clase: "alto", brazo: "padEstirar" },
   { code: "Numpad4", n: "4", f: "←", t: "Base izq.", brazo: "padBaseIzq" },
   { code: "Numpad5", n: "5", f: "✊", t: "Pinza abre/cierra", accion: () => brAlternarPinza() },
   { code: "Numpad6", n: "6", f: "→", t: "Base der.", brazo: "padBaseDer" },
@@ -1629,6 +1692,11 @@ const padTecla = p => document.querySelector(`#br-pad [data-code="${p.code}"]`);
 garraEtiquetas();
 function padApretar(p) {
   padTecla(p).classList.add("on");
+  if (p.brazo && BR_COMBOS[p.brazo]) {   // + / -: un paso enseguida con los dos servos, y si se mantiene sigue
+    const a = brPedido.slice(); brComboSumar(a, p.brazo, BR_PASO);
+    const lim = a.map((v, i) => brLim(i, v));
+    if (lim.some((v, i) => v !== brPedido[i])) brMandar(lim, p.t.toLowerCase(), true);
+  }
   if (p.brazo) brApretadas.add(p.brazo);
   else if (p.camara) camApretadas.add(p.camara);
   else p.accion();

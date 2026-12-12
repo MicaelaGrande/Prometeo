@@ -24,6 +24,8 @@
       "y_m": 0.109,
       "z_m": 0.058,
       "confianza": 0.62,
+      "servo_camara": null,
+      "camara_derecha": true,
       "hace_s": 1.1
     },
     "cubo_durante": {
@@ -31,8 +33,24 @@
       "x_m": 0.277,
       "y_m": -0.069,
       "z_m": 0.101,
-      "confianza": 0.92
+      "confianza": 0.92,
+      "servo_camara": null,
+      "camara_derecha": true
     },
-    "movimientos": []
+    "cubo_despues": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
+    "robot_se_movio": false,
+    "movimientos": [],
+    "brazo_real": [
+      {
+        "t_s": 0.06,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      }
+    ],
+    "cubo_visto": "20 de 118 imagenes"
   }
 ]

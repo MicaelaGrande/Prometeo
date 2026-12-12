@@ -65,7 +65,9 @@ def test_sin_camara_sigue_derecho():
     a.paso(bandeja(0.5), 40.0, 0.0, 0.1)
     avance, giro = a.paso(None, 30.0, 1.0, 1.5)
     assert a.etapa == DERECHO
-    assert (avance, giro) == (P.velocidad_cerca, 0.0)
+    assert (avance, giro) == (P.velocidad, 0.0)          # 11/12: lejos, rapido
+    avance, _ = a.paso(None, 10.0, 2.0, 1.6)
+    assert avance == P.velocidad_cerca                    # cerca, despacio
 
 
 def test_sin_eco_muy_cerca_cuenta_como_pegado():

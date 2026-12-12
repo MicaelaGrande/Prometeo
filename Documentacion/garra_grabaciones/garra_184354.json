@@ -1,0 +1,48 @@
+[
+  {
+    "id": 1,
+    "accion": "agarrar",
+    "color": "green",
+    "lado": "",
+    "texto": "Agarrá el cubo VERDE",
+    "inicio": "18:45:33.610",
+    "fin": null,
+    "duracion_s": null,
+    "robot_x_y_rumbo": [
+      0.289,
+      -0.678,
+      180.0
+    ],
+    "ultrasonidos_izq_der_frente_cm": [
+      23.310344696044922,
+      24.34482765197754,
+      16.224138259887695
+    ],
+    "cubo_antes": {
+      "hora": "18:45:32.941",
+      "x_m": 0.26,
+      "y_m": -0.02,
+      "z_m": 0.081,
+      "confianza": 0.57,
+      "servo_camara": 90.0,
+      "camara_derecha": true,
+      "hace_s": 0.7
+    },
+    "cubo_durante": null,
+    "cubo_despues": null,
+    "resultado": "sin respuesta",
+    "respondido_a_las": null,
+    "robot_se_movio": false,
+    "movimientos": [],
+    "brazo_real": [
+      {
+        "t_s": 0.14,
+        "base": 100.0,
+        "hombro": 30.0,
+        "codo": 20.0,
+        "pinza": 90.0
+      }
+    ],
+    "cubo_visto": "0 de 23 imagenes"
+  }
+]

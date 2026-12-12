@@ -101,8 +101,8 @@
     umbral_abierto_sin_ancho_cm: 40.0  # sin ancho aprendido, un costado mas lejos que esto es "abierto"
 
     # --- Avanzar por el pasillo (lo usa: mover.py, con avanzar.py) -------------
-    velocidad_vuelta: 0.15           # 11/12: volviendo a la largada (0.28 m/s reales; sigue de largo
-                                     #  ~14 cm al frenar). Igual a velocidad_avance = sin cambio
+    velocidad_vuelta: 0.15           # 11/12 20:10 (0.18 -> 0.15): volviendo a la largada (0.15 = 0.28 m/s reales anduvo bien;
+                                     #  0.20 = 0.36). Igual a velocidad_avance = sin cambio
     velocidad_avance: 0.12           # m/s por el pasillo (antes 0.15). Firmware con LAZO_KFF 50 va ~1.8x lo
                                      #  pedido. Medido 09/12 con medir_avance (cinta), pedida -> real / error
                                      #  de encoders / sigue de largo al frenar:
@@ -184,7 +184,7 @@
     # 11/12: se acerca con el cubo centrado hasta distancia_para_alinear_cm (lo dice la
     # camara, desde el centro del robot), frena y gira giro_garra_grados para la garra.
     # SIN tramo a ciegas. Sin tiempo total: cada etapa tiene su limite.
-    velocidad_acercarse: 0.08        # m/s siguiendo el cubo
+    velocidad_acercarse: 0.08        # m/s siguiendo el cubo (11/12 19:10: vuelve al de la prueba de las 17:05)
     velocidad_acercarse_min: 0.03    # m/s
     velocidad_a_ciegas: 0.04         # 11/12 19:15: los arrimar_cm despues del freno del frente (muy despacio)
     ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
@@ -194,7 +194,7 @@
     distancia_para_alinear_cm: 18.0  # frena con el cubo a esto del centro (lo mide la camara) y gira.
                                      #  10/12 21:25: la camara lo vio a 15-16 cm, asi que lo ve. Ajustar
     giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
-    arrimar_cm: 1.5                  # 11/12 19:15: despues del freno del frente, avanza esto despacio
+    arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
     frente_parar_cubo_cm: 5.0        # 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
     sin_ver_cerca_s: 0.3             # 11/12: de cerca, sin verlo esto, frena (antes esperaba 1 s)
@@ -215,9 +215,9 @@
     # --- Acercarse a la bandeja (11/12; lo usa: mover.py, con bandeja.py) ---------
     # Solo al final de la vuelta CON cubo, si la camara ve la bandeja (Mapeo lo pide).
     # Se centra en el medio de la bandeja y se PEGA: la garra se mueve despues al color.
-    bandeja_velocidad: 0.06          # m/s mientras la ve lejos
+    bandeja_velocidad: 0.12          # m/s lejos (11/12: la normal de los pasillos)
     bandeja_velocidad_cerca: 0.04    # m/s cerca y a ciegas (menos que el centrado del firmware)
-    bandeja_cerca_cm: 25.0           # con el frente a menos de esto, va a velocidad_cerca
+    bandeja_cerca_cm: 15.0           # con el frente a menos de esto, va a velocidad_cerca (11/12: 15)
     bandeja_confianza: 0.5
     bandeja_tiempo_sin_ver_s: 1.0    # sin verla esto: sigue derecho con el frente
     bandeja_frente_pegado_cm: 3.0    # el ultrasonido no baja de ~3 cm (cubo empujado, 10/12)

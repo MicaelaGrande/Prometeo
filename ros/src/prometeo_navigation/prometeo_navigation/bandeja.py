@@ -128,7 +128,11 @@ class AcercarBandeja:
             if avanzado_cm - self._desde_cm > self._limite_derecho_cm:
                 self.motivo = 'anduve %.0f cm a ciegas y no me pegue' % self._limite_derecho_cm
                 return self._terminar(BLOQUEADO)
-            return self._avanzar(self.p.velocidad_cerca, 0.0, avanzado_cm, ahora)
+            # 11/12: derecho tambien va rapido mientras el frente esta lejos (antes iba
+            # despacio desde que la camara la perdia, a ~65 cm)
+            lejos = frente is None or math.isinf(frente) or frente > self.p.cerca_cm
+            return self._avanzar(self.p.velocidad if lejos else self.p.velocidad_cerca, 0.0,
+                                 avanzado_cm, ahora)
         lejos = frente is None or math.isinf(frente) or frente > self.p.cerca_cm
         velocidad = self.p.velocidad if lejos else self.p.velocidad_cerca
         return self._avanzar(velocidad, self._giro, avanzado_cm, ahora)

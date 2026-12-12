@@ -37,6 +37,7 @@ SIGUIENDO = 'siguiendo'
 ALINEANDO = 'alineando'
 ARRIMANDO = 'arrimando'             # 11/12: despues del freno del frente, arrimar_cm mas
 TIEMPO_MAX_ARRIMAR_S = 3.0
+SERVO_MAX_GRADOS = 40.0             # 11/12: el servo apunta al cubo hasta +-esto
 BUSCANDO = 'buscando'
 TERMINADO = 'terminado'
 BLOQUEADO = 'bloqueado'
@@ -232,6 +233,10 @@ class Acercar:
             return 0.0, 0.0
         x, y = self.cubo_ahora(angulo, avanzado_cm)
         distancia = math.hypot(x, y)
+        # 11/12 19:50 (Micaela): la camara apunta con el servo hacia donde esta el cubo, para
+        # no perderlo de vista. Solo apunta: la distancia sigue siendo la de siempre
+        rumbo = math.degrees(math.atan2(y, x))
+        self.servo_camara = SERVO_DERECHO + max(-SERVO_MAX_GRADOS, min(SERVO_MAX_GRADOS, rumbo))
         if distancia <= self.p.distancia_para_alinear_cm:
             return self._empezar_alinear(angulo, avanzado_cm, ahora)
         desvio = math.atan2(y, x)
