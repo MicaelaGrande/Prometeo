@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo-cubo" title="Reposo con cubo: brazo recogido con la pinza cerrada (tecla 0 del pad)">Reposo con cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -699,6 +699,7 @@ function mostrarPedidoGarra(texto) {
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
+  if (nuevo && p.accion === "soltar" && p.lado) brBaseALaBandeja(p.lado);
   garraEtiquetas();
 }
 // Los botones Listo / No pude (y las teclas 9 / 3 del pad) dicen en que etapa esta
@@ -1514,8 +1515,11 @@ const BR = [
 let BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
 let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];
 let BR_PRE_AGARRE = [112, 69, 4, 40];   // 11/12 22:23: adelante y con el codo arriba, antes de bajar
+// 11/12 22:50: a que angulo gira la base al llegar a la bandeja, segun el lado del color
+// (base mas alta = mas a la izquierda). A AJUSTAR con el robot, en brazo.json
+let BR_BASE_BANDEJA = { izquierda: 130, medio: 100, derecha: 70 };
 let BR_AGARRE_ARRIBA = [100, 88, 4, 90];   // 11/12 22:20: adelante con el codo arriba, antes de bajar
-let BR_AGARRE = [100, 92, 35, 90];   // 11/12 22:20: donde agarraron el cubo sin chocar la camara (pinza abierta)   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
+let BR_AGARRE = [100, 92, 38, 90];   // 11/12 22:50: codo 35 -> 38 (baja un poco mas)   // 11/12 22:20: donde agarraron el cubo sin chocar la camara (pinza abierta)   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
@@ -1627,6 +1631,15 @@ $("br-agarrar").onclick = brAgarrarTodo;
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
 const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
+$("br-reposo-cubo").onclick = brReposoConCubo;
+// 11/12 22:50: al llegar a la bandeja (pedido "soltar"), la base gira al lado del color; el
+// resto del brazo queda como esta. Despues sueltan ustedes.
+function brBaseALaBandeja(lado) {
+  const base = BR_BASE_BANDEJA[lado];
+  if (!Number.isFinite(base)) return;
+  const d = brPedido.slice(); d[0] = base;
+  brIrJuntos(d, `base al lado ${lado} de la bandeja`);
+}
 function brAlternarPinza() {   // si esta mas cerca de abierta, la cierra; si no, la abre
   const ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
   if (Math.abs(brPedido[3] - ab) <= Math.abs(brPedido[3] - ce)) $("br-cerrar").click(); else $("br-abrir").click();
@@ -1689,7 +1702,7 @@ $("br-guardar").onclick = () => {
   anotar(`Brazo: postura "${n}" guardada [${brPosturas[n].join(", ")}]`);
 };
 function brConfigActual() {
-  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO, pre_agarre: BR_PRE_AGARRE, agarre_arriba: BR_AGARRE_ARRIBA, agarre: BR_AGARRE,
+  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO, pre_agarre: BR_PRE_AGARRE, agarre_arriba: BR_AGARRE_ARRIBA, agarre: BR_AGARRE, base_bandeja: BR_BASE_BANDEJA,
     pinza_abierta: +$("br-abierta").value, pinza_cerrada: +$("br-cerrada").value,
     velocidad: +$("br-vel").value, codo_por_hombro: +$("br-combo").value, posturas: brPosturas };
 }
@@ -1707,6 +1720,7 @@ function brCargarConfig() {
     if (ang(c.agarre)) BR_AGARRE = c.agarre;
     if (ang(c.pre_agarre)) BR_PRE_AGARRE = c.pre_agarre;
     if (ang(c.agarre_arriba)) BR_AGARRE_ARRIBA = c.agarre_arriba;
+    if (c.base_bandeja && typeof c.base_bandeja === "object") BR_BASE_BANDEJA = { ...BR_BASE_BANDEJA, ...c.base_bandeja };
     if (Number.isFinite(c.pinza_abierta)) $("br-abierta").value = c.pinza_abierta;
     if (Number.isFinite(c.pinza_cerrada)) $("br-cerrada").value = c.pinza_cerrada;
     if (Number.isFinite(c.velocidad)) { $("br-vel").value = c.velocidad; brVelMostrar(); }
