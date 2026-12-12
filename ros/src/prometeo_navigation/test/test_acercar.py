@@ -304,9 +304,10 @@ def test_sin_giro_fijo_queda_de_frente_al_cubo():
     # 11/12 23:30: con giro_garra_grados 0, al terminar gira el chasis hasta tener el cubo
     # enfrente (el cubo estaba corrido a un costado) y la camara queda derecha
     mundo = Mundo([(60.0, 12.0, 'red')])
-    a = acercar(giro_garra_grados=0.0)
+    a = acercar(giro_garra_grados=0.0, arrimar_final_cm=2.0)
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
+    assert 'de frente al cubo: me arrimo 2 cm despacio' in a.avisos
     assert a.etapa == TERMINADO
     assert abs(math.degrees(math.atan2(y, x))) <= 4.0
     assert a.servo_camara == 90.0

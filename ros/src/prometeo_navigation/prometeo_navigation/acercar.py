@@ -35,6 +35,7 @@ from prometeo_navigation.maniobras import (
 # Etapas
 SIGUIENDO = 'siguiendo'
 ALINEANDO = 'alineando'
+ARRIMANDO_FINAL = 'arrimando_final'  # 12/12: ya de frente al cubo, arrimar_final_cm mas despacio
 ARRIMANDO = 'arrimando'             # 11/12: despues del freno del frente, arrimar_cm mas
 TIEMPO_MAX_ARRIMAR_S = 3.0
 SERVO_MAX_GRADOS = 40.0             # 11/12: el servo apunta al cubo hasta +-esto
@@ -85,6 +86,7 @@ class ParametrosAcercar:
     frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
     sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
     arrimar_cm: float = 0.0          # 11/12 19:15: despues de ese freno avanza esto despacio
+    arrimar_final_cm: float = 0.0    # 12/12: ya de frente al cubo, avanza esto despacio (0 = no)
 
 
 @dataclass
@@ -160,6 +162,8 @@ class Acercar:
             return self._siguiendo(visto, angulo, avanzado_cm, ahora, frente)
         if self.etapa == ARRIMANDO:
             return self._arrimando(angulo, avanzado_cm, ahora)
+        if self.etapa == ARRIMANDO_FINAL:
+            return self._arrimando_final(avanzado_cm, ahora)
         if self.etapa == ALINEANDO:
             return self._alineando(angulo, avanzado_cm, ahora)
         return self._buscando(visto, angulo, izquierda, derecha, avanzado_cm, ahora)
@@ -248,6 +252,24 @@ class Acercar:
             self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
         return avance, giro
 
+    def _empezar_arrimado_final(self, avanzado_cm, ahora):
+        # 12/12 (Micaela): de frente al cubo quedaba lejos: avanza arrimar_final_cm despacio
+        if self.p.arrimar_final_cm <= 0:
+            self.etapa = TERMINADO
+            return 0.0, 0.0
+        self.avisos.append('de frente al cubo: me arrimo %.0f cm despacio' % self.p.arrimar_final_cm)
+        self.etapa = ARRIMANDO_FINAL
+        self._arrimar_hasta = avanzado_cm + self.p.arrimar_final_cm
+        self._desde = ahora
+        return 0.0, 0.0
+
+    def _arrimando_final(self, avanzado_cm, ahora):
+        # con las ruedas; si no avanzan (toco el cubo) termina igual
+        if avanzado_cm >= self._arrimar_hasta or ahora - self._desde > TIEMPO_MAX_ARRIMAR_S:
+            self.etapa = TERMINADO
+            return 0.0, 0.0
+        return self.p.velocidad_a_ciegas, 0.0
+
     def _arrimando(self, angulo, avanzado_cm, ahora):
         # Con las ruedas, sin mirar el ultrasonido (de tan cerca no mide). Si las ruedas no
         # avanzan en TIEMPO_MAX_ARRIMAR_S (toco el cubo), gira igual
@@ -264,8 +286,7 @@ class Acercar:
             if abs(giro) < math.radians(TOLERANCIA_GIRO_GARRA_GRADOS):
                 self.alineaciones += 1
                 self.servo_camara = SERVO_DERECHO
-                self.etapa = TERMINADO
-                return 0.0, 0.0
+                return self._empezar_arrimado_final(avanzado_cm, ahora)
             self.avisos.append('me pongo de frente al cubo: giro %.0f grados' % math.degrees(giro))
             self._de_frente = giro
         else:
@@ -304,6 +325,7 @@ class Acercar:
         self._giro = None
         if getattr(self, '_de_frente', None) is not None:
             self.servo_camara = SERVO_DERECHO
+            return self._empezar_arrimado_final(avanzado_cm, ahora)
         self.etapa = TERMINADO
         return 0.0, 0.0
 
