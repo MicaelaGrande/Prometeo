@@ -199,7 +199,7 @@
     giro_garra_grados: 0.0           # 11/12 22:10: 0 = no gira (cubo enfrente de la camara). Antes 7.0
     # giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
     arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
-    frente_medir_cubo_cm: 8.0        # 12/12 (Micaela): con el frente a esto (o si la camara lo pierde de cerca) frena, espera
+    frente_medir_cubo_cm: 12.0       # 12/12 (8 -> 12: con 8 la inercia lo dejo a 4 y choco el rojo). Con el frente a esto (o si la camara lo pierde de cerca) frena, espera
                                      #  quieto, gira de frente, mide quieto y avanza (medida - distancia_final_cubo_cm)
                                      #  despacio con las ruedas. Reemplaza freno a 3 + arrimados. 0 = como antes
     distancia_final_cubo_cm: 1.0     # 12/12 (Micaela): el cubo queda a esto del frente del robot
