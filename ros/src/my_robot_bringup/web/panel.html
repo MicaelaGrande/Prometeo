@@ -1518,8 +1518,8 @@ let BR_PRE_AGARRE = [112, 69, 4, 40];   // 11/12 22:23: adelante y con el codo a
 // 11/12 22:50: a que angulo gira la base al llegar a la bandeja, segun el lado del color
 // (base mas alta = mas a la izquierda). A AJUSTAR con el robot, en brazo.json
 let BR_BASE_BANDEJA = { izquierda: 130, medio: 100, derecha: 70 };
-let BR_AGARRE_ARRIBA = [100, 88, 4, 90];   // 11/12 22:20: adelante con el codo arriba, antes de bajar
-let BR_AGARRE = [100, 92, 38, 90];   // 11/12: donde agarran el cubo sin chocar la camara (22:50: codo 35 -> 38)
+let BR_AGARRE_ARRIBA = [97, 105, 4, 90];   // 11/12 22:20: adelante con el codo arriba, antes de bajar
+let BR_AGARRE = [97, 99, 34, 90];   // 11/12 23:05: como lo agarraron bien a mano (antes [100, 92, 38])
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
@@ -1569,25 +1569,41 @@ const BR_GRADOS_POR_S = 45;   // lo que se mueve el servo (firmware)
 // juntos (el panel manda posiciones intermedias cada BR_TICK_MS, al ritmo de la barra de
 // velocidad); asi ninguno hace la fuerza solo. Para no chocar la camara, el codo baja
 // "tarde" y sube "temprano", pero siempre moviendose junto con el hombro.
-// Un tramo: todos los servos juntos de donde estan a "destino"; al terminar llama a listo().
-// Si la pinza cambia, espera ademas lo que tarda en abrir o cerrar.
+// Un tramo, en tres partes (11/12 23:10, Micaela): 1) la base sola; 2) hombro y codo JUNTOS
+// (llegan a la vez, posiciones intermedias cada BR_TICK_MS a la velocidad de la barra; el
+// codo baja tarde y sube temprano para no chocar la camara); 3) recien al final abre o
+// cierra la pinza. Al terminar llama a listo(). Otra orden del brazo lo corta.
 function brTramo(id, destino, motivo, listo) {
-  const desde = brPedido.slice(), dif = destino.map((v, i) => v - desde[i]);
-  const mayor = Math.max(...dif.slice(0, 3).map(Math.abs));
-  const vel = Math.max(5, +$("br-vel").value || 30);
-  const pasos = Math.max(1, Math.ceil(mayor / vel / (BR_TICK_MS / 1000)));
-  const esperaPinza = Math.abs(dif[3]) / BR_GRADOS_POR_S * 1000 + 200;
-  let k = 0;
-  const paso = () => {
-    if (id !== brSecuencia) return;   // otra orden lo corto
-    k++;
-    const p = k / pasos;
-    const pc = dif[2] > 0 ? p * p : 1 - (1 - p) * (1 - p);   // codo: baja tarde, sube temprano
-    brMandar(desde.map((v, i) => v + dif[i] * (i === 2 ? pc : p)), motivo, true, true);
-    if (k < pasos) setTimeout(paso, BR_TICK_MS);
-    else if (listo) setTimeout(() => { if (id === brSecuencia) listo(); }, esperaPinza);
+  const vivo = () => id === brSecuencia;
+  const despues = (ms, f) => setTimeout(() => { if (vivo()) f(); }, ms);
+  const conPinza = () => {
+    const d = Math.abs(destino[3] - brPedido[3]);
+    if (d < 0.5) return listo && listo();
+    const a = brPedido.slice(); a[3] = destino[3];
+    brMandar(a, motivo, true, true);
+    if (listo) despues(d / BR_GRADOS_POR_S * 1000 + 200, listo);
   };
-  paso();
+  const hombroYCodo = () => {
+    const desde = brPedido.slice(), dh = destino[1] - desde[1], dc = destino[2] - desde[2];
+    const vel = Math.max(5, +$("br-vel").value || 30);
+    const pasos = Math.max(1, Math.ceil(Math.max(Math.abs(dh), Math.abs(dc)) / vel / (BR_TICK_MS / 1000)));
+    if (Math.abs(dh) < 0.5 && Math.abs(dc) < 0.5) return conPinza();
+    let k = 0;
+    const paso = () => {
+      if (!vivo()) return;
+      k++;
+      const p = k / pasos, pc = dc > 0 ? p * p : 1 - (1 - p) * (1 - p);
+      const a = brPedido.slice(); a[1] = desde[1] + dh * p; a[2] = desde[2] + dc * pc;
+      brMandar(a, motivo, true, true);
+      if (k < pasos) setTimeout(paso, BR_TICK_MS); else despues(150, conPinza);
+    };
+    paso();
+  };
+  const db = Math.abs(destino[0] - brPedido[0]);
+  if (db < 0.5) return hombroYCodo();
+  const a = brPedido.slice(); a[0] = destino[0];
+  brMandar(a, motivo, true, true);
+  despues(db / BR_GRADOS_POR_S * 1000 + 200, hombroYCodo);
 }
 function brIrJuntos(destino, motivo) {
   const id = ++brSecuencia;
