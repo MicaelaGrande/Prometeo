@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-soltar" title="Un toque, en la bandeja: SIN mover la base (queda del lado del color), adelante con el codo arriba, baja, abre, sube y reposo">Soltar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo-cubo" title="Reposo con cubo: brazo recogido con la pinza cerrada (tecla 0 del pad)">Reposo con cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-soltar" title="Un toque, en la bandeja: SIN mover la base (queda del lado del color), adelante con el codo arriba, baja, abre, sube y reposo">Soltar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1663,17 +1663,18 @@ function brSoltarTodo() {
 }
 $("br-soltar").onclick = brSoltarTodo;
 const brIrSubiendoCodo = brIrJuntos;   // reposo y reposo con cubo
-$("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
+// 12/12: sin boton Reposo (solo Agarrar, Soltar y Pre agarrar)
+const brReposo = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
 const brIrBajando = brIrJuntos;   // pre agarrar y bajar al cubo
 const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").value; brIrBajando(d, "bajar al cubo"); };
 const brPreAgarre = () => brIrBajando(BR_PRE_AGARRE.slice(), "pre agarrar");
-$("br-agarre").onclick = brAgarre;
+// 12/12: sin boton Bajar al cubo
 $("br-pre-agarre").onclick = brPreAgarre;
 $("br-agarrar").onclick = brAgarrarTodo;
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
 const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
-$("br-reposo-cubo").onclick = brReposoConCubo;
+// 12/12: Reposo con cubo solo con la tecla 0 del pad
 // 11/12 22:50: al llegar a la bandeja (pedido "soltar"), la base gira al lado del color; el
 // resto del brazo queda como esta. Despues sueltan ustedes.
 function brBaseALaBandeja(lado) {
