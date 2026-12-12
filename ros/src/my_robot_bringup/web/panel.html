@@ -699,7 +699,8 @@ function mostrarPedidoGarra(texto) {
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
-  if (nuevo && p.accion === "soltar" && p.lado) brBaseALaBandeja(p.lado);
+  // 12/12 (Micaela): llego a la bandeja: suelta solo (base al lado del color y Soltar)
+  if (nuevo && p.accion === "soltar") { anotar("Garra: el robot llego a la bandeja, suelto solo"); brSoltarTodo(p.lado); }
   // 12/12 (Micaela): el robot ya se acerco y quedo de frente al cubo: agarra solo (un toque
   // de Agarrar). El Listo / No pude lo siguen apretando ustedes
   if (nuevo && p.accion === "agarrar") { anotar("Garra: el robot llego al cubo, agarro solo"); brAgarrarTodo(); }
@@ -1642,9 +1643,11 @@ function brAgarrarTodo() {
 // 12/12 (Micaela): "Soltar" de un toque en la bandeja. La base NO se mueve: queda del lado
 // del color (la giro brBaseALaBandeja al llegar el pedido "Soltá"). Adelante con el codo
 // arriba, baja, abre, sube y reposo.
-function brSoltarTodo() {
+function brSoltarTodo(lado) {
   const id = ++brSecuencia, ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
-  const base = brPedido[0];
+  // con lado (pedido "Soltá"): la base va al lado del color; con el boton: donde esta
+  const base = (typeof lado === "string" && Number.isFinite(BR_BASE_BANDEJA[lado]))
+    ? BR_BASE_BANDEJA[lado] : brPedido[0];
   const con = (pose, pinza) => [base, pose[1], pose[2], pinza];
   const tramos = [
     [con(BR_AGARRE_ARRIBA, ce), "adelante con el codo arriba"],
@@ -1664,7 +1667,7 @@ function brSoltarTodo() {
   };
   siguiente();
 }
-$("br-soltar").onclick = brSoltarTodo;
+$("br-soltar").onclick = () => brSoltarTodo();
 const brIrSubiendoCodo = brIrJuntos;   // reposo y reposo con cubo
 // 12/12: sin boton Reposo (solo Agarrar, Soltar y Pre agarrar)
 const brReposo = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
