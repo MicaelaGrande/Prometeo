@@ -87,6 +87,7 @@ class ParametrosAcercar:
     frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
     sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
     arrimar_cm: float = 0.0          # 11/12 19:15: despues de ese freno avanza esto despacio
+    giro_max_cerca: float = 0.0          # 12/12: en los ultimos frenar_desde_cm gira como mucho esto (0 = giro_max)
     hasta_el_frente_max_cm: float = 0.0  # 12/12: perdido de cerca, sigue derecho hasta esto (0 = frena ahi)
     arrimar_final_cm: float = 0.0    # 12/12: ya de frente al cubo, avanza esto despacio (0 = no)
 
@@ -250,6 +251,10 @@ class Acercar:
         falta = distancia - self.p.distancia_para_alinear_cm
         avance = self.p.velocidad if falta >= self.p.frenar_desde_cm else max(
             self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
+        if falta < self.p.frenar_desde_cm and self.p.giro_max_cerca > 0:
+            # 12/12 (Micaela): de cerca, girando fuerte (0.3-0.4) con avance 0.03 se trababa
+            # (rojo, azul); el verde llego casi derecho. Gira suave y sigue avanzando
+            giro = max(-self.p.giro_max_cerca, min(self.p.giro_max_cerca, giro))
         return avance, giro
 
     def _perdido_de_cerca(self, distancia, angulo, avanzado_cm, ahora):

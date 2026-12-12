@@ -188,7 +188,7 @@
     # camara, desde el centro del robot), frena y gira giro_garra_grados para la garra.
     # SIN tramo a ciegas. Sin tiempo total: cada etapa tiene su limite.
     velocidad_acercarse: 0.08        # m/s siguiendo el cubo (11/12 19:10: vuelve al de la prueba de las 17:05)
-    velocidad_acercarse_min: 0.03    # m/s
+    velocidad_acercarse_min: 0.04    # m/s. 12/12 (0.03 -> 0.04): el verde llego a 0.04; a 0.03 girando se trababa
     velocidad_a_ciegas: 0.03         # 12/12 (0.04 -> 0.03): los arrimados despues del freno del frente (muy despacio)
     ganancia_centrar: 2.0            # rad/s por radian que el cubo esta de costado
     giro_max_acercarse: 0.6          # rad/s
@@ -199,6 +199,8 @@
     giro_garra_grados: 0.0           # 11/12 22:10: 0 = no gira (cubo enfrente de la camara). Antes 7.0
     # giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
     arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
+    giro_max_cerca_acercarse: 0.15   # 12/12 (Micaela): en los ultimos frenar_desde_cm gira como mucho esto (rad/s), asi sigue
+                                     #  avanzando como con el verde (girando a 0.3-0.4 se trababa). 0 = como antes
     hasta_el_frente_max_cm: 4.0      # 12/12 (Micaela): si la camara pierde el cubo de cerca, sigue despacio hasta el freno del
                                      #  frente (como el verde); tope de seguridad, contado con las ruedas (0 = frena ahi)
     arrimar_final_cm: 3.0            # 12/12 (Micaela): de frente al cubo avanza (despacio) lo que el giro lo corrio para atras; esto es solo el tope (0 = nunca)
