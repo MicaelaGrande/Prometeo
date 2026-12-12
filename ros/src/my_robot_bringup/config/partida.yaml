@@ -194,7 +194,7 @@
     distancia_para_alinear_cm: 18.0  # frena con el cubo a esto del centro (lo mide la camara) y gira.
                                      #  10/12 21:25: la camara lo vio a 15-16 cm, asi que lo ve. Ajustar
     giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
-    arrimar_cm: 3.0                  # 11/12 19:15: despues del freno del frente, avanza esto despacio
+    arrimar_cm: 1.5                  # 11/12 19:15: despues del freno del frente, avanza esto despacio
     frente_parar_cubo_cm: 5.0        # 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
     sin_ver_cerca_s: 0.3             # 11/12: de cerca, sin verlo esto, frena (antes esperaba 1 s)
