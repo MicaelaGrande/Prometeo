@@ -199,7 +199,7 @@
     giro_garra_grados: 0.0           # 11/12 22:10: 0 = no gira (cubo enfrente de la camara). Antes 7.0
     # giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
     arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
-    arrimar_final_cm: 0.0            # 12/12 (Micaela, 2 -> 1 -> 0: chocaba el cubo): ya de frente al cubo, avanza esto mas, despacio (0 = no)
+    arrimar_final_cm: 3.0            # 12/12 (Micaela): de frente al cubo avanza (despacio) lo que el giro lo corrio para atras; esto es solo el tope (0 = nunca)
     frente_parar_cubo_cm: 3.0        # 11/12 23:00 (5 -> 3). 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
     sin_ver_cerca_s: 0.3             # 11/12: de cerca, sin verlo esto, frena (antes esperaba 1 s)

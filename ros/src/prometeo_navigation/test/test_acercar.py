@@ -307,7 +307,18 @@ def test_sin_giro_fijo_queda_de_frente_al_cubo():
     a = acercar(giro_garra_grados=0.0, arrimar_final_cm=2.0)
     correr(a, mundo)
     x, y = cubo_en_la_garra(mundo)
-    assert 'de frente al cubo: me arrimo 2 cm despacio' in a.avisos
     assert a.etapa == TERMINADO
     assert abs(math.degrees(math.atan2(y, x))) <= 4.0
     assert a.servo_camara == 90.0
+
+
+def test_de_frente_avanza_solo_lo_que_el_giro_lo_corrio_atras():
+    from prometeo_navigation.acercar import ARRIMANDO_FINAL
+    a = acercar(giro_garra_grados=0.0, arrimar_final_cm=3.0)
+    a._avanzado_antes_del_giro = 10.0
+    a._empezar_arrimado_final(8.5, 0.0)          # se corrio 1,5 cm atras: avanza 1,5
+    assert a.etapa == ARRIMANDO_FINAL and abs(a._arrimar_hasta - 10.0) < 1e-6
+    a = acercar(giro_garra_grados=0.0, arrimar_final_cm=3.0)
+    a._avanzado_antes_del_giro = 10.0
+    a._empezar_arrimado_final(11.0, 0.0)         # se corrio para adelante: nada
+    assert a.etapa == TERMINADO

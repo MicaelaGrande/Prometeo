@@ -253,13 +253,17 @@ class Acercar:
         return avance, giro
 
     def _empezar_arrimado_final(self, avanzado_cm, ahora):
-        # 12/12 (Micaela): de frente al cubo quedaba lejos: avanza arrimar_final_cm despacio
-        if self.p.arrimar_final_cm <= 0:
+        # 12/12 (Micaela): el giro para quedar de frente lo corre (casi siempre hacia atras).
+        # Avanza despacio SOLO lo que las ruedas dicen que retrocedio en el giro (tope de
+        # seguridad arrimar_final_cm). Si fue para adelante o no se movio, no avanza nada.
+        atras = self._avanzado_antes_del_giro - avanzado_cm
+        avanzar = min(atras, self.p.arrimar_final_cm)
+        if avanzar < 0.3:
             self.etapa = TERMINADO
             return 0.0, 0.0
-        self.avisos.append('de frente al cubo: me arrimo %.0f cm despacio' % self.p.arrimar_final_cm)
+        self.avisos.append('el giro me corrio %.1f cm atras: avanzo %.1f cm despacio' % (atras, avanzar))
         self.etapa = ARRIMANDO_FINAL
-        self._arrimar_hasta = avanzado_cm + self.p.arrimar_final_cm
+        self._arrimar_hasta = avanzado_cm + avanzar
         self._desde = ahora
         return 0.0, 0.0
 
@@ -286,7 +290,8 @@ class Acercar:
             if abs(giro) < math.radians(TOLERANCIA_GIRO_GARRA_GRADOS):
                 self.alineaciones += 1
                 self.servo_camara = SERVO_DERECHO
-                return self._empezar_arrimado_final(avanzado_cm, ahora)
+                self.etapa = TERMINADO     # no giro: no se corrio, no avanza nada
+                return 0.0, 0.0
             self.avisos.append('me pongo de frente al cubo: giro %.0f grados' % math.degrees(giro))
             self._de_frente = giro
         else:
@@ -298,6 +303,7 @@ class Acercar:
                 giro = -giro
         self.alineaciones += 1
         self._angulo_al_frenar = angulo
+        self._avanzado_antes_del_giro = avanzado_cm
         # Con la tolerancia comun (5 grados) un giro de 7 frenaria a los 2: este es chico
         # y tiene que ser justo
         pg = replace(self.pg, tolerancia=math.radians(TOLERANCIA_GIRO_GARRA_GRADOS),
