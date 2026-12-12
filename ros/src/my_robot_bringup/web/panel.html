@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla Enter del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: primero el hombro con el codo arriba, despues baja el codo. Tecla . del pad">Bajar al cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1514,6 +1514,7 @@ const BR = [
 let BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
 let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];
 let BR_PRE_AGARRE = [112, 69, 4, 40];   // 11/12 22:23: adelante y con el codo arriba, antes de bajar
+let BR_AGARRE_ARRIBA = [100, 88, 4, 90];   // 11/12 22:20: adelante con el codo arriba, antes de bajar
 let BR_AGARRE = [100, 92, 35, 90];   // 11/12 22:20: donde agarraron el cubo sin chocar la camara (pinza abierta)   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
@@ -1564,13 +1565,14 @@ const BR_GRADOS_POR_S = 45;   // lo que se mueve el servo (firmware)
 // juntos (el panel manda posiciones intermedias cada BR_TICK_MS, al ritmo de la barra de
 // velocidad); asi ninguno hace la fuerza solo. Para no chocar la camara, el codo baja
 // "tarde" y sube "temprano", pero siempre moviendose junto con el hombro.
-function brIrJuntos(destino, motivo) {
-  const id = ++brSecuencia, desde = brPedido.slice();
-  const dif = destino.map((v, i) => v - desde[i]);
+// Un tramo: todos los servos juntos de donde estan a "destino"; al terminar llama a listo().
+// Si la pinza cambia, espera ademas lo que tarda en abrir o cerrar.
+function brTramo(id, destino, motivo, listo) {
+  const desde = brPedido.slice(), dif = destino.map((v, i) => v - desde[i]);
   const mayor = Math.max(...dif.slice(0, 3).map(Math.abs));
   const vel = Math.max(5, +$("br-vel").value || 30);
   const pasos = Math.max(1, Math.ceil(mayor / vel / (BR_TICK_MS / 1000)));
-  anotar(`Brazo (${motivo}): todos juntos a [${destino.map(v => v.toFixed(0)).join(", ")}]`);
+  const esperaPinza = Math.abs(dif[3]) / BR_GRADOS_POR_S * 1000 + 200;
   let k = 0;
   const paso = () => {
     if (id !== brSecuencia) return;   // otra orden lo corto
@@ -1579,8 +1581,40 @@ function brIrJuntos(destino, motivo) {
     const pc = dif[2] > 0 ? p * p : 1 - (1 - p) * (1 - p);   // codo: baja tarde, sube temprano
     brMandar(desde.map((v, i) => v + dif[i] * (i === 2 ? pc : p)), motivo, true, true);
     if (k < pasos) setTimeout(paso, BR_TICK_MS);
+    else if (listo) setTimeout(() => { if (id === brSecuencia) listo(); }, esperaPinza);
   };
   paso();
+}
+function brIrJuntos(destino, motivo) {
+  const id = ++brSecuencia;
+  anotar(`Brazo (${motivo}): todos juntos a [${destino.map(v => v.toFixed(0)).join(", ")}]`);
+  brTramo(id, destino, motivo, null);
+}
+// 11/12 22:40 (Micaela): "Agarrar" de un solo toque, por el camino que no choca la camara
+// (como a mano el 11/12 22:20): pre agarrar, abre, adelante con el codo arriba, baja, cierra,
+// espera y vuelve a reposo con cubo. El Listo para Decision lo aprietan ustedes.
+function brAgarrarTodo() {
+  const id = ++brSecuencia, ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
+  const con = (pose, pinza) => [pose[0], pose[1], pose[2], pinza];
+  const tramos = [
+    [con(BR_PRE_AGARRE, brPedido[3]), "pre agarrar"],
+    [con(BR_PRE_AGARRE, ab), "abre la pinza"],
+    [con(BR_AGARRE_ARRIBA, ab), "adelante con el codo arriba"],
+    [con(BR_AGARRE, ab), "baja al cubo"],
+    [con(BR_AGARRE, ce), "cierra la pinza"],
+    [null, "espera que agarre"],
+    [BR_REPOSO_CON_CUBO, "reposo con cubo"],
+  ];
+  anotar("Brazo: agarrar (un toque): pre agarrar, abre, adelante, baja, cierra y reposo con cubo");
+  let i = 0;
+  const siguiente = () => {
+    if (id !== brSecuencia || i >= tramos.length) return;
+    const [destino, motivo] = tramos[i++];
+    if (!destino) { setTimeout(() => { if (id === brSecuencia) siguiente(); }, 1000); return; }
+    if (i === tramos.length) camPoner(90);
+    brTramo(id, destino, "agarrar: " + motivo, siguiente);
+  };
+  siguiente();
 }
 const brIrSubiendoCodo = brIrJuntos;   // reposo y reposo con cubo
 $("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
@@ -1589,6 +1623,7 @@ const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").va
 const brPreAgarre = () => brIrBajando(BR_PRE_AGARRE.slice(), "pre agarrar");
 $("br-agarre").onclick = brAgarre;
 $("br-pre-agarre").onclick = brPreAgarre;
+$("br-agarrar").onclick = brAgarrarTodo;
 // Reposo con cubo: la postura para volver al deposito con el cubo agarrado (pinza 40),
 // y la camara vuelve al frente (90°, igual que el boton centrar)
 const brReposoConCubo = () => { brIrSubiendoCodo(BR_REPOSO_CON_CUBO, "reposo con cubo"); camPoner(90); };
@@ -1654,7 +1689,7 @@ $("br-guardar").onclick = () => {
   anotar(`Brazo: postura "${n}" guardada [${brPosturas[n].join(", ")}]`);
 };
 function brConfigActual() {
-  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO, pre_agarre: BR_PRE_AGARRE, agarre: BR_AGARRE,
+  return { reposo: BR_REPOSO, reposo_con_cubo: BR_REPOSO_CON_CUBO, pre_agarre: BR_PRE_AGARRE, agarre_arriba: BR_AGARRE_ARRIBA, agarre: BR_AGARRE,
     pinza_abierta: +$("br-abierta").value, pinza_cerrada: +$("br-cerrada").value,
     velocidad: +$("br-vel").value, codo_por_hombro: +$("br-combo").value, posturas: brPosturas };
 }
@@ -1671,6 +1706,7 @@ function brCargarConfig() {
     if (ang(c.reposo_con_cubo)) BR_REPOSO_CON_CUBO = c.reposo_con_cubo;
     if (ang(c.agarre)) BR_AGARRE = c.agarre;
     if (ang(c.pre_agarre)) BR_PRE_AGARRE = c.pre_agarre;
+    if (ang(c.agarre_arriba)) BR_AGARRE_ARRIBA = c.agarre_arriba;
     if (Number.isFinite(c.pinza_abierta)) $("br-abierta").value = c.pinza_abierta;
     if (Number.isFinite(c.pinza_cerrada)) $("br-cerrada").value = c.pinza_cerrada;
     if (Number.isFinite(c.velocidad)) { $("br-vel").value = c.velocidad; brVelMostrar(); }
@@ -1701,9 +1737,9 @@ const PAD = [   // en el orden del teclado real; sin "que" = tecla sin funcion (
   { code: "Numpad1", n: "1", f: "⤵", t: "Hombro atrás", brazo: "padHombroAtras" },
   { code: "Numpad2", n: "2", f: "↓", t: "Codo abajo", brazo: "padCodoAbajo" },
   { code: "Numpad3", n: "3", f: "✗", t: "No pude", clase: "nopude", accion: () => responderGarra("no_pude") },
-  { code: "NumpadEnter", n: "Enter", f: "⤼", t: "Pre agarrar", clase: "alto", accion: () => brPreAgarre() },
+  { code: "NumpadEnter", n: "Enter", f: "⤼", t: "Agarrar", clase: "alto", accion: () => brAgarrarTodo() },
   { code: "Numpad0", n: "0", f: "⌂", t: "Reposo con cubo", clase: "ancho", accion: () => brReposoConCubo() },
-  { code: "NumpadDecimal", n: ".", f: "⤓", t: "Bajar al cubo", accion: () => brAgarre() },
+  { code: "NumpadDecimal", n: ".", f: "⤼", t: "Pre agarrar", accion: () => brPreAgarre() },
 ];
 const PAD_POR_CODIGO = Object.fromEntries(PAD.map(p => [p.code, p]));
 const padUsable = p => p.brazo || p.camara || p.accion;

@@ -3,6 +3,7 @@
   "reposo": [100, 30, 10, 90],
   "reposo_con_cubo": [100, 18, 4, 40],
   "pre_agarre": [112, 69, 4, 40],
+  "agarre_arriba": [100, 88, 4, 90],
   "agarre": [100, 92, 35, 90],
   "pinza_abierta": 90,
   "pinza_cerrada": 40,
