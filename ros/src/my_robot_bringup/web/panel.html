@@ -328,7 +328,7 @@
       <div class="nota" id="br-angulos" style="margin-top:6px">—</div>
       <div class="fila" style="margin-top:6px">
         <button id="br-abrir">Abrir</button><button id="br-cerrar">Cerrar</button>
-        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo-cubo" title="Reposo con cubo: brazo recogido con la pinza cerrada (tecla 0 del pad)">Reposo con cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
+        <span class="nota">pinza <kbd>P</kbd></span><span class="espacio"></span><button id="br-agarrar" title="Un toque: pre agarrar, abre, adelante con el codo arriba, baja al cubo, cierra y vuelve a reposo con cubo. Tecla Enter del pad">Agarrar</button> <button id="br-soltar" title="Un toque, en la bandeja: SIN mover la base (queda del lado del color), adelante con el codo arriba, baja, abre, sube y reposo">Soltar</button> <button id="br-pre-agarre" title="Pre agarrar [112, 69, 4, 40]: adelante con el codo arriba. Tecla . del pad">Pre agarrar</button> <button id="br-agarre" title="Bajar al cubo [100, 92, 35], pinza abierta: todos los servos juntos">Bajar al cubo</button> <button id="br-reposo-cubo" title="Reposo con cubo: brazo recogido con la pinza cerrada (tecla 0 del pad)">Reposo con cubo</button> <button id="br-reposo" title="Todo a reposo, pinza ABIERTA (suelta el cubo)">Reposo</button>
       </div>
       <details>
         <summary>Teclas, velocidad y posturas</summary>
@@ -1636,6 +1636,32 @@ function brAgarrarTodo() {
   };
   siguiente();
 }
+// 12/12 (Micaela): "Soltar" de un toque en la bandeja. La base NO se mueve: queda del lado
+// del color (la giro brBaseALaBandeja al llegar el pedido "Soltá"). Adelante con el codo
+// arriba, baja, abre, sube y reposo.
+function brSoltarTodo() {
+  const id = ++brSecuencia, ab = +$("br-abierta").value, ce = +$("br-cerrada").value;
+  const base = brPedido[0];
+  const con = (pose, pinza) => [base, pose[1], pose[2], pinza];
+  const tramos = [
+    [con(BR_AGARRE_ARRIBA, ce), "adelante con el codo arriba"],
+    [con(BR_AGARRE, ce), "baja a la bandeja"],
+    [con(BR_AGARRE, ab), "abre la pinza"],
+    [null, "espera que caiga"],
+    [con(BR_AGARRE_ARRIBA, ab), "sube"],
+    [BR_REPOSO, "reposo"],
+  ];
+  anotar(`Brazo: soltar (un toque) con la base en ${base.toFixed(0)}`);
+  let i = 0;
+  const siguiente = () => {
+    if (id !== brSecuencia || i >= tramos.length) return;
+    const [destino, motivo] = tramos[i++];
+    if (!destino) { setTimeout(() => { if (id === brSecuencia) siguiente(); }, 700); return; }
+    brTramo(id, destino, "soltar: " + motivo, siguiente);
+  };
+  siguiente();
+}
+$("br-soltar").onclick = brSoltarTodo;
 const brIrSubiendoCodo = brIrJuntos;   // reposo y reposo con cubo
 $("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
 const brIrBajando = brIrJuntos;   // pre agarrar y bajar al cubo

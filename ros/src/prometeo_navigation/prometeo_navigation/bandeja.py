@@ -51,10 +51,14 @@ class ParametrosBandeja:
 
 
 def bandeja_entera(detecciones, confianza_minima):
-    """La deteccion de la bandeja entera (kind box, color ''), la mas confiable, o None."""
-    bandejas = [d for d in detecciones or []
-                if d.kind == Detection.KIND_BOX and d.color == ''
+    """A donde apuntar en la bandeja: el panel VERDE (el del medio) si se ve; si no, la
+    bandeja entera (kind box, color ''). La mas confiable, o None.
+    12/12 (Micaela): siguiendo la bandeja entera muchas veces encaraba el rojo."""
+    def de_color(color):
+        return [d for d in detecciones or []
+                if d.kind == Detection.KIND_BOX and d.color == color
                 and d.confidence >= confianza_minima and d.pose.position.x > 0]
+    bandejas = de_color('green') or de_color('')
     if not bandejas:
         return None
     return max(bandejas, key=lambda d: d.confidence)

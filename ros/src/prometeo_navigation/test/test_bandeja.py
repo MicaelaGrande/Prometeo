@@ -122,3 +122,10 @@ def test_la_pierde_con_el_frente_a_65_y_igual_llega_a_pegarse():
         cm += avance * 100 * 0.1
         frente = max(3.0, 100.0 - cm)
     assert a.etapa == TERMINADO
+
+
+def test_apunta_al_panel_verde_si_lo_ve():
+    # 12/12: con la bandeja entera muchas veces encaraba el rojo; el verde es el del medio
+    dets = [Det(Detection.KIND_BOX, '', 0.5, 0.05), Det(Detection.KIND_BOX, 'green', 0.5, 0.0),
+            Det(Detection.KIND_BOX, 'red', 0.5, -0.1)]
+    assert bandeja_entera(dets, 0.5).color == 'green'
