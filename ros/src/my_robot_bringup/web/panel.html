@@ -1513,13 +1513,13 @@ const BR = [
   { nombre: "Codo", min: 0, max: 150 }, { nombre: "Pinza", min: 30, max: 100 },
 ];
 let BR_REPOSO = [100, 30, 10, 90];   // reposo elevado; pinza 90 = abierta. 11/12: codo 20 -> 10 (mas arriba: no choca la camara)
-let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];
+let BR_REPOSO_CON_CUBO = [100, 18, 4, 40];   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
 let BR_PRE_AGARRE = [112, 69, 4, 40];   // 11/12 22:23: adelante y con el codo arriba, antes de bajar
 // 11/12 22:50: a que angulo gira la base al llegar a la bandeja, segun el lado del color
 // (base mas alta = mas a la izquierda). A AJUSTAR con el robot, en brazo.json
 let BR_BASE_BANDEJA = { izquierda: 130, medio: 100, derecha: 70 };
 let BR_AGARRE_ARRIBA = [100, 88, 4, 90];   // 11/12 22:20: adelante con el codo arriba, antes de bajar
-let BR_AGARRE = [100, 92, 38, 90];   // 11/12 22:50: codo 35 -> 38 (baja un poco mas)   // 11/12 22:20: donde agarraron el cubo sin chocar la camara (pinza abierta)   // 11/12: para volver con el cubo; pinza 40 = lo tiene agarrado
+let BR_AGARRE = [100, 92, 38, 90];   // 11/12: donde agarran el cubo sin chocar la camara (22:50: codo 35 -> 38)
 const BR_PASO = 5, BR_TICK_MS = 100;
 // [articulacion, signo]. pad*: las teclas del pad numerico (ver PAD mas abajo)
 const BR_TECLAS = { j: [0, +1], l: [0, -1], i: [1, +1], k: [1, -1], u: [2, +1], o: [2, -1],
