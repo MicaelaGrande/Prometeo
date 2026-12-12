@@ -698,6 +698,9 @@ function mostrarPedidoGarra(texto) {
   pedidoGarra = hay ? p : null;
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
+  // 12/12: Decision numera los pedidos desde 1 en cada largada; sin esto, el "1" de la largada
+  // anterior quedaba como contestado y el Listo decia "ese pedido ya estaba contestado"
+  if (nuevo) garraContestada = null;
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
   // 12/12 (Micaela): llego a la bandeja: suelta solo (base al lado del color y Soltar)
   if (nuevo && p.accion === "soltar") { anotar("Garra: el robot llego a la bandeja, suelto solo"); brSoltarTodo(p.lado); }

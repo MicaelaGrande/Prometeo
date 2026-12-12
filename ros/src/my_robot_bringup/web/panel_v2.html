@@ -812,6 +812,7 @@ function mostrarPedidoGarra(texto) {
   pedidoGarra = hay ? p : null;
   $("garra-texto").textContent = hay ? p.texto : TEXTO_GARRA_LIBRE;
   $("garra-texto").style.fontWeight = hay ? "bold" : "";
+  if (nuevo) garraContestada = null;   // 12/12: los ids vuelven a 1 en cada largada
   if (nuevo) anotar(`Garra: ${p.texto}`, "modo-r");
 }
 function responderGarra(resultado) {
