@@ -635,3 +635,26 @@ def test_volviendo_va_rapido_solo_hasta_cerca_del_lugar_siguiente():
     assert c._pieza.p.velocidad == c.pv.velocidad          # despues de 30 cm, la normal
     c._empezar_a_avanzar()                                  # el mismo tramo otra vez: normal
     assert c._pieza.p.velocidad == c.pv.velocidad
+
+
+def test_el_acomodo_descuenta_lo_que_se_corre_al_girar():
+    # 11/12: girando a la izquierda se corre ~5,5 cm atras: el acomodo para 5,5 cm antes
+    from dataclasses import replace
+    c = conductor()
+    c.pa = replace(c.pa, corre_giro_izq_cm=-5.5, corre_giro_der_cm=6.5)
+    capturado = {}
+    c._acomodar = lambda salida, **kw: capturado.update(kw)
+    lugar = Lugar()
+    lugar.tipo, lugar.frente_inicial, lugar.frente_final = Lugar.BIFURCACION, 120.0, 60.0
+    c.lugar = lugar
+    c._lecturas = (50.0, 30.0, 30.0)
+    c._empezar_acomodo(Lugar.IZQUIERDA)
+    sin = (120.0 + 60.0) / 2 - c.geo.costado_adelante
+    assert abs(capturado['objetivo_frente'] - (sin - 5.5)) < 0.01
+    capturado.clear()
+    c._empezar_acomodo(Lugar.DERECHA)
+    assert abs(capturado['objetivo_frente'] - (sin + 6.5)) < 0.01
+    capturado.clear()
+    lugar.ancho_puerta = 20.0          # el frente no coincide con las ruedas: el costado
+    c._empezar_acomodo(Lugar.IZQUIERDA)
+    assert capturado['adelanto_cm'] == 5.5

@@ -74,6 +74,7 @@ ENTEROS = (
     'max_recentrados', 'lecturas_ancho', 'max_intentos_atascado', 'lecturas_cubo',
     'max_alineaciones', 'max_busquedas', 'reintentos_giro', 'max_contradicciones')
 DECIMALES = (
+    'corre_giro_izq_cm', 'corre_giro_der_cm',
     # robot.yaml
     'robot_largo_cm', 'robot_ancho_cm', 'sensor_frente_adelante_cm',
     'sensor_costado_al_costado_cm', 'sensor_costado_adelante_cm', 'garra_al_costado_cm',
@@ -213,7 +214,8 @@ class NodoMover(Node):
             v['distancia_parar_cm'], v['costado_minimo_cm'], radio_giro, v['margen_giro_cm'],
             r(v['angulo_recentrar_grados']), v['max_recentrados'],
             v['umbral_abierto_sin_ancho_cm'], frenado_cm=v['frenado_acomodo_cm'],
-            espera_quieto_max_s=v['espera_quieto_max_acomodo_s'])
+            espera_quieto_max_s=v['espera_quieto_max_acomodo_s'],
+            corre_giro_izq_cm=v['corre_giro_izq_cm'], corre_giro_der_cm=v['corre_giro_der_cm'])
         avance = ParametrosAvance(
             v['velocidad_avance'], v['velocidad_avance_min'], v['distancia_parar_cm'],
             v['frenar_sin_ancho_cm'], v['pared_max_firmware_cm'], v['ganancia_seguir'],

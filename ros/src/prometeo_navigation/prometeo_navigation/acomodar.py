@@ -99,6 +99,11 @@ class ParametrosAcomodo:
     # giro todavia rodando. Con 0 se comporta como antes (lo usan las pruebas viejas).
     frenado_cm: float = 0.0          # lo que sigue de largo: YENDO corta antes por esto
     espera_quieto_max_s: float = 0.0  # al empezar y al MIRAR espera quieto hasta esto
+    # 11/12: cuanto se corre el CENTRO hacia adelante (+) o atras (-) al girar 90 grados en el
+    # lugar. Medido en las grabaciones del 09 al 11/12: a la izquierda ~-5,5 cm, a la derecha
+    # ~+6,5 cm. El acomodo para antes/despues por esto, asi despues del giro queda centrado.
+    corre_giro_izq_cm: float = 0.0
+    corre_giro_der_cm: float = 0.0
 
 
 # --- Cuentas ----------------------------------------------------------------------
@@ -194,7 +199,8 @@ class Acomodar:
     """
 
     def __init__(self, p, geo, parametros_giro, cardinal, ahora, objetivo_frente=None,
-                 lado_puerta=None, ancho=None, ve_si_se_mueve=True, con_encoders=True):
+                 lado_puerta=None, ancho=None, ve_si_se_mueve=True, con_encoders=True,
+                 adelanto_cm=0.0):
         self.p = p
         self.geo = geo
         self.pg = parametros_giro
@@ -202,6 +208,7 @@ class Acomodar:
         self.objetivo_frente = objetivo_frente
         self.lado_puerta = lado_puerta
         self.ancho = ancho
+        self.adelanto_cm = adelanto_cm   # 11/12: terminar esto mas adelante (lo que corre el giro)
         self.ve_si_se_mueve = ve_si_se_mueve
         self.con_encoders = con_encoders   # False: avanzado_cm es tiempo x velocidad
         self.inicio = ahora
@@ -337,9 +344,10 @@ class Acomodar:
         retrocedido = self._borde_cm - avanzado_cm
         if not self._puerta_abierta(izquierda, derecha):
             # Se cerro: el sensor llego al otro borde. Ya sabe el ancho real.
-            self._ajuste_cm = avance_desde_el_otro_borde(retrocedido, self.geo)
+            self._ajuste_cm = avance_desde_el_otro_borde(retrocedido, self.geo) + self.adelanto_cm
             return self._pasar(AJUSTE, avanzado_cm, ahora)
-        if self.ancho is not None and retrocedido >= tramo_desde_el_borde(self.ancho, self.geo):
+        if (self.ancho is not None
+                and retrocedido >= tramo_desde_el_borde(self.ancho, self.geo) - self.adelanto_cm):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)
         if self._muy_cerca_de_un_costado(izquierda, derecha):
             return self._pasar(VERIFICANDO, avanzado_cm, ahora)

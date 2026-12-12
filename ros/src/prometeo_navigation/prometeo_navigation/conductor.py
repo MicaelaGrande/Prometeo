@@ -32,7 +32,7 @@ from prometeo_interfaces.msg import Lugar
 from prometeo_navigation.acercar import TERMINADO as ACERCO, Acercar, parada_del_cubo
 from prometeo_navigation.acomodar import (
     IZQUIERDA as PUERTA_IZQUIERDA, DERECHA as PUERTA_DERECHA, Acomodar,
-    costado_necesario, objetivo_esquina, objetivo_puerta)
+    costado_necesario, frente_minimo_para_girar, objetivo_esquina, objetivo_puerta)
 from prometeo_navigation.bandeja import TERMINADO as EN_LA_BANDEJA, AcercarBandeja
 from prometeo_navigation.avanzar import CALLEJON, MIRAR_ALREDEDOR, AnchoAprendido, Avanzar
 from prometeo_navigation.giro import (
@@ -538,6 +538,17 @@ class Conductor:
                 kw['lado_puerta'] = (PUERTA_IZQUIERDA if salida == Lugar.IZQUIERDA
                                      else PUERTA_DERECHA)
                 kw['ancho'] = ancho_ruedas if ancho_ruedas > 0 else self.ancho.valor
+        # 11/12: al girar 90 grados el robot se corre (izquierda hacia atras, derecha hacia
+        # adelante): para antes/despues por eso, asi queda centrado despues del giro
+        corre = (self.pa.corre_giro_izq_cm if salida == Lugar.IZQUIERDA else
+                 self.pa.corre_giro_der_cm if salida == Lugar.DERECHA else 0.0)
+        if corre:
+            if 'objetivo_frente' in kw:
+                antes = kw['objetivo_frente']   # nunca mas cerca de lo que deja girar
+                kw['objetivo_frente'] = max(antes + corre,
+                                            min(antes, frente_minimo_para_girar(self.pa, self.geo)))
+            else:
+                kw['adelanto_cm'] = -corre
         self._acomodar(salida, **kw)
 
     def _acomodar(self, salida, **kw):

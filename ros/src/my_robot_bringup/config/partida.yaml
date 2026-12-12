@@ -83,6 +83,9 @@
                                      #  12: llega a 10-17 cm del frente con objetivo 22 y gira sin moverse.
                                      #  Nunca acepta menos de lo que deja girar sin tocar la pared)
     frenado_acomodo_cm: 10.0         # lo que sigue de largo despues de mandar 0 (04/12: mediana 9, 1 de 4 > 11 cm): corta antes
+    corre_giro_izq_cm: -5.5          # 11/12: al girar 90 a la izquierda el centro se corre esto (- = atras).
+                                     #  Medido 09-11/12 (promedio de 36 giros). 0 = como antes
+    corre_giro_der_cm: 6.5           # 11/12: idem a la derecha (+ = adelante). 0 = como antes
     espera_quieto_max_acomodo_s: 1.0  # al empezar y antes de medir, espera a quedar quieto hasta esto
                                      #  (04/12: empezaba a enderezarse todavia rodando y se pegaba al frente.
                                      #  Con 2 s esperaba siempre los 2: las ruedas tardan ~1 s en parar)
