@@ -1552,7 +1552,7 @@ function brMandar(angulos, motivo, silencioso, deSecuencia) {
   return true;
 }
 $("br-abierta").value = brLeer("br-abierta", 90);
-$("br-cerrada").value = brLeer("br-cerrada", 50);
+$("br-cerrada").value = brLeer("br-cerrada", 40);
 $("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abierta").value));
 $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrada").value));
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };

@@ -3,7 +3,7 @@
   "reposo": [100, 30, 10, 90],
   "reposo_con_cubo": [100, 18, 4, 40],
   "pinza_abierta": 90,
-  "pinza_cerrada": 50,
+  "pinza_cerrada": 40,
   "velocidad": 30,
   "codo_por_hombro": 0.55,
   "posturas": {}

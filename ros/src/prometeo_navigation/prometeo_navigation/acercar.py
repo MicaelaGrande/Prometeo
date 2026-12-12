@@ -256,6 +256,13 @@ class Acercar:
         return self.p.velocidad_a_ciegas, 0.0
 
     def _empezar_alinear(self, angulo, avanzado_cm, ahora):
+        if abs(self.p.giro_garra_grados) < 0.5:
+            # 11/12 22:10 (Micaela): sin giro para la garra; queda con el cubo enfrente y la
+            # camara derecha (para grabar la garra)
+            self.alineaciones += 1
+            self.servo_camara = SERVO_DERECHO
+            self.etapa = TERMINADO
+            return 0.0, 0.0
         # Giro fijo: la garra esta a la izquierda (al_costado_cm > 0), asi que gira a la
         # derecha para que el cubo quede de ese lado.
         giro = math.radians(self.p.giro_garra_grados)
