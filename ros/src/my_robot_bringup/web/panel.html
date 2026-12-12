@@ -1559,30 +1559,32 @@ $("br-abierta").onchange = () => brEscribir("br-abierta", brLim(3, +$("br-abiert
 $("br-cerrada").onchange = () => brEscribir("br-cerrada", brLim(3, +$("br-cerrada").value));
 $("br-abrir").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-abierta").value; brMandar(a, "abrir pinza"); };
 $("br-cerrar").onclick = () => { const a = brPedido.slice(); a[3] = +$("br-cerrada").value; brMandar(a, "cerrar pinza"); };
-// 11/12: a reposo en dos pasos para no chocar la camara: primero sube el codo (sin mover el
-// hombro) y, cuando llego, lleva el hombro para atras. Si mientras tanto se manda otra orden,
-// el segundo paso no se manda.
 const BR_GRADOS_POR_S = 45;   // lo que se mueve el servo (firmware)
-function brIrSubiendoCodo(destino, motivo) {
-  const id = ++brSecuencia, primero = brPedido.slice();
-  primero[2] = Math.min(brPedido[2], destino[2]);   // codo arriba = menos grados
-  const espera = Math.abs(brPedido[2] - primero[2]) / BR_GRADOS_POR_S * 1000 + 300;
-  if (primero[2] === brPedido[2]) return brMandar(destino, motivo, false, true);
-  brMandar(primero, motivo + ": primero sube el codo", false, true);
-  setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
+// 11/12 22:30 (Micaela): los servos trabajan en conjunto. Todos se mueven a la vez y llegan
+// juntos (el panel manda posiciones intermedias cada BR_TICK_MS, al ritmo de la barra de
+// velocidad); asi ninguno hace la fuerza solo. Para no chocar la camara, el codo baja
+// "tarde" y sube "temprano", pero siempre moviendose junto con el hombro.
+function brIrJuntos(destino, motivo) {
+  const id = ++brSecuencia, desde = brPedido.slice();
+  const dif = destino.map((v, i) => v - desde[i]);
+  const mayor = Math.max(...dif.slice(0, 3).map(Math.abs));
+  const vel = Math.max(5, +$("br-vel").value || 30);
+  const pasos = Math.max(1, Math.ceil(mayor / vel / (BR_TICK_MS / 1000)));
+  anotar(`Brazo (${motivo}): todos juntos a [${destino.map(v => v.toFixed(0)).join(", ")}]`);
+  let k = 0;
+  const paso = () => {
+    if (id !== brSecuencia) return;   // otra orden lo corto
+    k++;
+    const p = k / pasos;
+    const pc = dif[2] > 0 ? p * p : 1 - (1 - p) * (1 - p);   // codo: baja tarde, sube temprano
+    brMandar(desde.map((v, i) => v + dif[i] * (i === 2 ? pc : p)), motivo, true, true);
+    if (k < pasos) setTimeout(paso, BR_TICK_MS);
+  };
+  paso();
 }
+const brIrSubiendoCodo = brIrJuntos;   // reposo y reposo con cubo
 $("br-reposo").onclick = () => brIrSubiendoCodo(BR_REPOSO, "reposo");
-// 11/12: a la postura de agarre en dos pasos, como lo hicieron a mano (22:20): primero el
-// hombro adelante con el codo arriba (pasa por arriba de la camara) y despues baja el codo.
-function brIrBajando(destino, motivo) {
-  const id = ++brSecuencia, primero = destino.slice();
-  primero[2] = Math.min(brPedido[2], destino[2]);   // el codo se queda arriba
-  const espera = Math.max(Math.abs(brPedido[1] - destino[1]), Math.abs(brPedido[0] - destino[0]))
-    / BR_GRADOS_POR_S * 1000 + 300;
-  if (primero[2] === destino[2]) return brMandar(destino, motivo, false, true);
-  brMandar(primero, motivo + ": primero el hombro, con el codo arriba", false, true);
-  setTimeout(() => { if (id === brSecuencia) brMandar(destino, motivo, false, true); }, espera);
-}
+const brIrBajando = brIrJuntos;   // pre agarrar y bajar al cubo
 const brAgarre = () => { const d = BR_AGARRE.slice(); d[3] = +$("br-abierta").value; brIrBajando(d, "bajar al cubo"); };
 const brPreAgarre = () => brIrBajando(BR_PRE_AGARRE.slice(), "pre agarrar");
 $("br-agarre").onclick = brAgarre;
