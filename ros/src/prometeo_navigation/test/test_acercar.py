@@ -364,4 +364,18 @@ def test_frena_a_8_mide_quieto_y_deja_el_cubo_a_1_cm():
     assert QUIETO_ANTES in etapas and MIDIENDO in etapas
     assert a.etapa == TERMINADO
     assert abs(mundo.frente() - 1.0) <= 1.0
-    assert any('quieto mido' in t for t in a.avisos)
+    assert any('cubo a ' in t for t in a.avisos)
+
+
+def test_usa_la_cuenta_mas_chica_entre_ultrasonido_y_ruedas():
+    # 12/12 rojo 01:53: freno con el frente en 7,8, siguio rodando 6,4 y el ultrasonido se
+    # trabo en 4,3. Ruedas: 1,4 cm -> avanza 0,4 (no 3,3)
+    from prometeo_navigation.acercar import MIDIENDO, ARRIMANDO_FINAL
+    a = acercar(giro_garra_grados=0.0, frente_medir_cubo_cm=8.0, distancia_final_cubo_cm=1.0)
+    a._ultimo_frente = 7.8
+    a._empezar_quieto(100.0, 0.0)
+    a._empezar_medir(1.0)
+    for k in range(10):
+        a._midiendo(4.3, 106.4, 1.4 + 0.05 * k)
+    assert a.etapa == ARRIMANDO_FINAL
+    assert abs(a._arrimar_hasta - (106.4 + 0.4)) < 0.01
