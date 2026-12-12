@@ -36,6 +36,7 @@ from prometeo_navigation.maniobras import (
 SIGUIENDO = 'siguiendo'
 ALINEANDO = 'alineando'
 ARRIMANDO_FINAL = 'arrimando_final'  # 12/12: ya de frente al cubo, arrimar_final_cm mas despacio
+HASTA_EL_FRENTE = 'hasta_el_frente'  # 12/12: perdio el cubo de cerca: despacio hasta el freno del frente
 ARRIMANDO = 'arrimando'             # 11/12: despues del freno del frente, arrimar_cm mas
 TIEMPO_MAX_ARRIMAR_S = 3.0
 SERVO_MAX_GRADOS = 40.0             # 11/12: el servo apunta al cubo hasta +-esto
@@ -86,6 +87,7 @@ class ParametrosAcercar:
     frente_parar_cubo_cm: float = 5.0  # 11/12: con el frente a esto o menos frena y gira (no lo empuja)
     sin_ver_cerca_s: float = 0.3    # 11/12: de cerca, sin verlo esto ya frena (no espera tiempo_sin_ver_s)
     arrimar_cm: float = 0.0          # 11/12 19:15: despues de ese freno avanza esto despacio
+    hasta_el_frente_max_cm: float = 0.0  # 12/12: perdido de cerca, sigue derecho hasta esto (0 = frena ahi)
     arrimar_final_cm: float = 0.0    # 12/12: ya de frente al cubo, avanza esto despacio (0 = no)
 
 
@@ -160,6 +162,8 @@ class Acercar:
         visto = self._ver(detecciones, angulo, avanzado_cm, ahora)
         if self.etapa == SIGUIENDO:
             return self._siguiendo(visto, angulo, avanzado_cm, ahora, frente)
+        if self.etapa == HASTA_EL_FRENTE:
+            return self._hasta_el_frente(angulo, avanzado_cm, ahora, frente)
         if self.etapa == ARRIMANDO:
             return self._arrimando(angulo, avanzado_cm, ahora)
         if self.etapa == ARRIMANDO_FINAL:
@@ -219,9 +223,7 @@ class Acercar:
             if (cubo is not None and ahora - self._visto_t > self.p.sin_ver_cerca_s
                     and math.hypot(*cubo) <= self.p.distancia_para_alinear_cm
                     + self.p.max_a_ciegas_cm):
-                self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro para la '
-                                   'garra' % math.hypot(*cubo))
-                return self._empezar_alinear(angulo, avanzado_cm, ahora)
+                return self._perdido_de_cerca(math.hypot(*cubo), angulo, avanzado_cm, ahora)
         if self._lo_perdio(ahora) or self._cubo is None:
             if self._lo_perdio(ahora):
                 cubo = self.cubo_ahora(angulo, avanzado_cm)
@@ -230,9 +232,7 @@ class Acercar:
                 if cerca:
                     x, y = cubo
                     # Lo perdio ya cerca (la camara no lo ve de tan cerca): frena y gira
-                    self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro '
-                                       'para la garra' % math.hypot(x, y))
-                    return self._empezar_alinear(angulo, avanzado_cm, ahora)
+                    return self._perdido_de_cerca(math.hypot(x, y), angulo, avanzado_cm, ahora)
                 return self._empezar_busqueda(angulo, avanzado_cm, ahora)
             return 0.0, 0.0
         x, y = self.cubo_ahora(angulo, avanzado_cm)
@@ -251,6 +251,35 @@ class Acercar:
         avance = self.p.velocidad if falta >= self.p.frenar_desde_cm else max(
             self.p.velocidad_min, self.p.velocidad * falta / self.p.frenar_desde_cm)
         return avance, giro
+
+    def _perdido_de_cerca(self, distancia, angulo, avanzado_cm, ahora):
+        # 12/12 (Micaela): el verde (freno por el frente a 3 cm + arrimado) quedaba justo; el
+        # rojo y el azul, perdidos de cerca por la camara, 1 cm lejos. Ahora sigue derecho
+        # despacio hasta que el frente marque frente_parar_cubo_cm (tope hasta_el_frente_max_cm)
+        if self.p.hasta_el_frente_max_cm <= 0:
+            self.avisos.append('perdi el cubo de cerca (a %.0f cm): freno y giro para la garra'
+                               % distancia)
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        self.avisos.append('perdi el cubo de cerca (a %.0f cm): sigo despacio hasta que el frente '
+                           'marque %.0f cm' % (distancia, self.p.frente_parar_cubo_cm))
+        self.etapa = HASTA_EL_FRENTE
+        self._hasta_el_frente_tope = avanzado_cm + self.p.hasta_el_frente_max_cm
+        self._desde = ahora
+        return 0.0, 0.0
+
+    def _hasta_el_frente(self, angulo, avanzado_cm, ahora, frente):
+        if frente is not None and not math.isinf(frente) and frente <= self.p.frente_parar_cubo_cm:
+            self.avisos.append('el frente marca %.0f cm: freno y me arrimo %.1f cm despacio'
+                               % (frente, self.p.arrimar_cm))
+            self.etapa = ARRIMANDO
+            self._arrimar_hasta = avanzado_cm + self.p.arrimar_cm
+            self._desde = ahora
+            return 0.0, 0.0
+        if avanzado_cm >= self._hasta_el_frente_tope or ahora - self._desde > TIEMPO_MAX_ARRIMAR_S:
+            self.avisos.append('llegue al tope sin que el frente marque %.0f cm: freno y giro'
+                               % self.p.frente_parar_cubo_cm)
+            return self._empezar_alinear(angulo, avanzado_cm, ahora)
+        return self.p.velocidad_a_ciegas, 0.0
 
     def _empezar_arrimado_final(self, avanzado_cm, ahora):
         # 12/12 (Micaela): el giro para quedar de frente lo corre (casi siempre hacia atras).

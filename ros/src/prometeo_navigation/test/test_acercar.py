@@ -322,3 +322,24 @@ def test_de_frente_avanza_solo_lo_que_el_giro_lo_corrio_atras():
     a._avanzado_antes_del_giro = 10.0
     a._empezar_arrimado_final(11.0, 0.0)         # se corrio para adelante: nada
     assert a.etapa == TERMINADO
+
+
+def test_perdido_de_cerca_sigue_despacio_hasta_el_freno_del_frente():
+    # 12/12: el rojo y el azul quedaban 1 cm lejos; ahora sigue hasta que el frente marque
+    # frente_parar_cubo_cm y se arrima como el verde (tope de 4 cm con las ruedas)
+    from prometeo_navigation.acercar import HASTA_EL_FRENTE
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=21.0)
+    a = acercar(hasta_el_frente_max_cm=4.0, frente_parar_cubo_cm=3.0, arrimar_cm=1.5)
+    etapas = correr(a, mundo)
+    assert HASTA_EL_FRENTE in etapas
+    assert any('sigo despacio hasta que el frente' in t for t in a.avisos)
+    assert a.etapa == TERMINADO
+
+
+def test_perdido_de_cerca_no_pasa_del_tope():
+    # si el frente nunca marca 3 cm, avanza como mucho el tope y gira
+    mundo = Mundo([(60.0, 0.0, 'red')], zona_ciega_cm=21.0)
+    a = acercar(hasta_el_frente_max_cm=4.0, frente_parar_cubo_cm=-1.0)
+    correr(a, mundo)
+    assert any('llegue al tope' in t for t in a.avisos)
+    assert a.etapa == TERMINADO

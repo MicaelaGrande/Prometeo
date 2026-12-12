@@ -199,6 +199,8 @@
     giro_garra_grados: 0.0           # 11/12 22:10: 0 = no gira (cubo enfrente de la camara). Antes 7.0
     # giro_garra_grados: 7.0           # 11/12: el giro fijo para que la garra lo agarre de costado
     arrimar_cm: 1.5                  # 11/12 19:50 (3 -> 1.5): despues del freno del frente, avanza esto despacio
+    hasta_el_frente_max_cm: 4.0      # 12/12 (Micaela): si la camara pierde el cubo de cerca, sigue despacio hasta el freno del
+                                     #  frente (como el verde); tope de seguridad, contado con las ruedas (0 = frena ahi)
     arrimar_final_cm: 3.0            # 12/12 (Micaela): de frente al cubo avanza (despacio) lo que el giro lo corrio para atras; esto es solo el tope (0 = nunca)
     frente_parar_cubo_cm: 3.0        # 11/12 23:00 (5 -> 3). 11/12: con el frente a esto o menos frena y gira (15:26 lo empujo
                                      #  con el frente en 4: la camara ya no lo veia)
