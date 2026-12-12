@@ -257,17 +257,24 @@ class Acercar:
 
     def _empezar_alinear(self, angulo, avanzado_cm, ahora):
         if abs(self.p.giro_garra_grados) < 0.5:
-            # 11/12 22:10 (Micaela): sin giro para la garra; queda con el cubo enfrente y la
-            # camara derecha (para grabar la garra)
-            self.alineaciones += 1
-            self.servo_camara = SERVO_DERECHO
-            self.etapa = TERMINADO
-            return 0.0, 0.0
-        # Giro fijo: la garra esta a la izquierda (al_costado_cm > 0), asi que gira a la
-        # derecha para que el cubo quede de ese lado.
-        giro = math.radians(self.p.giro_garra_grados)
-        if self.garra.al_costado_cm > 0:
-            giro = -giro
+            # 11/12 23:30 (Micaela): sin el giro fijo de 7 grados, el auto gira hasta quedar
+            # DE FRENTE al cubo (el servo lo seguia, pero el chasis quedaba torcido)
+            cubo = self.cubo_ahora(angulo, avanzado_cm)
+            giro = math.atan2(cubo[1], cubo[0]) if cubo is not None else 0.0
+            if abs(giro) < math.radians(TOLERANCIA_GIRO_GARRA_GRADOS):
+                self.alineaciones += 1
+                self.servo_camara = SERVO_DERECHO
+                self.etapa = TERMINADO
+                return 0.0, 0.0
+            self.avisos.append('me pongo de frente al cubo: giro %.0f grados' % math.degrees(giro))
+            self._de_frente = giro
+        else:
+            self._de_frente = None
+            # Giro fijo: la garra esta a la izquierda (al_costado_cm > 0), asi que gira a la
+            # derecha para que el cubo quede de ese lado.
+            giro = math.radians(self.p.giro_garra_grados)
+            if self.garra.al_costado_cm > 0:
+                giro = -giro
         self.alineaciones += 1
         self._angulo_al_frenar = angulo
         # Con la tolerancia comun (5 grados) un giro de 7 frenaria a los 2: este es chico
@@ -282,7 +289,12 @@ class Acercar:
     def _alineando(self, angulo, avanzado_cm, ahora):
         # La camara gira lo mismo que el chasis, para el otro lado: sigue viendo el cubo
         girado = math.degrees(normalizar_angulo(angulo - self._angulo_al_frenar))
-        self.servo_camara = max(0.0, min(180.0, SERVO_DERECHO - girado))
+        if getattr(self, '_de_frente', None) is not None:
+            # de frente al cubo: la camara apunta a lo que falta girar (al final, derecha)
+            falta = math.degrees(self._de_frente) - girado
+            self.servo_camara = max(0.0, min(180.0, SERVO_DERECHO + falta))
+        else:
+            self.servo_camara = max(0.0, min(180.0, SERVO_DERECHO - girado))
         orden = self._giro.paso(angulo, avanzado_cm, ahora)
         if not self._giro.termino():
             return orden
@@ -290,6 +302,8 @@ class Acercar:
         if self._giro.aviso or self._giro.motivo:
             self.avisos.append('girando para la garra: ' + (self._giro.aviso or self._giro.motivo))
         self._giro = None
+        if getattr(self, '_de_frente', None) is not None:
+            self.servo_camara = SERVO_DERECHO
         self.etapa = TERMINADO
         return 0.0, 0.0
 
