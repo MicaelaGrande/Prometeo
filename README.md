@@ -5,18 +5,18 @@ Robot móvil autónomo para la competencia **CAID 2026** (UTN FRC), desarrollado
 **Resultado: 3.er puesto.** En la competencia, Prometeo recorrió el laberinto de forma autónoma, agarró los cubos y los dejó en su depósito sin ayuda.
 
 <p align="center">
-  <img src="./Documentacion/fotos/prometeo-tres-cuartos.jpg" alt="Prometeo: el robot con el brazo, la cámara y los ultrasonidos" height="420" />
-  <img src="./Documentacion/fotos/prometeo-en-accion.gif" alt="Prometeo y su panel web en funcionamiento" height="420" />
-  <img src="./Documentacion/fotos/prometeo-panel.jpg" alt="Prometeo junto al panel web abierto en la notebook" height="420" />
+  <img src="./Documentacion/fotos/prometeo-tres-cuartos.jpg" alt="Prometeo: el robot con el brazo, la cámara y los ultrasonidos" height="300" />
+  <img src="./Documentacion/fotos/prometeo-en-accion.gif" alt="Prometeo y su panel web en funcionamiento" height="300" />
+  <img src="./Documentacion/fotos/prometeo-panel.jpg" alt="Prometeo junto al panel web abierto en la notebook" height="300" />
 </p>
 
 <details>
 <summary><strong>📸 Ver más fotos</strong></summary>
 <br>
 <p align="center">
-  <img src="./Documentacion/fotos/prometeo-frente.jpg" alt="Prometeo de frente" height="380" />
-  <img src="./Documentacion/fotos/prometeo-lateral.jpg" alt="Prometeo de costado: ruedas, ultrasonidos y brazo" height="380" />
-  <img src="./Documentacion/fotos/prometeo-lateral-2.jpg" alt="Prometeo del otro costado" height="380" />
+  <img src="./Documentacion/fotos/prometeo-frente.jpg" alt="Prometeo de frente" height="300" />
+  <img src="./Documentacion/fotos/prometeo-lateral.jpg" alt="Prometeo de costado: ruedas, ultrasonidos y brazo" height="300" />
+  <img src="./Documentacion/fotos/prometeo-lateral-2.jpg" alt="Prometeo del otro costado" height="300" />
 </p>
 </details>
 
